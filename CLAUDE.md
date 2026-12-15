@@ -11,7 +11,7 @@ pio device monitor         # Serial monitor
 ```
 
 ### CI (`.github/workflows/ci.yml`, on every PR and push to `main`)
-- `host-test`: the arbiter host test with `-Werror`.
+- `host-test`: the host tests in `test/host/` (fan speed arbiter, mode command) with `-Werror`.
 - `firmware`: `pio run -e esp32s3` in bridge and client mode, with `src/secrets_template.h` copied to `src/secrets.h` (client mode sets `REMOTE_CLIENT_MODE true` via `sed`; keep that `#define` line format in the template).
 - `repo-checks`: `bash scripts/ci/repo_checks.sh` — `FIRMWARE_VERSION` in `src/version.h` must equal the top `## [x.y.z]` of `CHANGELOG.md` (a top `## [Unreleased]` skips it), no `secrets.h` tracked, `docs/haconfig/*.yaml` parse. Bump both together.
 - The LilyGo T5 client is maintained in another repository and is not built here.
@@ -48,14 +48,18 @@ Change the rules there, add a test case, and run it. Do not re-implement speed l
 
 **HA side:** the reference config (`docs/haconfig/mqtt.yaml`) uses one MQTT `select` entity (`command_topic: comfoair/commands/ventilation_level`, `state_topic: comfoair/fan_speed`). Do NOT bring back an `input_select` synced with the fan speed sensor by automations: they echo unit-side changes back as commands and fire on HA restart / `unavailable`. Do NOT add echo-prevention conditions in HA automations either (e.g., comparing `trigger.to_state.state` to a fan speed sensor) — they silently block commands when the sensor value is stale or retained.
 
-### Auto mode (AUTO button, operating mode feedback)
-- The AUTO button on the screen calls `ControlManager::setAutoMode()`, which sends `auto` (CAN via `ComfoAir::sendCommand("auto")`, or `comfoair/commands/auto` in client mode). Minus/plus/BOOST need no mode command: every `ventilation_level_N` puts the unit in `limited_manual`.
-- **The button shows the unit's mode.** Feedback path: PDO 49 → `operating_mode` (`auto` / `limited_manual` / `unlimited_manual`) → `ControlManager::updateOperatingModeFromCAN()` (directly on a wired screen, via the retained `comfoair/operating_mode` topic in client mode). A press sets the button optimistically; a contradicting report is not shown while a command is in flight (`modeHoldActive()`: debounce pending or sent < 4s ago), then `reconcileOperatingMode()` shows the unit's last report. Do not make the button a local toggle.
-- **Bridge:** `auto`, `manual`, `set_mode` and `boost_*` go through `ComfoAir::sendModeCommand()` (`dispatchCommand()` routes them, from MQTT and touch). It calls `speedArbiter.cancelVerification()` first, so a re-send of an older speed command cannot undo the mode change, and schedules a mode + fan speed poll. Do not send these commands with `comfoMessage.sendCommand()` directly.
-- The unit is only asked for PDO 49 on demand: `scheduleModePoll()` runs 1.5s after every speed command, mode command and unit-side speed change, plus the 10-minute cycle.
-- A boost started in auto ends with `auto`, not with the previous speed (`boost_started_in_auto`, `endBoost(may_return_to_auto)`).
-- Client mode holds a speed command until 3.5s after an AUTO press (`AUTO_SETTLE_MS`): `auto` usually changes the speed at the unit, which opens the bridge's 2s unit-wins window.
-- The LilyGo T5 client (`t5/`, `shared/ComfoSense-Shared`) has its own control manager copy and no AUTO button.
+### Auto / manual mode (mode button, verified mode commands)
+The unit has two modes, as on the ComfoSense C. **Manual is a whole mode, not "a speed was set by hand".**
+- Protocol (aiocomfoconnect `set_mode()`, `PROTOCOL-RMI.md`, `PROTOCOL-PDO.md`): manual mode = SCHEDULE timer `08 01` (`84 15 08 01 …` start, `85 15 08 01` cancel). A speed set by hand = preset timer `01 01` (`ventilation_level_N`); in auto mode the unit ends it after its default of 2 hours, in manual mode it stays. PDO 49 `operating_mode`: 255 `auto`, 1 `limited_manual` (auto + temporary speed), 5 `unlimited_manual` (manual mode), 6 `boost`, 11 `away`.
+- **`auto` = `85 15 08 01`, THEN `85 15 01 01`, 300 ms apart.** Do not swap them or send them back-to-back: leaving manual mode can leave a temporary speed running, which only the second cancel removes.
+- **Bridge:** `auto`, `manual` and `set_mode` go through `ComfoAir::sendModeCommand()` → `ModeCommand` (`src/comfoair/mode_command.h`, header-only, host-tested in `test/host/mode_command_test.cpp`): frames, poll of PDO 49 at +1.5s (again at +2.25s if unanswered), decision at +3s, re-send (max 2) only when the unit reported a mode the command should have changed. Boost/away/unknown or no report = no re-send. Do not send these commands with `comfoMessage.sendCommand()` directly.
+- `auto` and `boost_*` call `speedArbiter.cancelVerification()` (they take over the speed); `manual` does not. A speed command after `auto` cancels the pending auto check (newest command wins).
+- **Mode button** (`ControlManager::toggleMode()`): shows AUTO for `auto`/`limited_manual`, MANUAL for `unlimited_manual`, keeps its look for boost/away, shows MODE until the first report. A press sends the other mode. Minus/plus/BOOST never change the shown mode. Do not make the button a local toggle: a press is optimistic, a contradicting report is held back while the command is in flight (`modeHoldActive()`, 4s), then `reconcileOperatingMode()` shows the unit's last report.
+- Feedback path: PDO 49 → `operating_mode` → `ControlManager::updateOperatingModeFromCAN(mode)` (directly on a wired screen, via the retained `comfoair/operating_mode` topic in client mode; `ModeCommand::modeFromName()` also accepts the `unlimited_manu` of older bridges).
+- PDO 49 is only sent on change: `scheduleModePoll()` asks for it at boot and 1.5s after every speed command, `boost_*` and unit-side speed change, plus the 10-minute cycle.
+- A screen boost started on the schedule (`boost_started_on_schedule`) ends with `auto`, otherwise with the previous speed.
+- Client mode holds a speed command until 3.5s after sending `auto` (`AUTO_SETTLE_MS`): returning to the schedule usually changes the speed at the unit, which opens the bridge's 2s unit-wins window.
+- The unit's reply to our RMI frames is logged by `ComfoAir::logCommandReply()` (`MVHR answered command …`).
 
 ### MQTT Publishing
 - Always publish every decoded CAN value to MQTT (do NOT deduplicate/publish-on-change) — at QoS 0, HA can miss a single publish and never recover until the next change
@@ -75,6 +79,7 @@ Change the rules there, add a test case, and run it. Do not re-implement speed l
 - `src/main.cpp` — Main loop, MQTT subscriptions (client mode), manager wiring
 - `src/comfoair/comfoair.cpp` — CAN processing, MQTT command subscriptions
 - `src/comfoair/fan_speed_arbiter.h` — Fan speed arbitration rules (unit always wins); test in `test/host/`
+- `src/comfoair/mode_command.h` — auto / manual command sequence and verification; test in `test/host/`
 - `src/comfoair/message.cpp` — CAN frame encode/decode, command definitions
 - `src/comfoair/control_manager.cpp` — Fan speed/boost/temp profile, touch event handling
 - `src/comfoair/commands.h` — CAN command byte arrays

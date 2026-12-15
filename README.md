@@ -2,7 +2,7 @@
 [![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/vincentmakes)  
 
 ## Latest update - v1.6.0
-The touch screen has an **AUTO** button (top left) that hands the fan speed back to the unit's own schedule. It is yellow while the unit is in auto and dark while it is in manual. Minus, plus and BOOST put the unit back in manual. It works on a screen wired to the unit and on a screen in remote client mode; in remote client mode the bridge needs v1.6.0 too. See [Auto mode](#auto-mode) and the [changelog](CHANGELOG.md).
+The touch screen has an **AUTO / MANUAL** button (top left) that switches the unit between its two modes, like the ComfoSense C. The bridge now checks that the unit really changed mode and sends the command again if it did not. It works on a screen wired to the unit and on a screen in remote client mode; in remote client mode the bridge needs v1.6.0 too. See [Auto and manual mode](#auto-and-manual-mode) and the [changelog](CHANGELOG.md).
 
 ### v1.5.3
 The ventilation unit now always wins over Home Assistant for the fan speed: the bridge only reports speeds the unit actually sent, checks every speed command against the unit, and never pushes a command against a change made at the unit or the ComfoSense C. The Home Assistant fan speed control is now a single MQTT `select` entity, which replaces the dropdown helper and its two automations. See [Fan speed: the unit always wins](#fan-speed-the-unit-always-wins), [the new Home Assistant setup](#setting-ventilation-speed-from-home-assistant-gui) and the [changelog](CHANGELOG.md).
@@ -89,7 +89,7 @@ pio device monitor -b 115200
 ```
 ### Continuous integration
 Every pull request and every push to `main` runs [GitHub Actions](.github/workflows/ci.yml):
-* the fan speed arbitration test (`test/host/fan_speed_arbiter_test.cpp`, runs on a PC, no hardware);
+* the host tests in `test/host/` (fan speed arbitration, auto / manual mode commands; they run on a PC, no hardware);
 * a firmware build in both modes (bridge and remote client), using the placeholder values of `src/secrets_template.h`. RAM and flash usage are shown in the run summary;
 * repository checks (`scripts/ci/repo_checks.sh`): the version in `src/version.h` matches the top entry of `CHANGELOG.md`, no `secrets.h` is committed, and the Home Assistant files in `docs/haconfig` are valid YAML.
 
@@ -177,21 +177,60 @@ Here's an example in boost mode with the timer just started at 20min.
 
 Additional automation should be done through Home Assistant (such as changing fan speed depending on sensor data, time of the day, etc)
 
-### Auto mode
-The **AUTO** button at the top left of the screen puts the unit back in auto mode: the unit follows its own schedule again. It sends the same `auto` command as `comfoair/commands/auto`.
+### Auto and manual mode
+The unit has two modes, the same as on the ComfoSense C:
 
-* **The button shows the unit's mode, not the last button pressed.** Yellow = the unit reports `auto`. Dark = the unit reports a manual mode (`limited_manual` or `unlimited_manual`). If the mode is changed at the unit, at the ComfoSense C or from Home Assistant, the button follows. A manual speed ends at the unit's next schedule step; the button then turns yellow again by itself.
-* **Minus and plus switch to manual.** Every speed command is a manual override at the unit. In auto, a press at the end of the range (plus at speed 3, minus at speed 0) also switches to manual and holds that speed.
-* **BOOST from auto returns to auto.** When the boost timer runs out, the screen sends `auto` instead of the previous speed. A boost started in manual returns to the previous manual speed, as before. Pressing minus or plus during a boost ends it at the previous speed, in manual.
-* **Pressing AUTO during a boost ends the boost** and returns to auto straight away.
+* **AUTO**: the unit follows its own schedule. A speed set by hand (minus, plus, BOOST, Home Assistant) is temporary: the unit goes back to the schedule by itself, after 2 hours by default.
+* **MANUAL**: a speed set by hand stays until it is changed again.
 
-The button changes colour as soon as it is pressed. For about 4 seconds after a press the screen ignores a report that says the opposite (it is the mode from before the press); after that it shows whatever the unit last reported. So if a command did not reach the unit, the button goes back to the unit's real mode.
+The button at the top left of the screen shows the mode and a press switches to the other one:
+
+| Button | The unit reports (`comfoair/operating_mode`) | A press sends |
+| --- | --- | --- |
+| **AUTO** (yellow) | `auto` (on the schedule) or `limited_manual` (auto with a temporary speed) | `manual` |
+| **MANUAL** (dark) | `unlimited_manual` | `auto`: back to the schedule, a speed set by hand is dropped |
+| **MODE** (dark) | nothing yet (first seconds after boot) | `auto` |
+
+* **Minus, plus and BOOST never change the mode.** In AUTO they set a temporary speed, in MANUAL a lasting one.
+* **To drop a temporary speed in AUTO before its 2 hours are over:** press the button twice (MANUAL, then AUTO).
+* **BOOST from the schedule returns to the schedule.** When a boost that was started in AUTO without a temporary speed runs out, the screen sends `auto` instead of a speed. In every other case it returns to the previous speed, as before.
+* **Switching to AUTO during a boost ends the boost.** Switching to MANUAL keeps it.
+* **The button shows the unit's mode, not the last press.** A press is shown at once. For about 4 seconds the screen ignores a report that says the opposite (it is the mode from before the press); after that it shows whatever the unit last reported. A mode change made at the unit, at the ComfoSense C or from Home Assistant is followed. While the unit runs its own boost or away timer the button keeps its look.
+
+#### What the bridge sends, and how it checks
+Both modes are timers of the unit's schedule function (sources: [aiocomfoconnect](https://github.com/michaelarnauts/aiocomfoconnect) `set_mode()`, `docs/PROTOCOL-RMI.md` and `docs/PROTOCOL-PDO.md`):
+
+| Command | CAN (RMI) | Meaning |
+| --- | --- | --- |
+| `manual` | `84 15 08 01 00000000 01000000 01` | start the manual mode timer |
+| `auto` | `85 15 08 01`, then 300 ms later `85 15 01 01` | cancel the manual mode timer, then cancel the speed set by hand |
+| `ventilation_level_N` | `84 15 01 01 00000000 01000000 0N` | speed set by hand |
+
+The order of the two `auto` frames follows aiocomfoconnect: leaving manual mode can leave a temporary speed running, which only the second frame removes. Before v1.6.0 they were sent the other way round and without a pause.
+
+After `auto` or `manual` (from the button, `comfoair/commands/auto`, `comfoair/commands/manual` or `set_mode`) the bridge asks the unit for its mode 1.5 seconds later, once more if there is no answer, and decides after 3 seconds:
+
+| Log line | Meaning |
+| --- | --- |
+| `Switching MVHR to auto mode` | The command was started |
+| `MVHR answered command seq=1: ok (...)` | The unit's reply to a command frame. `ERROR` means the unit refused it |
+| `MVHR operating mode -> auto` | The unit reported a new mode |
+| `Auto mode confirmed by MVHR` / `Manual mode confirmed by MVHR` | The unit is in the requested mode |
+| `MVHR still reports unlimited_manual, expected auto - re-sending (1/2)` | The unit did not change mode; the command is sent again, at most twice |
+| `MVHR still reports ... after 2 re-sends of auto - giving up` | The unit keeps its mode |
+| `MVHR did not report its mode after the auto command - not re-sending` | No answer from the unit, so nothing is forced |
+| `MVHR reports boost after the auto command (a timer is running at the unit) - not re-sending` | A boost or away timer of the unit is running; the mode shows again when it ends |
+
+A speed command that arrives while `auto` is still being checked ends that check: the newer command wins. `auto` and `boost_*` in turn drop a speed command that is still waiting for its confirmation. The rules live in `src/comfoair/mode_command.h` and are tested on a PC:
+```shell
+g++ -std=c++11 -Wall -Wextra -o /tmp/mode_test test/host/mode_command_test.cpp && /tmp/mode_test
+```
+
+`comfoair/operating_mode` can be `auto`, `limited_manual`, `unlimited_manual`, `boost` or `away`. Before v1.6.0 `unlimited_manual` was cut to `unlimited_manu`, and a boost or away timer was reported as unlimited manual.
 
 In remote client mode:
-* The bridge must run v1.6.0 or later. It retains `comfoair/operating_mode` (so the screen knows the mode right after boot) and asks the unit for its mode 1.5 seconds after every speed or mode command and after every speed change at the unit. With an older bridge the button still sends `auto`, but its colour can be up to 10 minutes late.
-* A speed button pressed right after AUTO is sent 3.5 seconds after the AUTO press. Returning to auto usually changes the speed at the unit, and the bridge ignores MQTT speed commands for 2 seconds after such a change (see below).
-
-On the bridge, `auto`, `manual` and `boost_*` drop a speed command that is still waiting for its confirmation, so a re-send of that older speed cannot undo the mode change.
+* The bridge must run v1.6.0 or later. It retains `comfoair/operating_mode` (so the screen knows the mode right after boot) and asks the unit for its mode after every speed or mode command and after every speed change at the unit. With an older bridge the button still sends its command, but what it shows can be up to 10 minutes late.
+* A speed button pressed right after switching to AUTO is sent 3.5 seconds after that press. Returning to the schedule usually changes the speed at the unit, and the bridge ignores MQTT speed commands for 2 seconds after such a change (see below).
 
 ### Fan speed: the unit always wins
 The ventilation unit is the authority on the fan speed. "The unit" means the MVHR itself, its display, its own schedule and any Zehnder controller on the bus (ComfoSense C). Everything that reaches the bridge over MQTT (Home Assistant, the touch screen in remote client mode) is the other side. When the two disagree, the unit wins:

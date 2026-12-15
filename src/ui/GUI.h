@@ -30,7 +30,7 @@ extern lv_obj_t*  GUI_Label__screen__insideTemp;
 extern lv_obj_t*  GUI_Label__screen__outsideTemp;
 extern lv_obj_t*  GUI_Label__screen__insideHum;
 extern lv_obj_t*  GUI_Label__screen__outsideHum;
-extern lv_obj_t*  GUI_Button__screen__autobutton;  // AUTO mode button (also shows the unit's mode)
+extern lv_obj_t*  GUI_Button__screen__autobutton;  // AUTO / MANUAL mode button
 extern lv_obj_t*   GUI_Label__screen__autolabel;
 extern lv_obj_t*  GUI_Image__screen__fanspeed0;
 extern lv_obj_t*  GUI_Image__screen__fanspeed1;

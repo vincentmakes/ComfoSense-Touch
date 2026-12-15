@@ -93,8 +93,8 @@ extern "C" {
     if (controlMgr) controlMgr->activateBoost();
   }
   
-  void control_manager_set_auto_mode() {
-    if (controlMgr) controlMgr->setAutoMode();
+  void control_manager_toggle_mode() {
+    if (controlMgr) controlMgr->toggleMode();
   }
   
   void control_manager_set_temp_profile(uint8_t profile) {
@@ -868,11 +868,11 @@ void setup() {
           }
         });
 
-        // Unit's operating mode (retained by the bridge): drives the AUTO button.
-        // "auto" = the unit follows its schedule; anything else is manual.
+        // Unit's operating mode (retained by the bridge): drives the AUTO / MANUAL
+        // button. auto and limited_manual = auto mode, unlimited_manual = manual.
         mqtt->subscribeTo(MQTT_PREFIX "/operating_mode", [](char const * _1, uint8_t const * _2, int _3) {
           if (controlMgr && _3 > 0) {
-            controlMgr->updateOperatingModeFromCAN(strcmp((char*)_2, "auto") == 0);
+            controlMgr->updateOperatingModeFromCAN(comfoair::ModeCommand::modeFromName((char*)_2));
             Serial.printf("MQTT: Operating mode = %s\n", (char*)_2);
           }
         });

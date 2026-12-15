@@ -7,45 +7,72 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.6.0] - 2026-12-15
 
-An AUTO button on the touch screen. See "Auto mode" in the README. For a
+An AUTO / MANUAL button on the touch screen, and mode commands that are
+checked against the unit. See "Auto and manual mode" in the README. For a
 screen in remote client mode, flash the bridge with this version as well.
 
 ### Added
-- **AUTO button** at the top left of the touch screen, in both screen modes
-  (wired to the unit, and remote client over MQTT). It sends the `auto`
-  command, which hands the fan speed back to the unit's own schedule.
-  - The button is yellow while the unit reports `auto` and dark while it
-    reports a manual mode. It follows mode changes made at the unit, at the
+- **AUTO / MANUAL button** at the top left of the touch screen, in both
+  screen modes (wired to the unit, and remote client over MQTT). It works like
+  the mode switch of the ComfoSense C.
+  - It shows AUTO (yellow) while the unit is in auto mode, including auto with
+    a temporary speed (`limited_manual`), and MANUAL (dark) in manual mode
+    (`unlimited_manual`). It follows mode changes made at the unit, at the
     ComfoSense C or from Home Assistant.
-  - Minus and plus put the unit back in manual. In auto, a press at the end of
-    the range (plus at speed 3, minus at speed 0) also switches to manual and
-    holds that speed; before, that press did nothing.
-  - A boost started in auto returns to auto when its timer ends. A boost
-    started in manual returns to the previous speed, as before.
-  - Pressing AUTO during a boost ends the boost.
+  - A press switches to the other mode: `manual`, or `auto` (back to the
+    schedule; a speed set by hand is dropped).
+  - Minus, plus and BOOST do not change the mode.
+  - A boost started while the unit followed its schedule returns to the
+    schedule when its timer ends. Otherwise it returns to the previous speed,
+    as before.
+  - Switching to AUTO during a boost ends the boost.
+- `auto` and `manual` are checked against the unit, from the button and from
+  MQTT (`comfoair/commands/auto`, `comfoair/commands/manual`, `set_mode`). The
+  bridge asks the unit for its mode after the command and sends the command
+  again (at most twice) when the unit reports that its mode did not change.
+  The rules are in `src/comfoair/mode_command.h`, with a host test.
+- The log shows the unit's reply to each command frame
+  (`MVHR answered command ...: ok` or `ERROR`), every mode change, and the
+  outcome of each `auto` / `manual` command. The README lists each line.
+- `comfoair/operating_mode` now also reports `boost` and `away` (the unit's
+  own timers). `docs/haconfig/templates.yaml` maps them.
 - Remote client mode: the screen subscribes to `comfoair/operating_mode`.
-  A speed button pressed within 3.5 seconds of AUTO is sent once those 3.5
-  seconds are over, so the bridge's 2-second "unit wins" window after the
-  return to auto does not drop it.
-- Bridge: the operating mode (PDO 49) is requested 1.5 seconds after every
-  speed command, every `auto` / `manual` / `set_mode` / `boost_*` command and
-  every fan speed change reported by the unit. Before, it was only requested
-  every 10 minutes.
-- Bridge: after `auto`, `manual`, `set_mode` and `boost_*` the fan speed is
-  published and requested again, so a screen that showed an assumed speed
-  (for example at the end of a boost) gets the real one.
+  A speed button pressed within 3.5 seconds of switching to AUTO is sent once
+  those 3.5 seconds are over, so the bridge's 2-second "unit wins" window
+  after the return to the schedule does not drop it.
+- Bridge: the operating mode (PDO 49) is requested at boot, 1.5 seconds after
+  every speed command, every `auto` / `manual` / `set_mode` / `boost_*`
+  command and every fan speed change reported by the unit. Before, it was only
+  requested every 10 minutes.
+- Bridge: after `auto` and `boost_*` the fan speed is published and requested
+  again, so a screen that showed an assumed speed (for example at the end of a
+  boost) gets the real one.
 - Continuous integration (GitHub Actions) on every pull request and push to
-  `main`: the fan speed arbitration host test, a firmware build in bridge and
-  remote client mode (downloadable from the run), and repository checks
-  (version in `src/version.h` matches this changelog, no `secrets.h`
-  committed, Home Assistant YAML parses).
+  `main`: the host tests, a firmware build in bridge and remote client mode
+  (downloadable from the run), and repository checks (version in
+  `src/version.h` matches this changelog, no `secrets.h` committed, Home
+  Assistant YAML parses).
+
+### Fixed
+- `auto` sent its two frames in the opposite order to aiocomfoconnect and
+  without a pause: the speed set by hand was cancelled before manual mode.
+  According to aiocomfoconnect, leaving manual mode can leave a temporary
+  speed running, so from manual mode the unit would not end up on its
+  schedule. The frames are now sent as aiocomfoconnect does (`85 15 08 01`,
+  then `85 15 01 01`), 300 ms apart, and the result is checked. Not yet
+  confirmed on a unit.
+- `comfoair/operating_mode` reported `unlimited_manu` instead of
+  `unlimited_manual` (the value was cut at 14 characters), so the Home
+  Assistant template never showed "Unlimited Manual".
+- `set_mode` treated every payload other than `auto` as `manual`. Other
+  payloads are now ignored.
 
 ### Changed
 - `comfoair/operating_mode` is now a retained topic, so a screen in remote
   client mode knows the mode right after boot or a reconnect.
-- `auto`, `manual`, `set_mode` and `boost_*` now drop a speed command that is
-  still waiting for its confirmation. Before, a lost-looking speed command
-  could be re-sent after `auto` and put the unit back in manual.
+- `auto` and `boost_*` now drop a speed command that is still waiting for its
+  confirmation. Before, a lost-looking speed command could be re-sent after
+  `auto` and undo it.
 
 ### Removed
 - The hidden, unused "Auto" label on the screen (replaced by the button).

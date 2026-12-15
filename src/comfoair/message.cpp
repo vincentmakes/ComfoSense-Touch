@@ -120,16 +120,18 @@ namespace comfoair {
     CMDIF(boost_30_min)
     CMDIF(boost_60_min)
     CMDIF(boost_end)
-    // "auto" must clear BOTH manual overrides: the fan-speed schedule
-    // (subunit 01 01, set by ventilation_level_X -> "limited_manual") and the
-    // operating-mode schedule (subunit 08 01, set by "manual" -> "unlimited_manual").
-    // Deleting an inactive schedule property is a harmless no-op, so sending both
-    // returns to auto regardless of how manual was entered. See issue #13.
+    // "auto" must cancel BOTH timers: manual mode (subunit 08 01, set by
+    // "manual" -> "unlimited_manual") and the speed set by hand (subunit 01 01,
+    // set by ventilation_level_X -> "limited_manual"). Cancelling an inactive
+    // timer is a harmless no-op. See issue #13.
+    // Order as in aiocomfoconnect set_mode("auto"): manual mode first, then the
+    // speed. Leaving manual mode can leave a temporary speed running, which
+    // only the second cancel removes.
+    // ComfoAir::sendModeCommand() does not use this path: it sends the two
+    // frames 300 ms apart and checks the result (ModeCommand).
     if (strcmp(command, "auto") == 0) {
-      std::vector<uint8_t> speedReset CMD_auto_speed_reset;  // clear fan-speed override (01 01)
-      bool ok1 = this->send(speedReset.size(), speedReset.data());
-      std::vector<uint8_t> modeReset CMD_auto;               // clear operating-mode override (08 01)
-      bool ok2 = this->send(modeReset.size(), modeReset.data());
+      bool ok1 = this->cancelManualMode();
+      bool ok2 = this->cancelSpeedOverride();
       return ok1 && ok2;
     } else
     CMDIF(manual)
@@ -144,6 +146,16 @@ namespace comfoair {
     CMDIF(temp_profile_cool)
     CMDIF(temp_profile_warm)
     return false;
+  }
+
+  bool ComfoMessage::cancelManualMode() {
+    std::vector<uint8_t> cmd CMD_auto;              // 85 15 08 01
+    return this->send(cmd.size(), cmd.data());
+  }
+
+  bool ComfoMessage::cancelSpeedOverride() {
+    std::vector<uint8_t> cmd CMD_auto_speed_reset;  // 85 15 01 01
+    return this->send(cmd.size(), cmd.data());
   }
 
   bool ComfoMessage::decode(CAN_FRAME *frame, DecodedMessage *message) {
@@ -218,15 +230,15 @@ namespace comfoair {
         if (frame->length < 1) {
           return false;  // Ignore empty RTR ACK
         }
-        const char* mode_str;
-        if (vals[0] == 1) {
-          mode_str = "limited_manual";
-        } else if (vals[0] == 0xff) {
-          mode_str = "auto";
+        // The active preset timer (aiocomfoconnect PROTOCOL-PDO.md):
+        //   255 auto, 1 limited_manual (temporary speed in auto mode),
+        //   5 unlimited_manual (manual mode), 6 boost timer, 11 away timer
+        const char* mode_str = ModeCommand::modeName(vals[0]);
+        if (mode_str) {
+          snprintf(message->val, sizeof(message->val), "%s", mode_str);
         } else {
-          mode_str = "unlimited_manual";
+          snprintf(message->val, sizeof(message->val), "mode_%d", vals[0]);
         }
-        snprintf(message->val, 15, "%s", mode_str);
         strncpy(message->name, "operating_mode", 39);
         message->name[39] = '\0';
         return true;

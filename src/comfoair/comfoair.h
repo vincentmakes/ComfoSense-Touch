@@ -2,6 +2,7 @@
 #define COMFOAIRClass_H
 #include "message.h"
 #include "fan_speed_arbiter.h"
+#include "mode_command.h"
 
 // Forward declarations
 namespace comfoair {
@@ -66,9 +67,17 @@ namespace comfoair {
 
       // Non-speed commands (MQTT and touch): mode commands -> sendModeCommand()
       bool dispatchCommand(const char* command);
-      // auto / manual / boost_*: drops a pending speed verification, then
-      // schedules a poll of the unit's mode and speed
+      // auto / manual: sent in steps and checked against the unit (ModeCommand).
+      // auto and boost_* also drop a pending speed verification.
       bool sendModeCommand(const char* command);
+      ModeCommand modeCommand;
+      uint8_t lastUnitMode = ModeCommand::MODE_UNKNOWN;  // last PDO 49 value, for the log
+      // Called from loop(): send the next frame / poll / re-send / give up
+      void processModeCommand();
+      // An operating mode (PDO 49) data frame was decoded
+      void onOperatingModeFrame(const char* mode_name);
+      // Log the unit's answer to one of our commands
+      void logCommandReply(const CAN_FRAME& frame);
       // Operating mode (PDO 49) poll, 1.5s after anything that can change it
       void scheduleModePoll(bool with_speed);
       void processModePoll();

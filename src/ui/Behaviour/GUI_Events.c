@@ -10,7 +10,7 @@
 extern void control_manager_increase_fan_speed();
 extern void control_manager_decrease_fan_speed();
 extern void control_manager_activate_boost();
-extern void control_manager_set_auto_mode();
+extern void control_manager_toggle_mode();
 extern void control_manager_set_temp_profile(uint8_t profile);
 
 static volatile bool refresh_requested = false;
@@ -92,8 +92,8 @@ void GUI_event__Button__screen__buttonspeedboost__Clicked (lv_event_t* event) {
 void GUI_event__Button__screen__autobutton__Clicked (lv_event_t* event) {
     if (is_too_soon(&last_auto_press)) return;
 
-    printf(" [AUTO]\n");
-    control_manager_set_auto_mode();
+    printf(" [MODE]\n");
+    control_manager_toggle_mode();
     GUI_request_display_refresh();
 }
 
