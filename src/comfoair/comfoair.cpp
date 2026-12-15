@@ -190,6 +190,7 @@ namespace comfoair {
   void ComfoAir::processModeCommand() {
     #if !defined(REMOTE_CLIENT_MODE) || !REMOTE_CLIENT_MODE
       const char* wanted = modeCommand.target() == ModeCommand::TARGET_AUTO ? "auto" : "manual";
+      const char* ventilationModeLabel = lastVentilationMode[0] ? lastVentilationMode : "unknown";
       char buf[12];
 
       switch (modeCommand.tick(millis())) {
@@ -217,41 +218,88 @@ namespace comfoair {
           break;
 
         case ModeCommand::RESEND:
-          Serial.printf("ComfoAir: MVHR still reports %s, expected %s - re-sending (%d/%d)\n",
-                        modeLabel(lastUnitMode, buf, sizeof(buf)), wanted,
+          Serial.printf("ComfoAir: MVHR still reports mode %s, speed timer %s - expected %s, re-sending (%d/%d)\n",
+                        ventilationModeLabel, modeLabel(lastUnitMode, buf, sizeof(buf)), wanted,
                         modeCommand.resends(), ModeCommand::MAX_RESENDS);
           break;
 
         case ModeCommand::GIVE_UP:
-          Serial.printf("ComfoAir: MVHR still reports %s after %d re-sends of %s - giving up\n",
-                        modeLabel(lastUnitMode, buf, sizeof(buf)), ModeCommand::MAX_RESENDS, wanted);
+          Serial.printf("ComfoAir: MVHR still reports mode %s, speed timer %s after %d re-sends of %s - giving up\n",
+                        ventilationModeLabel, modeLabel(lastUnitMode, buf, sizeof(buf)),
+                        ModeCommand::MAX_RESENDS, wanted);
           break;
 
         case ModeCommand::UNCONFIRMED:
-          Serial.printf("ComfoAir: MVHR did not report its mode after the %s command - not re-sending\n", wanted);
+          Serial.printf("ComfoAir: MVHR did not report its mode after the %s command - not re-sending%s\n", wanted,
+                        modeCommand.manualPdoSeen() ? "" : " (this unit never reported its ventilation mode, PDO 56)");
           break;
 
         case ModeCommand::BLOCKED:
-          Serial.printf("ComfoAir: MVHR reports %s after the %s command (a timer is running at the unit) - not re-sending\n",
+          Serial.printf("ComfoAir: MVHR reports speed timer %s after the %s command (a timer is running at the unit) - not re-sending\n",
                         modeLabel(lastUnitMode, buf, sizeof(buf)), wanted);
           break;
       }
     #endif
   }
 
-  // The unit reported its operating mode (PDO 49 data frame).
+  // The unit reported its operating mode (PDO 49 data frame): the active
+  // preset timer. It is not the auto / manual mode, that is PDO 56.
   void ComfoAir::onOperatingModeFrame(const char* mode_name) {
     uint8_t mode = ModeCommand::modeFromName(mode_name);
 
     if (mode != lastUnitMode) {
       Serial.printf("ComfoAir: MVHR operating mode -> %s\n", mode_name);
       lastUnitMode = mode;
+      // Something changed at the unit (ComfoSense C, schedule, timer end):
+      // the auto / manual mode may have changed with it
+      scheduleModePoll(false);
     }
 
     const char* wanted = modeCommand.target() == ModeCommand::TARGET_AUTO ? "Auto" : "Manual";
     if (modeCommand.onUnitMode(mode) == ModeCommand::CONFIRMED) {
       Serial.printf("ComfoAir: %s mode confirmed by MVHR\n", wanted);
     }
+  }
+
+  // The unit reported its ventilation mode (PDO 56 data frame): auto / manual.
+  void ComfoAir::onManualModeFrame(const char* mode_name) {
+    if (strcmp(mode_name, lastVentilationMode) != 0) {
+      Serial.printf("ComfoAir: MVHR ventilation mode -> %s\n", mode_name);
+      strncpy(lastVentilationMode, mode_name, sizeof(lastVentilationMode) - 1);
+      lastVentilationMode[sizeof(lastVentilationMode) - 1] = '\0';
+    }
+
+    int8_t flag = ModeCommand::manualFlagFromName(mode_name);
+    if (flag == ModeCommand::FLAG_UNKNOWN) return;  // a value the sources do not describe
+    bool manual = (flag == ModeCommand::FLAG_MANUAL);
+
+    const char* wanted = modeCommand.target() == ModeCommand::TARGET_AUTO ? "Auto" : "Manual";
+    if (modeCommand.onManualMode(manual) == ModeCommand::CONFIRMED) {
+      Serial.printf("ComfoAir: %s mode confirmed by MVHR\n", wanted);
+    }
+
+    if (controlManager) controlManager->updateManualModeFromCAN(manual);
+  }
+
+  // A command (RMI) frame from another device on the bus to the unit, e.g. a
+  // button pressed on the ComfoSense C: CAN ID 0x1F......, destination node 1,
+  // source neither us (0x11) nor the unit. It may have changed the mode
+  // without changing the speed or PDO 49, so ask the unit. At most one poll
+  // per FOREIGN_POLL_MIN_INTERVAL_MS; a poll that is already waiting is kept.
+  void ComfoAir::noteForeignCommand(const CAN_FRAME& frame) {
+    uint32_t id = frame.id;
+    if (((id >> 24) & 0x1F) != 0x1F) return;       // not an RMI frame
+    if (((id >> 6) & 0x3F) != 0x01) return;         // not for the unit
+    uint8_t source = id & 0x3F;
+    if (source == 0x11 || source == 0x01) return;   // ours, or the unit itself
+    if (mode_poll_pending) return;
+
+    unsigned long now = millis();
+    if (foreign_poll_at != 0 && now - foreign_poll_at < FOREIGN_POLL_MIN_INTERVAL_MS) return;
+    foreign_poll_at = now ? now : 1;
+
+    Serial.printf("ComfoAir: Node 0x%02X sent a command to the MVHR - checking the mode\n", source);
+    scheduleModePoll(false);
   }
 
   // The unit's answer to a command we sent (RMI): CAN ID 0x1F......, from the
@@ -274,10 +322,11 @@ namespace comfoair {
                   seq, error ? "ERROR" : "ok", frame.length, data);
   }
 
-  // The unit only broadcasts PDO 49 (operating_mode) on change and the bridge
-  // cannot rely on catching that frame, so ask for it shortly after anything
-  // that can change the mode. with_speed: also refresh the fan speed, for
-  // clients that showed an optimistic speed (e.g. the end of a boost).
+  // The unit only broadcasts PDO 49 (operating_mode) and PDO 56
+  // (ventilation_mode) on change and the bridge cannot rely on catching those
+  // frames, so ask for them shortly after anything that can change the mode.
+  // with_speed: also refresh the fan speed, for clients that showed an
+  // optimistic speed (e.g. the end of a boost).
   void ComfoAir::scheduleModePoll(bool with_speed) {
     mode_poll_pending = true;
     mode_poll_due_at = millis() + MODE_POLL_AFTER_MS;
@@ -513,7 +562,8 @@ namespace comfoair {
       Serial.println("ComfoAir: requestOperatingMode() not supported in Remote Client Mode");
     #else
       Serial.println("ComfoAir: Requesting operating mode via CAN...");
-      comfoMessage.requestOperatingMode();
+      comfoMessage.requestOperatingMode();  // PDO 49: active preset timer
+      comfoMessage.requestManualMode();     // PDO 56: auto / manual mode
     #endif
   }
 
@@ -712,6 +762,7 @@ namespace comfoair {
         
         printFrame2(&this->canMessage);
         logCommandReply(this->canMessage);
+        noteForeignCommand(this->canMessage);
         
         // âœ… CRITICAL: Zero out the decoded message structure before decoding
         memset(&this->decodedMessage, 0, sizeof(DecodedMessage));
@@ -801,6 +852,7 @@ namespace comfoair {
                              strcmp(decoded_name, "outdoor_air_humidity") == 0 ||
                              strcmp(decoded_name, "temp_profile") == 0 ||
                              strcmp(decoded_name, "operating_mode") == 0 ||
+                             strcmp(decoded_name, "ventilation_mode") == 0 ||
                              strcmp(decoded_name, "remaining_days_filter_replacement") == 0 ||
                              strcmp(decoded_name, "error_overheating") == 0 ||
                              strcmp(decoded_name, "alarm_filter") == 0);
@@ -850,9 +902,14 @@ namespace comfoair {
             onFanSpeedFrame((uint8_t)atoi(decoded_val));
           }
 
-          // Operating mode: confirms or refutes a pending auto / manual command
+          // Operating mode (preset timer) and ventilation mode (auto / manual):
+          // confirm or refute a pending auto / manual command. The ventilation
+          // mode also drives the mode button of a wired screen.
           if (strcmp(decoded_name, "operating_mode") == 0) {
             onOperatingModeFrame(decoded_val);
+          }
+          if (strcmp(decoded_name, "ventilation_mode") == 0) {
+            onManualModeFrame(decoded_val);
           }
 
           // Route control feedback

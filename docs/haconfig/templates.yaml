@@ -14,9 +14,9 @@
         friendly_name: "MVHR Operating Mode Text"
         value_template: >-
           {% set mapper =  {
-            'limited_manual' : 'Auto (temporary speed)',
-            'auto' : 'Auto',
-            'unlimited_manual' : 'Manual',
+            'limited_manual' : 'Speed set by hand',
+            'auto' : 'Schedule',
+            'unlimited_manual' : 'Manual (no speed set)',
             'boost' : 'Boost',
             'away' : 'Away' } %}
           {% set state = states('sensor.mvhr_operating_mode') %}

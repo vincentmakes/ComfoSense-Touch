@@ -36,7 +36,7 @@ namespace comfoair {
       void requestFilterDays();        // PDOID 192 - Filter days remaining
       void requestTargetTemp();        // PDOID 212 - Target temperature
       void requestBypassStatus();      // PDOID 66  - Bypass activation mode
-      void requestOperatingMode();     // PDOID 49  - Operating mode
+      void requestOperatingMode();     // PDOID 49 + 56 - Operating mode and ventilation mode
       void requestTempProfile();       // PDOID 67  - Temperature profile
       void requestFanSpeed();          // PDOID 65  - Fan speed (preset 0-3)
       
@@ -76,9 +76,16 @@ namespace comfoair {
       void processModeCommand();
       // An operating mode (PDO 49) data frame was decoded
       void onOperatingModeFrame(const char* mode_name);
+      // A ventilation mode (PDO 56: auto / manual) data frame was decoded
+      void onManualModeFrame(const char* mode_name);
+      char lastVentilationMode[20] = "";  // last PDO 56 value, for the log
+      // A command from another device on the bus (ComfoSense C) to the unit
+      void noteForeignCommand(const CAN_FRAME& frame);
+      static const unsigned long FOREIGN_POLL_MIN_INTERVAL_MS = 5000;
+      unsigned long foreign_poll_at = 0;
       // Log the unit's answer to one of our commands
       void logCommandReply(const CAN_FRAME& frame);
-      // Operating mode (PDO 49) poll, 1.5s after anything that can change it
+      // Mode poll (PDO 49 and PDO 56), 1.5s after anything that can change it
       void scheduleModePoll(bool with_speed);
       void processModePoll();
       static const unsigned long MODE_POLL_AFTER_MS = 1500;

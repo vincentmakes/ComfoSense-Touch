@@ -37,7 +37,8 @@ namespace comfoair {
       bool requestFilterDays();        // PDOID 192 - Filter days remaining
       bool requestTargetTemp();        // PDOID 212 - Target temperature
       bool requestBypassStatus();      // PDOID 66  - Bypass activation mode
-      bool requestOperatingMode();     // PDOID 49  - Operating mode
+      bool requestOperatingMode();     // PDOID 49  - Operating mode (active preset timer)
+      bool requestManualMode();        // PDOID 56  - Ventilation mode (auto / manual)
       bool requestTempProfile();       // PDOID 67  - Temperature profile
       bool requestFanSpeed();          // PDOID 65  - Fan speed (preset 0-3)
 

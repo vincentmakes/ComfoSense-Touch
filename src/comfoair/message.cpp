@@ -230,9 +230,10 @@ namespace comfoair {
         if (frame->length < 1) {
           return false;  // Ignore empty RTR ACK
         }
-        // The active preset timer (aiocomfoconnect PROTOCOL-PDO.md):
-        //   255 auto, 1 limited_manual (temporary speed in auto mode),
-        //   5 unlimited_manual (manual mode), 6 boost timer, 11 away timer
+        // The active PRESET timer (aiocomfoconnect PROTOCOL-PDO.md), not the
+        // mode: 255 auto (schedule), 1 limited_manual (speed set by hand, in
+        // auto AND in manual mode), 5 unlimited_manual, 6 boost timer,
+        // 11 away timer. Auto / manual mode is PDO 56 below.
         const char* mode_str = ModeCommand::modeName(vals[0]);
         if (mode_str) {
           snprintf(message->val, sizeof(message->val), "%s", mode_str);
@@ -240,6 +241,19 @@ namespace comfoair {
           snprintf(message->val, sizeof(message->val), "mode_%d", vals[0]);
         }
         strncpy(message->name, "operating_mode", 39);
+        message->name[39] = '\0';
+        return true;
+      }
+      // PDOID 56: manual mode timer = the unit's auto / manual mode
+      // (aiocomfoconnect PROTOCOL-PDO.md: 255 auto, 1 manual).
+      case 56: {
+        const char* mode_str = ModeCommand::manualFlagName(vals[0]);
+        if (mode_str) {
+          snprintf(message->val, sizeof(message->val), "%s", mode_str);
+        } else {
+          snprintf(message->val, sizeof(message->val), "mode_%d", vals[0]);
+        }
+        strncpy(message->name, "ventilation_mode", 39);
         message->name[39] = '\0';
         return true;
       }
@@ -360,7 +374,6 @@ namespace comfoair {
       
       // Status indicators (may show problems)
       LAZYSWITCH(37, "current_rmot", "%d", vals[0])  // Current RMOT (may indicate errors)
-      LAZYSWITCH(56, "frost_protection_unbalance", "%d", vals[0])  // Frost protection status
       
       // CRITICAL ERRORS
       LAZYSWITCH(321, "error_overheating", "%s", vals[0] ? "ACTIVE" : "clear")  
@@ -609,6 +622,26 @@ namespace comfoair {
       Serial.println("ComfoMessage: Operating mode request failed (no CAN ACK)");
     }
 
+    return success;
+  }
+
+  // ============================================================================
+  // Request Manual Mode (PDOID 56): the unit's auto / manual mode
+  // ============================================================================
+  bool ComfoMessage::requestManualMode() {
+    CAN_FRAME rtr_message;
+    rtr_message.id = 0x000E0041;  // (56 << 14) | 0x41
+    rtr_message.extended = true;
+    rtr_message.rtr = true;
+    rtr_message.length = 0;
+    memset(rtr_message.data.byte, 0, 8);
+
+    bool success = CAN0.sendFrame(rtr_message);
+    if (success) {
+      Serial.println("ComfoMessage: Ventilation mode request sent (RTR to 0x000E0041)");
+    } else {
+      Serial.println("ComfoMessage: Ventilation mode request failed (RTR to 0x000E0041 not queued)");
+    }
     return success;
   }
 

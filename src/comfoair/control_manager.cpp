@@ -24,6 +24,7 @@ ControlManager::ControlManager()
       manual_mode(false),
       mode_shown(false),
       unit_mode_known(false),
+      manual_flag_known(false),
       unit_reports_manual(false),
       unit_on_schedule(false),
       mode_hold_active(false),
@@ -416,16 +417,23 @@ void ControlManager::updateFanSpeedFromCAN(uint8_t speed) {
 }
 
 // The unit reports its operating mode (PDO 49 via CAN, or MQTT in client
-// mode). The unit is the authority: this overrides whatever a button press
-// assumed.
-//   auto, limited_manual (temporary speed) -> AUTO
-//   unlimited_manual                       -> MANUAL
-//   boost / away timer, unknown            -> the button keeps its look
+// mode): the active preset timer. It says whether the unit follows the
+// schedule, NOT whether it is in auto or manual mode: limited_manual (a speed
+// set by hand) is reported in both modes.
+//
+// The mode button follows the ventilation mode (PDO 56), see
+// updateManualModeFromCAN(). Only while that was never reported (a bridge
+// that does not publish it yet) the button falls back to this value:
+//   auto, limited_manual        -> AUTO
+//   unlimited_manual            -> MANUAL
+//   boost / away timer, unknown -> the button keeps its look
 void ControlManager::updateOperatingModeFromCAN(uint8_t mode) {
     last_can_feedback = millis();
     demo_mode = false;
 
     unit_on_schedule = (mode == ModeCommand::MODE_AUTO);
+
+    if (manual_flag_known) return;
 
     bool is_manual;
     if (mode == ModeCommand::MODE_AUTO || mode == ModeCommand::MODE_TEMP_SPEED) {
@@ -436,6 +444,21 @@ void ControlManager::updateOperatingModeFromCAN(uint8_t mode) {
         return;  // a timer is running: it does not say whether the unit is in auto or manual
     }
 
+    applyUnitMode(is_manual);
+}
+
+// The unit reports its ventilation mode (PDO 56 via CAN, or the
+// ventilation_mode topic in client mode): manual or auto. The unit is the
+// authority: this overrides whatever a button press assumed.
+void ControlManager::updateManualModeFromCAN(bool is_manual) {
+    last_can_feedback = millis();
+    demo_mode = false;
+
+    manual_flag_known = true;
+    applyUnitMode(is_manual);
+}
+
+void ControlManager::applyUnitMode(bool is_manual) {
     unit_mode_known = true;
     unit_reports_manual = is_manual;
 

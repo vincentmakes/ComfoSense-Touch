@@ -868,8 +868,21 @@ void setup() {
           }
         });
 
-        // Unit's operating mode (retained by the bridge): drives the AUTO / MANUAL
-        // button. auto and limited_manual = auto mode, unlimited_manual = manual.
+        // Unit's ventilation mode (PDO 56, retained by the bridge): manual or
+        // auto. Drives the AUTO / MANUAL button.
+        mqtt->subscribeTo(MQTT_PREFIX "/ventilation_mode", [](char const * _1, uint8_t const * _2, int _3) {
+          if (controlMgr && _3 > 0) {
+            int8_t flag = comfoair::ModeCommand::manualFlagFromName((char*)_2);
+            if (flag != comfoair::ModeCommand::FLAG_UNKNOWN) {
+              controlMgr->updateManualModeFromCAN(flag == comfoair::ModeCommand::FLAG_MANUAL);
+            }
+            Serial.printf("MQTT: Ventilation mode = %s\n", (char*)_2);
+          }
+        });
+
+        // Unit's operating mode (PDO 49, retained by the bridge): the active
+        // preset timer. Tells whether the unit follows the schedule; drives the
+        // button only with a bridge that does not publish ventilation_mode.
         mqtt->subscribeTo(MQTT_PREFIX "/operating_mode", [](char const * _1, uint8_t const * _2, int _3) {
           if (controlMgr && _3 > 0) {
             controlMgr->updateOperatingModeFromCAN(comfoair::ModeCommand::modeFromName((char*)_2));

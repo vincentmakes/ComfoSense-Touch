@@ -15,10 +15,9 @@ screen in remote client mode, flash the bridge with this version as well.
 - **AUTO / MANUAL button** at the top left of the touch screen, in both
   screen modes (wired to the unit, and remote client over MQTT). It works like
   the mode switch of the ComfoSense C.
-  - It shows AUTO (yellow) while the unit is in auto mode, including auto with
-    a temporary speed (`limited_manual`), and MANUAL (dark) in manual mode
-    (`unlimited_manual`). It follows mode changes made at the unit, at the
-    ComfoSense C or from Home Assistant.
+  - It shows AUTO (yellow) or MANUAL (dark), as reported by the unit in its
+    ventilation mode (PDO 56, `comfoair/ventilation_mode`). It follows mode
+    changes made at the unit, at the ComfoSense C or from Home Assistant.
   - A press switches to the other mode: `manual`, or `auto` (back to the
     schedule; a speed set by hand is dropped).
   - Minus, plus and BOOST do not change the mode.
@@ -31,19 +30,32 @@ screen in remote client mode, flash the bridge with this version as well.
   bridge asks the unit for its mode after the command and sends the command
   again (at most twice) when the unit reports that its mode did not change.
   The rules are in `src/comfoair/mode_command.h`, with a host test.
+- New retained topic `comfoair/ventilation_mode` (`auto` / `manual`): the
+  unit's mode, from PDO 56. `comfoair/operating_mode` (PDO 49) is the speed
+  timer that is running, not the mode: with a speed set by hand it reads
+  `limited_manual` in auto mode and in manual mode. The button and the check
+  of `auto` / `manual` use the ventilation mode. The first builds of this
+  version used the operating mode: MANUAL pressed on the ComfoSense C was not
+  shown on the screen, and MANUAL pressed on the screen fell back to AUTO
+  while the bridge re-sent a command the unit had already accepted.
+- `docs/haconfig/mqtt.yaml`: sensor "MVHR Ventilation Mode" and a `select`
+  "MVHR Mode" (`auto` / `manual`, sent to `comfoair/commands/set_mode`).
 - The log shows the unit's reply to each command frame
   (`MVHR answered command ...: ok` or `ERROR`), every mode change, and the
   outcome of each `auto` / `manual` command. The README lists each line.
 - `comfoair/operating_mode` now also reports `boost` and `away` (the unit's
   own timers). `docs/haconfig/templates.yaml` maps them.
-- Remote client mode: the screen subscribes to `comfoair/operating_mode`.
+- Remote client mode: the screen subscribes to `comfoair/ventilation_mode`
+  and `comfoair/operating_mode`.
   A speed button pressed within 3.5 seconds of switching to AUTO is sent once
   those 3.5 seconds are over, so the bridge's 2-second "unit wins" window
   after the return to the schedule does not drop it.
-- Bridge: the operating mode (PDO 49) is requested at boot, 1.5 seconds after
-  every speed command, every `auto` / `manual` / `set_mode` / `boost_*`
-  command and every fan speed change reported by the unit. Before, it was only
-  requested every 10 minutes.
+- Bridge: the ventilation mode (PDO 56) and the operating mode (PDO 49) are
+  requested at boot, 1.5 seconds after every speed command, every `auto` /
+  `manual` / `set_mode` / `boost_*` command, every change of the fan speed or
+  the operating mode reported by the unit, and after a command that another
+  device on the bus (ComfoSense C) sent to the unit. Before, the operating
+  mode was only requested every 10 minutes.
 - Bridge: after `auto` and `boost_*` the fan speed is published and requested
   again, so a screen that showed an assumed speed (for example at the end of a
   boost) gets the real one.
@@ -68,14 +80,17 @@ screen in remote client mode, flash the bridge with this version as well.
   payloads are now ignored.
 
 ### Changed
-- `comfoair/operating_mode` is now a retained topic, so a screen in remote
-  client mode knows the mode right after boot or a reconnect.
+- `comfoair/operating_mode` and `comfoair/ventilation_mode` are retained
+  topics, so a screen in remote client mode knows the mode right after boot
+  or a reconnect.
 - `auto` and `boost_*` now drop a speed command that is still waiting for its
   confirmation. Before, a lost-looking speed command could be re-sent after
   `auto` and undo it.
 
 ### Removed
 - The hidden, unused "Auto" label on the screen (replaced by the button).
+- Topic `comfoair/frost_protection_unbalance`. It was PDO 56 under a wrong
+  name (values `255` and `1`); the value is now `comfoair/ventilation_mode`.
 
 ## [1.5.3] - 2026-12-15
 

@@ -30,6 +30,7 @@ public:
     void updateFanSpeedFromCAN(uint8_t speed);
     void updateTempProfileFromCAN(uint8_t profile);
     void updateOperatingModeFromCAN(uint8_t mode);  // PDO 49 value, see ModeCommand::MODE_*
+    void updateManualModeFromCAN(bool is_manual);   // PDO 56: the unit's auto / manual mode
     
     // Getters
     uint8_t getCurrentFanSpeed() { return current_fan_speed; }
@@ -58,6 +59,7 @@ private:
     bool manual_mode;              // shown on the button
     bool mode_shown;               // false until the first report or press: button shows MODE
     bool unit_mode_known;          // the unit has reported auto or manual at least once
+    bool manual_flag_known;        // ... as its ventilation mode (PDO 56), which then decides alone
     bool unit_reports_manual;      // last mode reported by the unit
     bool unit_on_schedule;         // last report was "auto" with no temporary speed
     bool mode_hold_active;         // a mode command was sent recently
@@ -103,6 +105,7 @@ private:
     void sendModeCommand(bool to_auto);     // "auto" or "manual"
     void returnToSchedule();                // send "auto" while staying in auto mode
     void setModeDisplay(bool is_manual);    // update state + button
+    void applyUnitMode(bool is_manual);     // the unit reported auto or manual: button follows
     bool modeHoldActive();                  // a mode command is still in flight
     void reconcileOperatingMode();          // after the hold: show the unit's last report
     
