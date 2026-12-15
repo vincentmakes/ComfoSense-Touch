@@ -64,6 +64,19 @@ namespace comfoair {
       // Re-publish the unit's real speed (after dropping or abandoning a command)
       void publishFanSpeed();
 
+      // Non-speed commands (MQTT and touch): mode commands -> sendModeCommand()
+      bool dispatchCommand(const char* command);
+      // auto / manual / boost_*: drops a pending speed verification, then
+      // schedules a poll of the unit's mode and speed
+      bool sendModeCommand(const char* command);
+      // Operating mode (PDO 49) poll, 1.5s after anything that can change it
+      void scheduleModePoll(bool with_speed);
+      void processModePoll();
+      static const unsigned long MODE_POLL_AFTER_MS = 1500;
+      bool mode_poll_pending = false;
+      bool mode_poll_with_speed = false;
+      unsigned long mode_poll_due_at = 0;
+
       // Handle device time response
       void handleDeviceTimeResponse(uint32_t device_seconds);
 

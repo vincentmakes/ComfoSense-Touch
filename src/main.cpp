@@ -93,6 +93,10 @@ extern "C" {
     if (controlMgr) controlMgr->activateBoost();
   }
   
+  void control_manager_set_auto_mode() {
+    if (controlMgr) controlMgr->setAutoMode();
+  }
+  
   void control_manager_set_temp_profile(uint8_t profile) {
     if (controlMgr) controlMgr->setTempProfile(profile);
   }
@@ -861,6 +865,15 @@ void setup() {
             else if (strcmp((char*)_2, "warm") == 0) profile = 2;
             controlMgr->updateTempProfileFromCAN(profile);
             Serial.printf("MQTT: Temp profile = %s (%d)\n", (char*)_2, profile);
+          }
+        });
+
+        // Unit's operating mode (retained by the bridge): drives the AUTO button.
+        // "auto" = the unit follows its schedule; anything else is manual.
+        mqtt->subscribeTo(MQTT_PREFIX "/operating_mode", [](char const * _1, uint8_t const * _2, int _3) {
+          if (controlMgr && _3 > 0) {
+            controlMgr->updateOperatingModeFromCAN(strcmp((char*)_2, "auto") == 0);
+            Serial.printf("MQTT: Operating mode = %s\n", (char*)_2);
           }
         });
 

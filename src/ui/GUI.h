@@ -30,7 +30,8 @@ extern lv_obj_t*  GUI_Label__screen__insideTemp;
 extern lv_obj_t*  GUI_Label__screen__outsideTemp;
 extern lv_obj_t*  GUI_Label__screen__insideHum;
 extern lv_obj_t*  GUI_Label__screen__outsideHum;
-extern lv_obj_t*  GUI_Label__screen__auto;
+extern lv_obj_t*  GUI_Button__screen__autobutton;  // AUTO mode button (also shows the unit's mode)
+extern lv_obj_t*   GUI_Label__screen__autolabel;
 extern lv_obj_t*  GUI_Image__screen__fanspeed0;
 extern lv_obj_t*  GUI_Image__screen__fanspeed1;
 extern lv_obj_t*  GUI_Image__screen__fanspeed2;
@@ -113,6 +114,7 @@ void GUI_initAnimations ();
 void GUI_event__Button__screen__BSpeedMinus__Clicked (lv_event_t* event);
 void GUI_event__Button__screen__BSpeedPlus__Clicked (lv_event_t* event);
 void GUI_event__Button__screen__buttonspeedboost__Clicked (lv_event_t* event);
+void GUI_event__Button__screen__autobutton__Clicked (lv_event_t* event);
 void GUI_event__Dropdown__screen__modedropdown__Value_Changed (lv_event_t* event);
 void GUI_event__Dropdown__screen__modedropdown__Ready(lv_event_t* e);
 

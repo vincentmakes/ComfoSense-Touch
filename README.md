@@ -1,7 +1,10 @@
 # Zehnder Comfoair Q350 MQTT bridge + Touch Screen
 [![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/vincentmakes)  
 
-## Latest update - v1.5.3
+## Latest update - v1.6.0
+The touch screen has an **AUTO** button (top left) that hands the fan speed back to the unit's own schedule. It is yellow while the unit is in auto and dark while it is in manual. Minus, plus and BOOST put the unit back in manual. It works on a screen wired to the unit and on a screen in remote client mode; in remote client mode the bridge needs v1.6.0 too. See [Auto mode](#auto-mode) and the [changelog](CHANGELOG.md).
+
+### v1.5.3
 The ventilation unit now always wins over Home Assistant for the fan speed: the bridge only reports speeds the unit actually sent, checks every speed command against the unit, and never pushes a command against a change made at the unit or the ComfoSense C. The Home Assistant fan speed control is now a single MQTT `select` entity, which replaces the dropdown helper and its two automations. See [Fan speed: the unit always wins](#fan-speed-the-unit-always-wins), [the new Home Assistant setup](#setting-ventilation-speed-from-home-assistant-gui) and the [changelog](CHANGELOG.md).
 
 ## Stable release - 25.03.2026
@@ -165,6 +168,22 @@ Here's an example in boost mode with the timer just started at 20min.
 
 
 Additional automation should be done through Home Assistant (such as changing fan speed depending on sensor data, time of the day, etc)
+
+### Auto mode
+The **AUTO** button at the top left of the screen puts the unit back in auto mode: the unit follows its own schedule again. It sends the same `auto` command as `comfoair/commands/auto`.
+
+* **The button shows the unit's mode, not the last button pressed.** Yellow = the unit reports `auto`. Dark = the unit reports a manual mode (`limited_manual` or `unlimited_manual`). If the mode is changed at the unit, at the ComfoSense C or from Home Assistant, the button follows. A manual speed ends at the unit's next schedule step; the button then turns yellow again by itself.
+* **Minus and plus switch to manual.** Every speed command is a manual override at the unit. In auto, a press at the end of the range (plus at speed 3, minus at speed 0) also switches to manual and holds that speed.
+* **BOOST from auto returns to auto.** When the boost timer runs out, the screen sends `auto` instead of the previous speed. A boost started in manual returns to the previous manual speed, as before. Pressing minus or plus during a boost ends it at the previous speed, in manual.
+* **Pressing AUTO during a boost ends the boost** and returns to auto straight away.
+
+The button changes colour as soon as it is pressed. For about 4 seconds after a press the screen ignores a report that says the opposite (it is the mode from before the press); after that it shows whatever the unit last reported. So if a command did not reach the unit, the button goes back to the unit's real mode.
+
+In remote client mode:
+* The bridge must run v1.6.0 or later. It retains `comfoair/operating_mode` (so the screen knows the mode right after boot) and asks the unit for its mode 1.5 seconds after every speed or mode command and after every speed change at the unit. With an older bridge the button still sends `auto`, but its colour can be up to 10 minutes late.
+* A speed button pressed right after AUTO is sent 3.5 seconds after the AUTO press. Returning to auto usually changes the speed at the unit, and the bridge ignores MQTT speed commands for 2 seconds after such a change (see below).
+
+On the bridge, `auto`, `manual` and `boost_*` drop a speed command that is still waiting for its confirmation, so a re-send of that older speed cannot undo the mode change.
 
 ### Fan speed: the unit always wins
 The ventilation unit is the authority on the fan speed. "The unit" means the MVHR itself, its display, its own schedule and any Zehnder controller on the bus (ComfoSense C). Everything that reaches the bridge over MQTT (Home Assistant, the touch screen in remote client mode) is the other side. When the two disagree, the unit wins:

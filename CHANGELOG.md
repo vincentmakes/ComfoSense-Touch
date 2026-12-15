@@ -5,6 +5,46 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.6.0] - 2026-12-15
+
+An AUTO button on the touch screen. See "Auto mode" in the README. For a
+screen in remote client mode, flash the bridge with this version as well.
+
+### Added
+- **AUTO button** at the top left of the touch screen, in both screen modes
+  (wired to the unit, and remote client over MQTT). It sends the `auto`
+  command, which hands the fan speed back to the unit's own schedule.
+  - The button is yellow while the unit reports `auto` and dark while it
+    reports a manual mode. It follows mode changes made at the unit, at the
+    ComfoSense C or from Home Assistant.
+  - Minus and plus put the unit back in manual. In auto, a press at the end of
+    the range (plus at speed 3, minus at speed 0) also switches to manual and
+    holds that speed; before, that press did nothing.
+  - A boost started in auto returns to auto when its timer ends. A boost
+    started in manual returns to the previous speed, as before.
+  - Pressing AUTO during a boost ends the boost.
+- Remote client mode: the screen subscribes to `comfoair/operating_mode`.
+  A speed button pressed within 3.5 seconds of AUTO is sent once those 3.5
+  seconds are over, so the bridge's 2-second "unit wins" window after the
+  return to auto does not drop it.
+- Bridge: the operating mode (PDO 49) is requested 1.5 seconds after every
+  speed command, every `auto` / `manual` / `set_mode` / `boost_*` command and
+  every fan speed change reported by the unit. Before, it was only requested
+  every 10 minutes.
+- Bridge: after `auto`, `manual`, `set_mode` and `boost_*` the fan speed is
+  published and requested again, so a screen that showed an assumed speed
+  (for example at the end of a boost) gets the real one.
+
+### Changed
+- `comfoair/operating_mode` is now a retained topic, so a screen in remote
+  client mode knows the mode right after boot or a reconnect.
+- `auto`, `manual`, `set_mode` and `boost_*` now drop a speed command that is
+  still waiting for its confirmation. Before, a lost-looking speed command
+  could be re-sent after `auto` and put the unit back in manual.
+
+### Removed
+- The hidden, unused "Auto" label on the screen (replaced by the button).
+
 ## [1.5.3] - 2026-12-15
 
 The ventilation unit now always wins over Home Assistant for the fan speed.
@@ -91,6 +131,7 @@ the README.
 
 - Baseline release tracked from `main`.
 
+[1.6.0]: https://github.com/vincentmakes/ComfoSense-Touch/compare/v1.5.3...v1.6.0
 [1.5.3]: https://github.com/vincentmakes/ComfoSense-Touch/compare/v1.5.2...v1.5.3
 [1.5.2]: https://github.com/vincentmakes/ComfoSense-Touch/compare/v1.5.1...v1.5.2
 [1.5.1]: https://github.com/vincentmakes/ComfoSense-Touch/compare/v1.5.0...v1.5.1

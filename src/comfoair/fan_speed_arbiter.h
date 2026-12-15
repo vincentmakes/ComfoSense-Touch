@@ -92,6 +92,11 @@ class FanSpeedArbiter {
     still_at_baseline_ = false;
   }
 
+  // A command that changes the operating mode was sent (auto, manual, boost).
+  // The speed is no longer ours to verify: without this, a re-send of an
+  // earlier speed command could undo the "auto" that followed it.
+  void cancelVerification() { clearVerification(); }
+
   // A PDO 65 data frame was decoded: the unit reports its speed.
   UnitEvent onUnitSpeed(uint8_t speed, unsigned long now) {
     uint8_t previous = current_;

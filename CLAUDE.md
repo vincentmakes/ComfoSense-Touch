@@ -42,9 +42,18 @@ Change the rules there, add a test case, and run it. Do not re-implement speed l
 
 **HA side:** the reference config (`docs/haconfig/mqtt.yaml`) uses one MQTT `select` entity (`command_topic: comfoair/commands/ventilation_level`, `state_topic: comfoair/fan_speed`). Do NOT bring back an `input_select` synced with the fan speed sensor by automations: they echo unit-side changes back as commands and fire on HA restart / `unavailable`. Do NOT add echo-prevention conditions in HA automations either (e.g., comparing `trigger.to_state.state` to a fan speed sensor) — they silently block commands when the sensor value is stale or retained.
 
+### Auto mode (AUTO button, operating mode feedback)
+- The AUTO button on the screen calls `ControlManager::setAutoMode()`, which sends `auto` (CAN via `ComfoAir::sendCommand("auto")`, or `comfoair/commands/auto` in client mode). Minus/plus/BOOST need no mode command: every `ventilation_level_N` puts the unit in `limited_manual`.
+- **The button shows the unit's mode.** Feedback path: PDO 49 → `operating_mode` (`auto` / `limited_manual` / `unlimited_manual`) → `ControlManager::updateOperatingModeFromCAN()` (directly on a wired screen, via the retained `comfoair/operating_mode` topic in client mode). A press sets the button optimistically; a contradicting report is not shown while a command is in flight (`modeHoldActive()`: debounce pending or sent < 4s ago), then `reconcileOperatingMode()` shows the unit's last report. Do not make the button a local toggle.
+- **Bridge:** `auto`, `manual`, `set_mode` and `boost_*` go through `ComfoAir::sendModeCommand()` (`dispatchCommand()` routes them, from MQTT and touch). It calls `speedArbiter.cancelVerification()` first, so a re-send of an older speed command cannot undo the mode change, and schedules a mode + fan speed poll. Do not send these commands with `comfoMessage.sendCommand()` directly.
+- The unit is only asked for PDO 49 on demand: `scheduleModePoll()` runs 1.5s after every speed command, mode command and unit-side speed change, plus the 10-minute cycle.
+- A boost started in auto ends with `auto`, not with the previous speed (`boost_started_in_auto`, `endBoost(may_return_to_auto)`).
+- Client mode holds a speed command until 3.5s after an AUTO press (`AUTO_SETTLE_MS`): `auto` usually changes the speed at the unit, which opens the bridge's 2s unit-wins window.
+- The LilyGo T5 client (`t5/`, `shared/ComfoSense-Shared`) has its own control manager copy and no AUTO button.
+
 ### MQTT Publishing
 - Always publish every decoded CAN value to MQTT (do NOT deduplicate/publish-on-change) — at QoS 0, HA can miss a single publish and never recover until the next change
-- Only retain key topics: `fan_speed`, temps, humidity, `temp_profile`, filter, errors
+- Only retain key topics: `fan_speed`, `operating_mode`, temps, humidity, `temp_profile`, filter, errors
 - Retaining ALL topics floods the broker with disk writes and slows command delivery
 
 ### CAN Bus

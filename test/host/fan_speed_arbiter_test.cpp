@@ -193,6 +193,25 @@ int main() {
     CHECK(a.onUnitSpeed(3, T0 + 3450) == A::CONFIRMED);
   }
 
+  TEST("mode command (auto) after a speed command: the speed is never re-sent");
+  {
+    A a = settled(1);
+    a.onCommandSent(2, T0);          // "+" pressed, command lost
+    a.cancelVerification();          // then "auto" sent
+    CHECK(!a.verificationPending());
+    CHECK(a.onUnitSpeed(1, T0 + 1600) == A::NO_CHANGE);  // unit still at 1, now in auto
+    CHECK(runTicks(a, T0, T0 + 20000) == A::NONE);
+  }
+
+  TEST("auto changes the speed: counts as a unit-side change, window opens");
+  {
+    A a = settled(3);
+    a.cancelVerification();          // "auto" sent, nothing pending
+    CHECK(a.onUnitSpeed(1, T0) == A::CHANGED_AT_UNIT);   // schedule speed
+    CHECK(a.onRequest(1, T0 + 300) == A::IGNORE_UNIT_WINS);  // echo cannot re-enter manual
+    CHECK(a.onRequest(2, T0 + 3500) == A::SEND);         // screen holds "+" for 3.5 s
+  }
+
   TEST("unit never moves: two re-sends, then give up");
   {
     A a = settled(1);

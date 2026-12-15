@@ -1,10 +1,5 @@
 # Next releases
 
-## Fixes/Cleanup
-
--Fix or remove "Auto" label
-
-
 ## Future Features
 
 Investigate if the switch between modes can be automated upon detection of a CAN message
