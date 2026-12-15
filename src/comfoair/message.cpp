@@ -120,16 +120,18 @@ namespace comfoair {
     CMDIF(boost_30_min)
     CMDIF(boost_60_min)
     CMDIF(boost_end)
-    // "auto" must clear BOTH manual overrides: the fan-speed schedule
-    // (subunit 01 01, set by ventilation_level_X -> "limited_manual") and the
-    // operating-mode schedule (subunit 08 01, set by "manual" -> "unlimited_manual").
-    // Deleting an inactive schedule property is a harmless no-op, so sending both
-    // returns to auto regardless of how manual was entered. See issue #13.
+    // "auto" must cancel BOTH timers: manual mode (subunit 08 01, set by
+    // "manual" -> "unlimited_manual") and the speed set by hand (subunit 01 01,
+    // set by ventilation_level_X -> "limited_manual"). Cancelling an inactive
+    // timer is a harmless no-op. See issue #13.
+    // Order as in aiocomfoconnect set_mode("auto"): manual mode first, then the
+    // speed. Leaving manual mode can leave a temporary speed running, which
+    // only the second cancel removes.
+    // ComfoAir::sendModeCommand() does not use this path: it sends the two
+    // frames 300 ms apart and checks the result (ModeCommand).
     if (strcmp(command, "auto") == 0) {
-      std::vector<uint8_t> speedReset CMD_auto_speed_reset;  // clear fan-speed override (01 01)
-      bool ok1 = this->send(speedReset.size(), speedReset.data());
-      std::vector<uint8_t> modeReset CMD_auto;               // clear operating-mode override (08 01)
-      bool ok2 = this->send(modeReset.size(), modeReset.data());
+      bool ok1 = this->cancelManualMode();
+      bool ok2 = this->cancelSpeedOverride();
       return ok1 && ok2;
     } else
     CMDIF(manual)
@@ -144,6 +146,16 @@ namespace comfoair {
     CMDIF(temp_profile_cool)
     CMDIF(temp_profile_warm)
     return false;
+  }
+
+  bool ComfoMessage::cancelManualMode() {
+    std::vector<uint8_t> cmd CMD_auto;              // 85 15 08 01
+    return this->send(cmd.size(), cmd.data());
+  }
+
+  bool ComfoMessage::cancelSpeedOverride() {
+    std::vector<uint8_t> cmd CMD_auto_speed_reset;  // 85 15 01 01
+    return this->send(cmd.size(), cmd.data());
   }
 
   bool ComfoMessage::decode(CAN_FRAME *frame, DecodedMessage *message) {
@@ -173,6 +185,30 @@ namespace comfoair {
     // ====================================================================
     
     uint16_t PDOID = (frame->id & 0x01fff000) >> 14;
+
+    // ====================================================================
+    // Ignore frames that carry no data.
+    // ====================================================================
+    // A remote-request (RTR) frame uses the SAME CAN ID as the unit's data
+    // frame for that PDO, but has no payload - the TWAI driver zero-fills it.
+    // Decoding it would report a phantom value of 0 (e.g. fan_speed = 0 while
+    // the unit is really at 1). Other ComfoNet devices on the bus, such as a
+    // ComfoSense C, send these requests. Checking length alone is not enough:
+    // an RTR frame may carry a non-zero DLC.
+    // ====================================================================
+    if (frame->rtr || frame->length == 0) {
+      if (PDOID == 65) {
+        static unsigned long last_ignored_log = 0;
+        unsigned long now_ms = millis();
+        if (last_ignored_log == 0 || now_ms - last_ignored_log >= 10000) {
+          last_ignored_log = now_ms;
+          Serial.printf("ComfoMessage: Ignored non-data frame for PDO 65 (id=0x%08X rtr=%d len=%d)\n",
+                        (unsigned int)frame->id, frame->rtr, frame->length);
+        }
+      }
+      return false;
+    }
+
     uint8_t *vals = &frame->data.uint8[0];
     #define uint16 (vals[0] + (vals[1]<<8))
     #define int16 (vals[1] < 0x80 ? (vals[0] + (vals[1] << 8)) : - ((vals[0] ^ 0xFF) + ((vals[1] ^ 0xFF) << 8) + 1))
@@ -194,16 +230,30 @@ namespace comfoair {
         if (frame->length < 1) {
           return false;  // Ignore empty RTR ACK
         }
-        const char* mode_str;
-        if (vals[0] == 1) {
-          mode_str = "limited_manual";
-        } else if (vals[0] == 0xff) {
-          mode_str = "auto";
+        // The active PRESET timer (aiocomfoconnect PROTOCOL-PDO.md), not the
+        // mode: 255 auto (schedule), 1 limited_manual (speed set by hand, in
+        // auto AND in manual mode), 5 unlimited_manual, 6 boost timer,
+        // 11 away timer. Auto / manual mode is PDO 56 below.
+        const char* mode_str = ModeCommand::modeName(vals[0]);
+        if (mode_str) {
+          snprintf(message->val, sizeof(message->val), "%s", mode_str);
         } else {
-          mode_str = "unlimited_manual";
+          snprintf(message->val, sizeof(message->val), "mode_%d", vals[0]);
         }
-        snprintf(message->val, 15, "%s", mode_str);
         strncpy(message->name, "operating_mode", 39);
+        message->name[39] = '\0';
+        return true;
+      }
+      // PDOID 56: manual mode timer = the unit's auto / manual mode
+      // (aiocomfoconnect PROTOCOL-PDO.md: 255 auto, 1 manual).
+      case 56: {
+        const char* mode_str = ModeCommand::manualFlagName(vals[0]);
+        if (mode_str) {
+          snprintf(message->val, sizeof(message->val), "%s", mode_str);
+        } else {
+          snprintf(message->val, sizeof(message->val), "mode_%d", vals[0]);
+        }
+        strncpy(message->name, "ventilation_mode", 39);
         message->name[39] = '\0';
         return true;
       }
@@ -324,7 +374,6 @@ namespace comfoair {
       
       // Status indicators (may show problems)
       LAZYSWITCH(37, "current_rmot", "%d", vals[0])  // Current RMOT (may indicate errors)
-      LAZYSWITCH(56, "frost_protection_unbalance", "%d", vals[0])  // Frost protection status
       
       // CRITICAL ERRORS
       LAZYSWITCH(321, "error_overheating", "%s", vals[0] ? "ACTIVE" : "clear")  
@@ -376,6 +425,7 @@ namespace comfoair {
     this->sequence = this->sequence & 0x3;
     message.extended = true;
     message.rtr = false;  // âœ… Safety: Ensure RTR is always cleared for regular commands
+    bool ok = true;  // false if any fragment could not be queued for transmission
     if (length > 8) {
       CanAddress addr = CanAddress(0x11, 0x1, 0, 1, 0, 1, this->sequence);
       uint8_t dataGrams = length / 7;
@@ -389,7 +439,7 @@ namespace comfoair {
         message.length = min((i*7)+7, length) - i*7 + 1;
         message.id = addr.canID();
         memcpy(& message.data.uint8[1], &buf[i * 7], message.length - 1);
-        CAN0.sendFrame(message);
+        ok = CAN0.sendFrame(message) && ok;
         printFrame(&message);
       }
 
@@ -399,7 +449,7 @@ namespace comfoair {
       message.data.uint8[0] = dataGrams | 0x80;
       message.length = length - dataGrams * 7 + 1;
       memcpy(& message.data.uint8[1], &buf[dataGrams * 7], length - dataGrams * 7);
-      CAN0.sendFrame(message);
+      ok = CAN0.sendFrame(message) && ok;
       printFrame(&message);
 
     } else {
@@ -407,11 +457,14 @@ namespace comfoair {
       message.id = addr.canID();
       message.length = length;
       memcpy(message.data.uint8, buf, length);
-      CAN0.sendFrame(message);
+      ok = CAN0.sendFrame(message) && ok;
       printFrame(&message);
 
     }
-    return true;
+    if (!ok) {
+      Serial.println("ComfoMessage: CAN TX failed - command frame(s) not queued");
+    }
+    return ok;
   }
 
   // Time synchronization methods
@@ -573,6 +626,26 @@ namespace comfoair {
   }
 
   // ============================================================================
+  // Request Manual Mode (PDOID 56): the unit's auto / manual mode
+  // ============================================================================
+  bool ComfoMessage::requestManualMode() {
+    CAN_FRAME rtr_message;
+    rtr_message.id = 0x000E0041;  // (56 << 14) | 0x41
+    rtr_message.extended = true;
+    rtr_message.rtr = true;
+    rtr_message.length = 0;
+    memset(rtr_message.data.byte, 0, 8);
+
+    bool success = CAN0.sendFrame(rtr_message);
+    if (success) {
+      Serial.println("ComfoMessage: Ventilation mode request sent (RTR to 0x000E0041)");
+    } else {
+      Serial.println("ComfoMessage: Ventilation mode request failed (RTR to 0x000E0041 not queued)");
+    }
+    return success;
+  }
+
+  // ============================================================================
   // Request Temp Profile (PDOID 67)
   // ============================================================================
   bool ComfoMessage::requestTempProfile() {
@@ -594,6 +667,32 @@ namespace comfoair {
       Serial.println("ComfoMessage: Temp profile request sent (RTR to 0x0010C041)");
     } else {
       Serial.println("ComfoMessage: Temp profile request failed (no CAN ACK)");
+    }
+
+    return success;
+  }
+
+
+  // ============================================================================
+  // Request Fan Speed (PDOID 65)
+  // ============================================================================
+  // The unit only broadcasts PDO 65 when the speed changes, so this is how we
+  // confirm a speed command and recover from a missed change frame.
+  bool ComfoMessage::requestFanSpeed() {
+    // PDOID 65 = fan_speed
+    // CAN ID: (65 << 14) | 0x41 = 0x00104041
+
+    CAN_FRAME rtr_message;
+    rtr_message.id = 0x00104041;
+    rtr_message.extended = true;
+    rtr_message.rtr = true;
+    rtr_message.length = 0;
+    memset(rtr_message.data.byte, 0, 8);
+
+    bool success = CAN0.sendFrame(rtr_message);
+
+    if (!success) {
+      Serial.println("ComfoMessage: Fan speed request failed (RTR to 0x00104041 not queued)");
     }
 
     return success;

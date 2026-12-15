@@ -1,6 +1,8 @@
 #ifndef COMFOAIRClass_H
 #define COMFOAIRClass_H
 #include "message.h"
+#include "fan_speed_arbiter.h"
+#include "mode_command.h"
 
 // Forward declarations
 namespace comfoair {
@@ -34,8 +36,9 @@ namespace comfoair {
       void requestFilterDays();        // PDOID 192 - Filter days remaining
       void requestTargetTemp();        // PDOID 212 - Target temperature
       void requestBypassStatus();      // PDOID 66  - Bypass activation mode
-      void requestOperatingMode();     // PDOID 49  - Operating mode
+      void requestOperatingMode();     // PDOID 49 + 56 - Operating mode and ventilation mode
       void requestTempProfile();       // PDOID 67  - Temperature profile
+      void requestFanSpeed();          // PDOID 65  - Fan speed (preset 0-3)
       
     private:
       CAN_FRAME canMessage;
@@ -47,10 +50,49 @@ namespace comfoair {
       TimeManager* timeManager;
       ErrorDataManager* errorManager;  // ← NEW
       
-      // Echo detection: ignore MQTT commands matching CAN-confirmed speed
-      unsigned long last_fan_speed_command_time;  // When we last sent a speed command
-      uint8_t current_fan_speed;  // CAN-confirmed MVHR speed (used for echo detection)
-      
+      // Fan speed arbitration: echo detection, command verification and the
+      // "unit always wins" rule. See fan_speed_arbiter.h.
+      FanSpeedArbiter speedArbiter;
+
+      // Single entry point for every speed command (MQTT, touch, re-send)
+      bool issueFanSpeedCommand(uint8_t speed, bool is_resend = false);
+      // MQTT speed request: arbiter decides whether it is forwarded
+      void handleFanSpeedRequest(uint8_t requested_speed);
+      // Called from loop(): poll / re-send / give up on the last speed command
+      void processFanSpeedVerification();
+      // A fan speed (PDO 65) data frame was decoded
+      void onFanSpeedFrame(uint8_t speed);
+      // Re-publish the unit's real speed (after dropping or abandoning a command)
+      void publishFanSpeed();
+
+      // Non-speed commands (MQTT and touch): mode commands -> sendModeCommand()
+      bool dispatchCommand(const char* command);
+      // auto / manual: sent in steps and checked against the unit (ModeCommand).
+      // auto and boost_* also drop a pending speed verification.
+      bool sendModeCommand(const char* command);
+      ModeCommand modeCommand;
+      uint8_t lastUnitMode = ModeCommand::MODE_UNKNOWN;  // last PDO 49 value, for the log
+      // Called from loop(): send the next frame / poll / re-send / give up
+      void processModeCommand();
+      // An operating mode (PDO 49) data frame was decoded
+      void onOperatingModeFrame(const char* mode_name);
+      // A ventilation mode (PDO 56: auto / manual) data frame was decoded
+      void onManualModeFrame(const char* mode_name);
+      char lastVentilationMode[20] = "";  // last PDO 56 value, for the log
+      // A command from another device on the bus (ComfoSense C) to the unit
+      void noteForeignCommand(const CAN_FRAME& frame);
+      static const unsigned long FOREIGN_POLL_MIN_INTERVAL_MS = 5000;
+      unsigned long foreign_poll_at = 0;
+      // Log the unit's answer to one of our commands
+      void logCommandReply(const CAN_FRAME& frame);
+      // Mode poll (PDO 49 and PDO 56), 1.5s after anything that can change it
+      void scheduleModePoll(bool with_speed);
+      void processModePoll();
+      static const unsigned long MODE_POLL_AFTER_MS = 1500;
+      bool mode_poll_pending = false;
+      bool mode_poll_with_speed = false;
+      unsigned long mode_poll_due_at = 0;
+
       // Handle device time response
       void handleDeviceTimeResponse(uint32_t device_seconds);
 

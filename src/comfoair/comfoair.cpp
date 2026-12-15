@@ -32,47 +32,28 @@ void printFrame2(CAN_FRAME *message)
 }
 
 // ============================================================================
-// âœ… PROPER: Deduplication based on LAST SENT COMMAND (not CAN state)
-// This prevents echo loops while allowing legitimate commands
+// MQTT command subscriptions
+// subscribe(): plain commands, forwarded to the MVHR. Mode commands (auto,
+// manual, boost_*) take the sendModeCommand() path, see dispatchCommand():
+// auto and manual are sent in steps and checked against the unit.
+// subscribeSpeed(): fan speed commands - echo check + verified send, see
+// ComfoAir::handleFanSpeedRequest().
 // ============================================================================
 #define subscribe(command) if (mqtt) { mqtt->subscribeTo(MQTT_PREFIX "/commands/" command, [this](char const * _1,uint8_t const * _2, int _3) { \
     Serial.print("Received: "); \
     Serial.println(command); \
-    \
-    /* Extract requested speed from command */ \
-    uint8_t requested_speed = 255; /* 255 = not a speed command */ \
-    if (strcmp(command, "ventilation_level_0") == 0) requested_speed = 0; \
-    else if (strcmp(command, "ventilation_level_1") == 0) requested_speed = 1; \
-    else if (strcmp(command, "ventilation_level_2") == 0) requested_speed = 2; \
-    else if (strcmp(command, "ventilation_level_3") == 0) requested_speed = 3; \
-    \
-    /* Dedup: ignore if requested speed matches CAN-confirmed MVHR speed */ \
-    /* AND a command was sent recently (i.e. this is an HA echo).         */ \
-    /* Using current_fan_speed (not last_sent) so HA echoes can't poison  */ \
-    /* the dedup state when rapid 1→2→1 sequences are sent.               */ \
-    unsigned long now = millis(); \
-    bool is_echo = (requested_speed != 255 && \
-                    requested_speed == this->current_fan_speed && \
-                    now - this->last_fan_speed_command_time < 2000); \
-    \
-    if (is_echo) { \
-      Serial.printf("    Echo ignored - MVHR already at speed %d (cmd %lu ms ago)\n", \
-                    requested_speed, now - this->last_fan_speed_command_time); \
-    } else { \
-      Serial.printf("  Sending command to MVHR\n"); \
-      this->comfoMessage.sendCommand(command); \
-      \
-      /* Track command time for echo detection */ \
-      if (requested_speed != 255) { \
-        this->last_fan_speed_command_time = now; \
-      } \
-    } \
+    Serial.printf("  Sending command to MVHR\n"); \
+    this->dispatchCommand(command); \
+  }); }
+
+#define subscribeSpeed(speed) if (mqtt) { mqtt->subscribeTo(MQTT_PREFIX "/commands/ventilation_level_" #speed, [this](char const * _1,uint8_t const * _2, int _3) { \
+    Serial.println("Received: ventilation_level_" #speed); \
+    this->handleFanSpeedRequest(speed); \
   }); }
 
 extern comfoair::MQTT *mqtt;
 char mqttTopicMsgBuf[30];
 char mqttTopicValBuf[30];
-char otherBuf[30];
 
 // Track last published MQTT values — only publish on change to reduce broker load
 // Zero heap allocation: fixed arrays with strcmp (no std::map/std::string)
@@ -93,9 +74,7 @@ namespace comfoair {
     filterManager(nullptr), 
     controlManager(nullptr),
     timeManager(nullptr),
-    errorManager(nullptr),
-    last_fan_speed_command_time(0),
-    current_fan_speed(255) {}  // â† Time-based deduplication
+    errorManager(nullptr) {}
 
   void ComfoAir::setSensorDataManager(SensorDataManager* manager) {
     sensorManager = manager;
@@ -131,15 +110,379 @@ namespace comfoair {
       Serial.println("ComfoAir: sendCommand() called in Remote Client Mode - command ignored");
       return false;
     #else
-      // Track command time for echo detection — prevents HA echoes
+      // Speed commands go through the verified path (also tracks the command
+      // time for echo detection - prevents HA echoes)
       if (strncmp(command, "ventilation_level_", 18) == 0) {
         uint8_t speed = command[18] - '0';
-        if (speed <= 3) {
-          last_fan_speed_command_time = millis();
+        if (speed <= 3 && command[19] == '\0') {
+          return issueFanSpeedCommand(speed);
         }
       }
+      return dispatchCommand(command);
+    #endif
+  }
+
+  // ============================================================================
+  // MODE COMMANDS (auto, manual, boost_*)
+  // ============================================================================
+
+  static bool isModeCommand(const char* command) {
+    return strcmp(command, "auto") == 0 ||
+           strcmp(command, "manual") == 0 ||
+           strncmp(command, "boost_", 6) == 0;
+  }
+
+  // Every non-speed command (MQTT and touch) goes through here.
+  bool ComfoAir::dispatchCommand(const char* command) {
+    #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+      return false;
+    #else
+      if (isModeCommand(command)) return sendModeCommand(command);
       return comfoMessage.sendCommand(command);
     #endif
+  }
+
+  // auto / manual: ModeCommand sends the frames, asks the unit for its mode and
+  // re-sends when the unit says the mode did not change.
+  // auto and boost_* hand the fan speed to the unit (schedule or boost timer):
+  // a speed command still waiting for its confirmation is dropped first, so a
+  // re-send of that older command cannot undo them.
+  bool ComfoAir::sendModeCommand(const char* command) {
+    #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+      return false;
+    #else
+      bool to_auto = strcmp(command, "auto") == 0;
+      bool to_manual = strcmp(command, "manual") == 0;
+
+      // auto and boost_* hand the speed to the unit. "manual" keeps the speed,
+      // so a speed command still being verified stays valid.
+      if (!to_manual) {
+        if (speedArbiter.verificationPending()) {
+          Serial.printf("ComfoAir: '%s' replaces the pending speed %d command - no re-send\n",
+                        command, speedArbiter.target());
+        }
+        speedArbiter.cancelVerification();
+      }
+
+      if (to_auto || to_manual) {
+        Serial.printf("ComfoAir: Switching MVHR to %s mode\n", command);
+        modeCommand.start(to_auto ? ModeCommand::TARGET_AUTO : ModeCommand::TARGET_MANUAL);
+        processModeCommand();  // the first frame goes out now
+        return true;
+      }
+
+      // boost_*: a timer at the unit now decides the mode
+      modeCommand.cancel();
+      bool ok = comfoMessage.sendCommand(command);
+      scheduleModePoll(true);
+      return ok;
+    #endif
+  }
+
+  static const char* modeLabel(uint8_t mode, char* buf, size_t len) {
+    const char* name = ModeCommand::modeName(mode);
+    if (name) return name;
+    snprintf(buf, len, "mode_%d", mode);
+    return buf;
+  }
+
+  // Called from loop(): run the auto / manual command (see mode_command.h).
+  void ComfoAir::processModeCommand() {
+    #if !defined(REMOTE_CLIENT_MODE) || !REMOTE_CLIENT_MODE
+      const char* wanted = modeCommand.target() == ModeCommand::TARGET_AUTO ? "auto" : "manual";
+      const char* ventilationModeLabel = lastVentilationMode[0] ? lastVentilationMode : "unknown";
+      char buf[12];
+
+      switch (modeCommand.tick(millis())) {
+        case ModeCommand::NONE:
+          break;
+
+        case ModeCommand::SEND_MANUAL_MODE_OFF:
+          comfoMessage.cancelManualMode();
+          break;
+
+        case ModeCommand::SEND_SPEED_OVERRIDE_OFF:
+          comfoMessage.cancelSpeedOverride();
+          break;
+
+        case ModeCommand::SEND_MANUAL_MODE_ON:
+          comfoMessage.sendCommand("manual");
+          break;
+
+        case ModeCommand::POLL:
+          requestOperatingMode();
+          if (modeCommand.target() == ModeCommand::TARGET_AUTO) {
+            publishFanSpeed();   // an unchanged speed would not be published again
+            requestFanSpeed();   // a changed one arrives as a normal fan_speed frame
+          }
+          break;
+
+        case ModeCommand::RESEND:
+          Serial.printf("ComfoAir: MVHR still reports mode %s, speed timer %s - expected %s, re-sending (%d/%d)\n",
+                        ventilationModeLabel, modeLabel(lastUnitMode, buf, sizeof(buf)), wanted,
+                        modeCommand.resends(), ModeCommand::MAX_RESENDS);
+          break;
+
+        case ModeCommand::GIVE_UP:
+          Serial.printf("ComfoAir: MVHR still reports mode %s, speed timer %s after %d re-sends of %s - giving up\n",
+                        ventilationModeLabel, modeLabel(lastUnitMode, buf, sizeof(buf)),
+                        ModeCommand::MAX_RESENDS, wanted);
+          break;
+
+        case ModeCommand::UNCONFIRMED:
+          Serial.printf("ComfoAir: MVHR did not report its mode after the %s command - not re-sending%s\n", wanted,
+                        modeCommand.manualPdoSeen() ? "" : " (this unit never reported its ventilation mode, PDO 56)");
+          break;
+
+        case ModeCommand::BLOCKED:
+          Serial.printf("ComfoAir: MVHR reports speed timer %s after the %s command (a timer is running at the unit) - not re-sending\n",
+                        modeLabel(lastUnitMode, buf, sizeof(buf)), wanted);
+          break;
+      }
+    #endif
+  }
+
+  // The unit reported its operating mode (PDO 49 data frame): the active
+  // preset timer. It is not the auto / manual mode, that is PDO 56.
+  void ComfoAir::onOperatingModeFrame(const char* mode_name) {
+    uint8_t mode = ModeCommand::modeFromName(mode_name);
+
+    if (mode != lastUnitMode) {
+      Serial.printf("ComfoAir: MVHR operating mode -> %s\n", mode_name);
+      lastUnitMode = mode;
+      // Something changed at the unit (ComfoSense C, schedule, timer end):
+      // the auto / manual mode may have changed with it
+      scheduleModePoll(false);
+    }
+
+    const char* wanted = modeCommand.target() == ModeCommand::TARGET_AUTO ? "Auto" : "Manual";
+    if (modeCommand.onUnitMode(mode) == ModeCommand::CONFIRMED) {
+      Serial.printf("ComfoAir: %s mode confirmed by MVHR\n", wanted);
+    }
+  }
+
+  // The unit reported its ventilation mode (PDO 56 data frame): auto / manual.
+  void ComfoAir::onManualModeFrame(const char* mode_name) {
+    if (strcmp(mode_name, lastVentilationMode) != 0) {
+      Serial.printf("ComfoAir: MVHR ventilation mode -> %s\n", mode_name);
+      strncpy(lastVentilationMode, mode_name, sizeof(lastVentilationMode) - 1);
+      lastVentilationMode[sizeof(lastVentilationMode) - 1] = '\0';
+    }
+
+    int8_t flag = ModeCommand::manualFlagFromName(mode_name);
+    if (flag == ModeCommand::FLAG_UNKNOWN) return;  // a value the sources do not describe
+    bool manual = (flag == ModeCommand::FLAG_MANUAL);
+
+    const char* wanted = modeCommand.target() == ModeCommand::TARGET_AUTO ? "Auto" : "Manual";
+    if (modeCommand.onManualMode(manual) == ModeCommand::CONFIRMED) {
+      Serial.printf("ComfoAir: %s mode confirmed by MVHR\n", wanted);
+    }
+
+    if (controlManager) controlManager->updateManualModeFromCAN(manual);
+  }
+
+  // A command (RMI) frame from another device on the bus to the unit, e.g. a
+  // button pressed on the ComfoSense C: CAN ID 0x1F......, destination node 1,
+  // source neither us (0x11) nor the unit. It may have changed the mode
+  // without changing the speed or PDO 49, so ask the unit. At most one poll
+  // per FOREIGN_POLL_MIN_INTERVAL_MS; a poll that is already waiting is kept.
+  void ComfoAir::noteForeignCommand(const CAN_FRAME& frame) {
+    uint32_t id = frame.id;
+    if (((id >> 24) & 0x1F) != 0x1F) return;       // not an RMI frame
+    if (((id >> 6) & 0x3F) != 0x01) return;         // not for the unit
+    uint8_t source = id & 0x3F;
+    if (source == 0x11 || source == 0x01) return;   // ours, or the unit itself
+    if (mode_poll_pending) return;
+
+    unsigned long now = millis();
+    if (foreign_poll_at != 0 && now - foreign_poll_at < FOREIGN_POLL_MIN_INTERVAL_MS) return;
+    foreign_poll_at = now ? now : 1;
+
+    Serial.printf("ComfoAir: Node 0x%02X sent a command to the MVHR - checking the mode\n", source);
+    scheduleModePoll(false);
+  }
+
+  // The unit's answer to a command we sent (RMI): CAN ID 0x1F......, from the
+  // unit (node 1) to us (node 0x11), request bit clear. Bit 15 is the error
+  // flag. Diagnostic only: it shows whether the unit accepted the command.
+  void ComfoAir::logCommandReply(const CAN_FRAME& frame) {
+    uint32_t id = frame.id;
+    if (((id >> 24) & 0x1F) != 0x1F) return;       // not an RMI frame
+    if ((id & 0x3F) != 0x01) return;                // not from the unit
+    if (((id >> 6) & 0x3F) != 0x11) return;         // not for us
+    if ((id >> 16) & 0x1) return;                   // a request, not an answer
+
+    bool error = (id >> 15) & 0x1;
+    uint8_t seq = (id >> 17) & 0x3;
+    char data[3 * 8 + 1] = "";
+    for (uint8_t i = 0; i < frame.length && i < 8; i++) {
+      snprintf(data + 3 * i, 4, "%02X ", frame.data.uint8[i]);
+    }
+    Serial.printf("ComfoAir: MVHR answered command seq=%d: %s (len=%d data=%s)\n",
+                  seq, error ? "ERROR" : "ok", frame.length, data);
+  }
+
+  // The unit only broadcasts PDO 49 (operating_mode) and PDO 56
+  // (ventilation_mode) on change and the bridge cannot rely on catching those
+  // frames, so ask for them shortly after anything that can change the mode.
+  // with_speed: also refresh the fan speed, for clients that showed an
+  // optimistic speed (e.g. the end of a boost).
+  void ComfoAir::scheduleModePoll(bool with_speed) {
+    mode_poll_pending = true;
+    mode_poll_due_at = millis() + MODE_POLL_AFTER_MS;
+    if (with_speed) mode_poll_with_speed = true;
+  }
+
+  // Called from loop()
+  void ComfoAir::processModePoll() {
+    #if !defined(REMOTE_CLIENT_MODE) || !REMOTE_CLIENT_MODE
+      if (!mode_poll_pending) return;
+      if ((long)(millis() - mode_poll_due_at) < 0) return;
+
+      mode_poll_pending = false;
+      requestOperatingMode();
+
+      if (mode_poll_with_speed) {
+        mode_poll_with_speed = false;
+        publishFanSpeed();   // an unchanged speed would not be published again
+        requestFanSpeed();   // a changed one arrives as a normal fan_speed frame
+      }
+    #endif
+  }
+
+  // ============================================================================
+  // FAN SPEED COMMANDS - THE UNIT ALWAYS WINS
+  // All rules live in FanSpeedArbiter (fan_speed_arbiter.h, host-tested in
+  // test/host/fan_speed_arbiter_test.cpp). These are thin wrappers around it.
+  // ============================================================================
+
+  // MQTT entry point for a requested speed (0-3).
+  void ComfoAir::handleFanSpeedRequest(uint8_t requested_speed) {
+    #if !defined(REMOTE_CLIENT_MODE) || !REMOTE_CLIENT_MODE
+      if (requested_speed > 3) return;
+
+      unsigned long now = millis();
+      switch (speedArbiter.onRequest(requested_speed, now)) {
+        case FanSpeedArbiter::IGNORE_UNIT_WINS:
+          Serial.printf("    Ignored - speed was changed at the unit %lu ms ago, MVHR at %d (unit wins)\n",
+                        now - speedArbiter.unitChangeAt(), speedArbiter.currentSpeed());
+          publishFanSpeed();  // let optimistic clients fall back to the real speed
+          break;
+
+        case FanSpeedArbiter::IGNORE_ECHO:
+          Serial.printf("    Echo ignored - MVHR already at speed %d (cmd %lu ms ago)\n",
+                        requested_speed, now - speedArbiter.lastCommandAt());
+          break;
+
+        case FanSpeedArbiter::SEND:
+          Serial.printf("  Sending command to MVHR\n");
+          issueFanSpeedCommand(requested_speed);
+          break;
+      }
+    #endif
+  }
+
+  // Sends ventilation_level_<speed> and tells the arbiter, which records the
+  // time for echo detection and arms verification. Every speed command must
+  // go through here.
+  bool ComfoAir::issueFanSpeedCommand(uint8_t speed, bool is_resend) {
+    #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+      return false;
+    #else
+      if (speed > 3) return false;
+
+      // A speed set after "auto" is the newer command: stop checking for auto,
+      // or its re-send would cancel this speed again.
+      if (modeCommand.pending() && modeCommand.target() == ModeCommand::TARGET_AUTO) {
+        Serial.println("ComfoAir: Speed command after 'auto' - auto is no longer checked");
+        modeCommand.cancel();
+      }
+
+      char command[24];
+      snprintf(command, sizeof(command), "ventilation_level_%d", speed);
+      bool ok = comfoMessage.sendCommand(command);
+
+      speedArbiter.onCommandSent(speed, millis(), is_resend);
+      scheduleModePoll(false);  // a speed command puts the unit in manual
+      return ok;
+    #endif
+  }
+
+  // Called from loop(): confirm the unit reached the requested speed.
+  void ComfoAir::processFanSpeedVerification() {
+    #if !defined(REMOTE_CLIENT_MODE) || !REMOTE_CLIENT_MODE
+      switch (speedArbiter.tick(millis())) {
+        case FanSpeedArbiter::NONE:
+          break;
+
+        case FanSpeedArbiter::POLL:
+          // The unit only broadcasts PDO 65 on change, so ask for it.
+          requestFanSpeed();
+          break;
+
+        case FanSpeedArbiter::RESEND: {
+          uint8_t target = speedArbiter.target();
+          Serial.printf("ComfoAir: MVHR reports it is still at speed %d, expected %d - re-sending (%d/%d)\n",
+                        speedArbiter.currentSpeed(), target,
+                        speedArbiter.resends() + 1, FanSpeedArbiter::MAX_RESENDS);
+          issueFanSpeedCommand(target, true);
+          break;
+        }
+
+        case FanSpeedArbiter::GIVE_UP:
+          Serial.printf("ComfoAir: MVHR still at speed %d after %d re-sends - giving up\n",
+                        speedArbiter.currentSpeed(), FanSpeedArbiter::MAX_RESENDS);
+          publishFanSpeed();
+          break;
+
+        case FanSpeedArbiter::UNCONFIRMED:
+          Serial.println("ComfoAir: MVHR did not report its speed after the command - not re-sending");
+          publishFanSpeed();
+          break;
+      }
+    #endif
+  }
+
+  // The unit reported its fan speed (PDO 65 data frame).
+  void ComfoAir::onFanSpeedFrame(uint8_t speed) {
+    uint8_t previous = speedArbiter.currentSpeed();
+    FanSpeedArbiter::UnitEvent event = speedArbiter.onUnitSpeed(speed, millis());
+
+    if (speed != previous) {
+      Serial.printf("ComfoAir: MVHR fan speed %d -> %d (id=0x%08X len=%d data0=0x%02X)\n",
+                    previous, speed, (unsigned int)this->canMessage.id,
+                    this->canMessage.length, this->canMessage.data.uint8[0]);
+      // Schedule step, auto, boost end, ComfoSense C: the mode may have changed too
+      scheduleModePoll(false);
+    }
+
+    switch (event) {
+      case FanSpeedArbiter::CONFIRMED:
+        Serial.printf("ComfoAir: Speed %d confirmed by MVHR\n", speed);
+        break;
+      case FanSpeedArbiter::CHANGED_AT_UNIT_ABANDONED:
+        Serial.printf("ComfoAir: Speed changed at the unit to %d - unit wins, pending command dropped\n", speed);
+        break;
+      case FanSpeedArbiter::CHANGED_AT_UNIT:
+        Serial.printf("ComfoAir: Speed changed at the unit to %d - MQTT speed commands ignored for %lu ms\n",
+                      speed, (unsigned long)FanSpeedArbiter::UNIT_WINS_WINDOW_MS);
+        break;
+      default:
+        break;
+    }
+  }
+
+  // Re-publish the unit's real speed. Used when a request was dropped or a
+  // command could not be confirmed: the value did not change, so the normal
+  // publish-on-change path would stay silent and an optimistic client (touch
+  // display in client mode) would keep showing the speed it asked for.
+  void ComfoAir::publishFanSpeed() {
+    uint8_t speed = speedArbiter.currentSpeed();
+    if (!mqtt || speed == FanSpeedArbiter::UNKNOWN) return;
+
+    char value[4];
+    snprintf(value, sizeof(value), "%d", speed);
+    mqtt->writeToTopic(MQTT_PREFIX "/fan_speed", value, true);
   }
 
   void ComfoAir::requestDeviceTime() {
@@ -219,7 +562,8 @@ namespace comfoair {
       Serial.println("ComfoAir: requestOperatingMode() not supported in Remote Client Mode");
     #else
       Serial.println("ComfoAir: Requesting operating mode via CAN...");
-      comfoMessage.requestOperatingMode();
+      comfoMessage.requestOperatingMode();  // PDO 49: active preset timer
+      comfoMessage.requestManualMode();     // PDO 56: auto / manual mode
     #endif
   }
 
@@ -229,6 +573,14 @@ namespace comfoair {
     #else
       Serial.println("ComfoAir: Requesting temp profile via CAN...");
       comfoMessage.requestTempProfile();
+    #endif
+  }
+
+  void ComfoAir::requestFanSpeed() {
+    #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+      Serial.println("ComfoAir: requestFanSpeed() not supported in Remote Client Mode");
+    #else
+      comfoMessage.requestFanSpeed();
     #endif
   }
 
@@ -261,14 +613,18 @@ namespace comfoair {
       
       Serial.println("CAN initialized at 50 kbps");
       Serial.println("=== CAN Bus Ready ===\n");
+
+      // Ask for the operating mode and fan speed right away (the unit only
+      // broadcasts them on change), so the screen shows them within seconds
+      scheduleModePoll(true);
       
       // Subscribe to MQTT commands (only if MQTT is enabled)
       if (mqtt) {
           // Subscribe to MQTT commands
-          subscribe("ventilation_level_0");
-          subscribe("ventilation_level_1");
-          subscribe("ventilation_level_2");
-          subscribe("ventilation_level_3");
+          subscribeSpeed(0);
+          subscribeSpeed(1);
+          subscribeSpeed(2);
+          subscribeSpeed(3);
           subscribe("boost_10_min");
           subscribe("boost_20_min");
           subscribe("boost_30_min");
@@ -288,38 +644,25 @@ namespace comfoair {
           subscribe("temp_profile_warm");
 
           mqtt->subscribeTo(MQTT_PREFIX "/commands/" "ventilation_level", [this](char const * _1,uint8_t const * _2, int _3) {
-            sprintf(otherBuf, "ventilation_level_%d", _2[0] - 48);
             Serial.print("Received: ");
             Serial.println(_1);
-            Serial.println(otherBuf);
 
-            
-            // Dedup: ignore if speed matches CAN-confirmed MVHR speed (HA echo)
-            uint8_t requested_speed = _2[0] - 48;
-            unsigned long now = millis();
-            bool is_echo = (requested_speed <= 3 &&
-                            requested_speed == this->current_fan_speed &&
-                            now - this->last_fan_speed_command_time < 2000);
-
-            if (is_echo) {
-              Serial.printf("    Echo ignored - MVHR already at speed %d (cmd %lu ms ago)\n",
-                            requested_speed, now - this->last_fan_speed_command_time);
-
-            } else {
-              Serial.printf("  Sending command to MVHR\n");
-
-              this->last_fan_speed_command_time = now;
-              return this->comfoMessage.sendCommand(otherBuf);
+            if (_3 < 1 || _2[0] < '0' || _2[0] > '3') {
+              Serial.println("  Ignored - payload must be 0, 1, 2 or 3");
+              return;
             }
+            this->handleFanSpeedRequest(_2[0] - '0');
           });
           
           mqtt->subscribeTo(MQTT_PREFIX "/commands/" "set_mode", [this](char const * _1,uint8_t const * _2, int _3) {
-            if (memcmp("auto", _2, 4) == 0) {
-              Serial.print("Received: ");
-              Serial.println(_1);
-              return this->comfoMessage.sendCommand("auto");
+            Serial.print("Received: ");
+            Serial.println(_1);
+            if (strcmp((const char*)_2, "auto") == 0) {
+              this->sendModeCommand("auto");
+            } else if (strcmp((const char*)_2, "manual") == 0) {
+              this->sendModeCommand("manual");
             } else {
-              return this->comfoMessage.sendCommand("manual");
+              Serial.println("  Ignored - payload must be auto or manual");
             }
           });
              Serial.println("MQTT subscriptions complete");
@@ -348,8 +691,8 @@ namespace comfoair {
       static unsigned long last_can_rx_report = 0;
       static int can_rx_count = 0;
       
-      // ✅ Request slow-changing data periodically (every 4 hours)
-      // Filter days, target temp, bypass status, and operating mode change very slowly
+      // Request slow-changing data periodically (every 10 minutes)
+      // Filter days, target temp, bypass status, operating mode, temp profile, fan speed
       static unsigned long last_slow_data_request = 0;
       static bool slow_data_request_initialized = false;
       
@@ -370,9 +713,10 @@ namespace comfoair {
               case 2: requestBypassStatus(); break;
               case 3: requestOperatingMode(); break;
               case 4: requestTempProfile(); break;
+              case 5: requestFanSpeed(); break;  // Self-heal: PDO 65 is only broadcast on change
             }
             last_slow_data_step_time = now_ms;
-            if (slow_data_step >= 4) {
+            if (slow_data_step >= 5) {
               slow_data_step = 0;  // Cycle complete
               last_slow_data_request = now_ms;
               Serial.println("ComfoAir: Slow data request cycle complete");
@@ -389,6 +733,15 @@ namespace comfoair {
         }
       }
       
+      // Confirm / re-send the last fan speed command
+      processFanSpeedVerification();
+
+      // Ask the unit for its operating mode after a command or a speed change
+      processModePoll();
+
+      // auto / manual: next frame, poll, re-send
+      processModeCommand();
+
       CAN_FRAME incoming;
       while (CAN0.read(incoming)) {
         can_rx_count++;
@@ -408,6 +761,8 @@ namespace comfoair {
         }
         
         printFrame2(&this->canMessage);
+        logCommandReply(this->canMessage);
+        noteForeignCommand(this->canMessage);
         
         // âœ… CRITICAL: Zero out the decoded message structure before decoding
         memset(&this->decodedMessage, 0, sizeof(DecodedMessage));
@@ -415,11 +770,11 @@ namespace comfoair {
         if (this->comfoMessage.decode(&this->canMessage, &this->decodedMessage)) {
           // âœ… Make local copies IMMEDIATELY after decode to prevent corruption
           char decoded_name[40];
-          char decoded_val[15];
+          char decoded_val[sizeof(this->decodedMessage.val)];
           strncpy(decoded_name, this->decodedMessage.name, 39);
           decoded_name[39] = '\0';
-          strncpy(decoded_val, this->decodedMessage.val, 14);
-          decoded_val[14] = '\0';
+          strncpy(decoded_val, this->decodedMessage.val, sizeof(decoded_val) - 1);
+          decoded_val[sizeof(decoded_val) - 1] = '\0';
           
           /*
           Serial.print("  â†’ ");
@@ -496,6 +851,8 @@ namespace comfoair {
                              strcmp(decoded_name, "extract_air_humidity") == 0 ||
                              strcmp(decoded_name, "outdoor_air_humidity") == 0 ||
                              strcmp(decoded_name, "temp_profile") == 0 ||
+                             strcmp(decoded_name, "operating_mode") == 0 ||
+                             strcmp(decoded_name, "ventilation_mode") == 0 ||
                              strcmp(decoded_name, "remaining_days_filter_replacement") == 0 ||
                              strcmp(decoded_name, "error_overheating") == 0 ||
                              strcmp(decoded_name, "alarm_filter") == 0);
@@ -538,15 +895,29 @@ namespace comfoair {
             }
           }
           
+          // Fan speed: echo detection, command verification, unit-wins rule.
+          // Must run before the control feedback below and must not depend on
+          // a ControlManager being linked.
+          if (strcmp(decoded_name, "fan_speed") == 0) {
+            onFanSpeedFrame((uint8_t)atoi(decoded_val));
+          }
+
+          // Operating mode (preset timer) and ventilation mode (auto / manual):
+          // confirm or refute a pending auto / manual command. The ventilation
+          // mode also drives the mode button of a wired screen.
+          if (strcmp(decoded_name, "operating_mode") == 0) {
+            onOperatingModeFrame(decoded_val);
+          }
+          if (strcmp(decoded_name, "ventilation_mode") == 0) {
+            onManualModeFrame(decoded_val);
+          }
+
           // Route control feedback
           if (controlManager) {
             if (strcmp(decoded_name, "fan_speed") == 0) {
               Serial.println("  MATCH: fan_speed - calling updateFanSpeedFromCAN()");
               
-              // âœ… FIXED: Track current fan speed for deduplication
-              current_fan_speed = atoi(decoded_val);
-              
-              controlManager->updateFanSpeedFromCAN(current_fan_speed);
+              controlManager->updateFanSpeedFromCAN(speedArbiter.currentSpeed());
             }
             else if (strcmp(decoded_name, "temp_profile") == 0) {
               Serial.println(" MATCH: temp_profile - calling updateTempProfileFromCAN()");
@@ -554,6 +925,9 @@ namespace comfoair {
               if (strcmp(decoded_val, "cold") == 0) profile = 1;
               else if (strcmp(decoded_val, "warm") == 0) profile = 2;
               controlManager->updateTempProfileFromCAN(profile);
+            }
+            else if (strcmp(decoded_name, "operating_mode") == 0) {
+              controlManager->updateOperatingModeFromCAN(ModeCommand::modeFromName(decoded_val));
             }
           }
           

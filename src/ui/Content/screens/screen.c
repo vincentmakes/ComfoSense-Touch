@@ -101,12 +101,6 @@ void GUI_initScreen__screen () {
      lv_obj_set_pos( GUI_Label__screen__outsideHum, -197, 33 );
      lv_obj_set_size( GUI_Label__screen__outsideHum, LV_SIZE_CONTENT, LV_SIZE_CONTENT );
 
-     GUI_Label__screen__auto = lv_label_create( GUI_Screen__screen );
-     lv_obj_set_align( GUI_Label__screen__auto, LV_ALIGN_CENTER );
-     lv_obj_set_pos( GUI_Label__screen__auto, -25, 77 );
-     lv_obj_set_size( GUI_Label__screen__auto, LV_SIZE_CONTENT, LV_SIZE_CONTENT );
-     lv_obj_add_flag( GUI_Label__screen__auto, LV_OBJ_FLAG_HIDDEN ); 
-
      GUI_Image__screen__fanspeed0 = lv_img_create( GUI_Screen__screen );
      lv_obj_add_flag( GUI_Image__screen__fanspeed0, LV_OBJ_FLAG_ADV_HITTEST );
      lv_obj_remove_flag( GUI_Image__screen__fanspeed0, LV_OBJ_FLAG_SCROLLABLE );
@@ -141,6 +135,21 @@ void GUI_initScreen__screen () {
      lv_obj_set_align( GUI_Image__screen__fanspeedboost, LV_ALIGN_CENTER );
      lv_obj_set_pos( GUI_Image__screen__fanspeedboost, -17, 2 );
      lv_obj_set_size( GUI_Image__screen__fanspeedboost, LV_SIZE_CONTENT, LV_SIZE_CONTENT );
+
+     // AUTO / MANUAL mode button: top-left, mirrors the temperature profile
+     // dropdown (159,-131). Created after the fan images, like the dropdown, so
+     // it is drawn on top of the corner of the 300x239 fan image. Text and
+     // colours are set by GUI_update_mode_button_from_cpp() from the operating
+     // mode the unit reports.
+     GUI_Button__screen__autobutton = lv_button_create( GUI_Screen__screen );
+     lv_obj_set_align( GUI_Button__screen__autobutton, LV_ALIGN_CENTER );
+     lv_obj_set_pos( GUI_Button__screen__autobutton, -159, -131 );
+     lv_obj_set_size( GUI_Button__screen__autobutton, 110, 39 );
+     lv_obj_add_event_cb( GUI_Button__screen__autobutton, GUI_event__Button__screen__autobutton__Clicked, LV_EVENT_CLICKED, NULL );
+
+      GUI_Label__screen__autolabel = lv_label_create( GUI_Button__screen__autobutton );
+      lv_obj_set_align( GUI_Label__screen__autolabel, LV_ALIGN_CENTER );
+      lv_obj_set_size( GUI_Label__screen__autolabel, LV_SIZE_CONTENT, LV_SIZE_CONTENT );
 
      GUI_Dropdown__screen__modedropdown = lv_dropdown_create( GUI_Screen__screen );
      lv_obj_add_flag( GUI_Dropdown__screen__modedropdown, LV_OBJ_FLAG_SCROLL_ON_FOCUS );
@@ -181,7 +190,7 @@ void GUI_initScreenTexts__screen () {
      lv_label_set_text( GUI_Label__screen__outsideTemp, "16°C" );
      lv_label_set_text( GUI_Label__screen__insideHum, "45%" );
      lv_label_set_text( GUI_Label__screen__outsideHum, "85%" );
-     lv_label_set_text( GUI_Label__screen__auto, "Auto" ); 
+      lv_label_set_text_static( GUI_Label__screen__autolabel, "MODE" );  // until the unit reports its mode
      lv_dropdown_set_options( GUI_Dropdown__screen__modedropdown, "NORMAL\nCOOLING\nHEATING" );
 }
 
@@ -228,7 +237,18 @@ void GUI_initScreenStyles__screen () {
 
      lv_obj_add_style( GUI_Label__screen__outsideHum, &GUI_Style__class_UtNSkp6cFAlBRt__, LV_PART_MAIN | LV_STATE_DEFAULT );
 
-     lv_obj_add_style( GUI_Label__screen__auto, &GUI_Style__class_8RAAmaM7qkaMFY__, LV_PART_MAIN | LV_STATE_DEFAULT );
+     // Mode button: pill shape like the dropdown. Starts dark with the text
+     // MODE until the unit reports its mode.
+     lv_obj_set_style_radius( GUI_Button__screen__autobutton, 20, LV_PART_MAIN | LV_STATE_DEFAULT );
+     lv_obj_set_style_bg_opa( GUI_Button__screen__autobutton, 255, LV_PART_MAIN | LV_STATE_DEFAULT );
+     lv_obj_set_style_bg_color( GUI_Button__screen__autobutton, lv_color_make(0,33,56), LV_PART_MAIN | LV_STATE_DEFAULT );
+     lv_obj_set_style_border_width( GUI_Button__screen__autobutton, 0, LV_PART_MAIN | LV_STATE_DEFAULT );
+     lv_obj_set_style_shadow_width( GUI_Button__screen__autobutton, 0, LV_PART_MAIN | LV_STATE_DEFAULT );
+     // No padding: "MANUAL" is 85 px wide in largebold_1, the button 110 px
+     lv_obj_set_style_pad_all( GUI_Button__screen__autobutton, 0, LV_PART_MAIN | LV_STATE_DEFAULT );
+
+      lv_obj_set_style_text_font( GUI_Label__screen__autolabel, &largebold_1, LV_PART_MAIN | LV_STATE_DEFAULT );
+      lv_obj_set_style_text_color( GUI_Label__screen__autolabel, lv_color_make(255,255,255), LV_PART_MAIN | LV_STATE_DEFAULT );
 
      lv_img_set_src( GUI_Image__screen__fanspeed0, &upload_fan0_4bd7cbea47ab4747a7ba1a8e654304d3_png );
 

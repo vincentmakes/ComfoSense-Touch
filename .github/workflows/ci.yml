@@ -1,0 +1,100 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Explicit "shell: bash" turns on pipefail (the implicit default does not),
+# so a failing "pio run | tee" fails the step.
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  host-test:
+    name: Host tests (fan speed arbiter, mode command)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and run
+        run: |
+          g++ -std=c++11 -Wall -Wextra -Werror -o arbiter_test test/host/fan_speed_arbiter_test.cpp
+          ./arbiter_test
+          g++ -std=c++11 -Wall -Wextra -Werror -o mode_test test/host/mode_command_test.cpp
+          ./mode_test
+
+  repo-checks:
+    name: Repository checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install pyyaml
+      - name: Version sync, no secrets tracked, HA config parses
+        run: bash scripts/ci/repo_checks.sh
+
+  firmware:
+    name: Firmware build (${{ matrix.mode }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [bridge, client]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Cache PlatformIO
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.platformio
+            ~/.cache/pip
+          key: pio-${{ runner.os }}-${{ hashFiles('platformio.ini') }}
+          restore-keys: pio-${{ runner.os }}-
+
+      - name: Install PlatformIO
+        run: pip install platformio
+
+      - name: Placeholder secrets (${{ matrix.mode }} mode)
+        run: |
+          cp src/secrets_template.h src/secrets.h
+          if [ "${{ matrix.mode }}" = "client" ]; then
+            sed -i 's/#define REMOTE_CLIENT_MODE false/#define REMOTE_CLIENT_MODE true/' src/secrets.h
+            grep -q '#define REMOTE_CLIENT_MODE true' src/secrets.h
+          else
+            grep -q '#define REMOTE_CLIENT_MODE false' src/secrets.h
+          fi
+
+      - name: Build
+        run: pio run -e esp32s3 2>&1 | tee build.log
+
+      - name: Size summary
+        run: |
+          {
+            echo "### Firmware (${{ matrix.mode }} mode)"
+            echo '```'
+            grep -E '^(RAM|Flash):' build.log || true
+            echo '```'
+            echo "Built with placeholder credentials from \`src/secrets_template.h\`: set your own \`src/secrets.h\` before flashing for real use."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware-${{ matrix.mode }}-placeholder-secrets
+          path: .pio/build/esp32s3/firmware.bin
+          retention-days: 14

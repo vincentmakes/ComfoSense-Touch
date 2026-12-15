@@ -5,13 +5,14 @@
 #include <PubSubClient.h>
 #include <map>
 #include "twai_wrapper.h"  // Changed from esp32_can.h
+#include "mode_command.h"
 #include <vector>      
 #include <cstdint> 
 
 namespace comfoair {
   struct DecodedMessage {
     char name[40];
-    char val[15];
+    char val[20];   // longest value: "unlimited_manual"
   };
 
   class ComfoMessage {
@@ -22,6 +23,9 @@ namespace comfoair {
       bool send(std::vector<uint8_t> *buf);
       bool decode(CAN_FRAME *frame, DecodedMessage *message);
       bool sendCommand(char const * command);
+      // The two halves of "auto" (see mode_command.h for the order and timing)
+      bool cancelManualMode();       // 85 15 08 01
+      bool cancelSpeedOverride();    // 85 15 01 01
       
       // Time synchronization methods
       bool requestTime();
@@ -33,8 +37,10 @@ namespace comfoair {
       bool requestFilterDays();        // PDOID 192 - Filter days remaining
       bool requestTargetTemp();        // PDOID 212 - Target temperature
       bool requestBypassStatus();      // PDOID 66  - Bypass activation mode
-      bool requestOperatingMode();     // PDOID 49  - Operating mode
+      bool requestOperatingMode();     // PDOID 49  - Operating mode (active preset timer)
+      bool requestManualMode();        // PDOID 56  - Ventilation mode (auto / manual)
       bool requestTempProfile();       // PDOID 67  - Temperature profile
+      bool requestFanSpeed();          // PDOID 65  - Fan speed (preset 0-3)
 
     private:
       uint8_t sequence;

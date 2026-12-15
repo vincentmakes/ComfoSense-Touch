@@ -1,6 +1,12 @@
 # Zehnder Comfoair Q350 MQTT bridge + Touch Screen
 [![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/vincentmakes)  
 
+## Latest update - v1.6.0
+The touch screen has an **AUTO / MANUAL** button (top left) that switches the unit between its two modes, like the ComfoSense C. The bridge now checks that the unit really changed mode and sends the command again if it did not. It works on a screen wired to the unit and on a screen in remote client mode; in remote client mode the bridge needs v1.6.0 too. See [Auto and manual mode](#auto-and-manual-mode) and the [changelog](CHANGELOG.md).
+
+### v1.5.3
+The ventilation unit now always wins over Home Assistant for the fan speed: the bridge only reports speeds the unit actually sent, checks every speed command against the unit, and never pushes a command against a change made at the unit or the ComfoSense C. The Home Assistant fan speed control is now a single MQTT `select` entity, which replaces the dropdown helper and its two automations. See [Fan speed: the unit always wins](#fan-speed-the-unit-always-wins), [the new Home Assistant setup](#setting-ventilation-speed-from-home-assistant-gui) and the [changelog](CHANGELOG.md).
+
 ## Stable release - 25.03.2026
 The latest update has several improvements, ensuring clean processing of the CAN frames/commands and making sure that all necessary data is pulled at startup. Automation yaml in Home Assistant is also updated accordingly for the fan speed control. Tested on [Waveshare ESP32-S3-RS485 CAN](https://www.waveshare.com/esp32-s3-rs485-can.htm?&aff_id=142371) as MQTT Bridge (server) and [Waveshare ESP32-S3-Touch Rev4](https://www.waveshare.com/esp32-s3-touch-lcd-4.htm?&aff_id=142371) as client display (Works on both Rev3 and Rev4)
 
@@ -81,6 +87,14 @@ pio run -e esp32s3
 pio run -t upload -e esp32s3
 pio device monitor -b 115200
 ```
+### Continuous integration
+Every pull request and every push to `main` runs [GitHub Actions](.github/workflows/ci.yml):
+* the host tests in `test/host/` (fan speed arbitration, auto / manual mode commands; they run on a PC, no hardware);
+* a firmware build in both modes (bridge and remote client), using the placeholder values of `src/secrets_template.h`. RAM and flash usage are shown in the run summary;
+* repository checks (`scripts/ci/repo_checks.sh`): the version in `src/version.h` matches the top entry of `CHANGELOG.md`, no `secrets.h` is committed, and the Home Assistant files in `docs/haconfig` are valid YAML.
+
+The firmware built for a pull request can be downloaded from the run's artifacts (`firmware-bridge-…` / `firmware-client-…`, kept 14 days). It contains the placeholder Wi-Fi and MQTT settings, so it will not connect as-is: build with your own `secrets.h` for real use.
+
 That's it ! Check further below for the mounting bracket to install it on the wall and options for dimming the screen (Rev 3 requires hardware changes, Rev 4 works out of the box)
 
 ## Physical Mounting on the wall
@@ -162,6 +176,113 @@ Here's an example in boost mode with the timer just started at 20min.
 
 
 Additional automation should be done through Home Assistant (such as changing fan speed depending on sensor data, time of the day, etc)
+
+### Auto and manual mode
+The unit has two modes, the same as on the ComfoSense C:
+
+* **AUTO**: the unit follows its own schedule. A speed set by hand (minus, plus, BOOST, Home Assistant) is temporary: the unit goes back to the schedule by itself, after 2 hours by default.
+* **MANUAL**: a speed set by hand stays until it is changed again.
+
+The button at the top left of the screen shows the mode and a press switches to the other one:
+
+| Button | The unit reports (`comfoair/ventilation_mode`) | A press sends |
+| --- | --- | --- |
+| **AUTO** (yellow) | `auto` | `manual` |
+| **MANUAL** (dark) | `manual` | `auto`: back to the schedule, a speed set by hand is dropped |
+| **MODE** (dark) | nothing yet (first seconds after boot) | `auto` |
+
+The unit reports two different things, and only the first one is the mode:
+
+| Topic | CAN | Values | What it is |
+| --- | --- | --- | --- |
+| `comfoair/ventilation_mode` | PDO 56 | `auto`, `manual` | **The mode.** The button and the check of `auto` / `manual` commands use this |
+| `comfoair/operating_mode` | PDO 49 | `auto`, `limited_manual`, `unlimited_manual`, `boost`, `away` | The speed timer that is running. `auto` = none, the unit follows its schedule. `limited_manual` = a speed set by hand, **in auto mode and in manual mode** |
+
+Up to the first builds of v1.6.0 the button read the mode from `operating_mode`. With a speed set by hand the unit reports `limited_manual` there in both modes, so MANUAL pressed on the ComfoSense C was not shown, and MANUAL pressed on the screen fell back to AUTO although the unit had accepted it.
+
+* **Minus, plus and BOOST never change the mode.** In AUTO they set a temporary speed, in MANUAL a lasting one.
+* **To drop a temporary speed in AUTO before its 2 hours are over:** press the button twice (MANUAL, then AUTO).
+* **BOOST from the schedule returns to the schedule.** When a boost that was started in AUTO without a temporary speed runs out, the screen sends `auto` instead of a speed. In every other case it returns to the previous speed, as before.
+* **Switching to AUTO during a boost ends the boost.** Switching to MANUAL keeps it.
+* **The button shows the unit's mode, not the last press.** A press is shown at once. For about 4 seconds the screen ignores a report that says the opposite (it is the mode from before the press); after that it shows whatever the unit last reported. A mode change made at the unit, at the ComfoSense C or from Home Assistant is followed. While the unit runs its own boost or away timer the button keeps its look.
+
+#### What the bridge sends, and how it checks
+Both modes are timers of the unit's schedule function (sources: [aiocomfoconnect](https://github.com/michaelarnauts/aiocomfoconnect) `set_mode()`, `docs/PROTOCOL-RMI.md` and `docs/PROTOCOL-PDO.md`):
+
+| Command | CAN (RMI) | Meaning |
+| --- | --- | --- |
+| `manual` | `84 15 08 01 00000000 01000000 01` | start the manual mode timer |
+| `auto` | `85 15 08 01`, then 300 ms later `85 15 01 01` | cancel the manual mode timer, then cancel the speed set by hand |
+| `ventilation_level_N` | `84 15 01 01 00000000 01000000 0N` | speed set by hand |
+
+The order of the two `auto` frames follows aiocomfoconnect: leaving manual mode can leave a temporary speed running, which only the second frame removes. Before v1.6.0 they were sent the other way round and without a pause.
+
+After `auto` or `manual` (from the button, `comfoair/commands/auto`, `comfoair/commands/manual` or `set_mode`) the bridge asks the unit for both values 1.5 seconds later, once more if an answer is missing, and decides after 3 seconds:
+
+* `manual` is confirmed when the unit reports ventilation mode `manual`. It is sent again only when the unit reports ventilation mode `auto` after being asked. The speed timer says nothing about it.
+* `auto` is confirmed when the unit reports ventilation mode `auto` and speed timer `auto`. It is sent again when, after being asked, the unit still reports ventilation mode `manual` or a speed set by hand.
+* A unit that never reports its ventilation mode is judged on the speed timer alone (`unlimited_manual` confirms `manual`, `auto` confirms `auto`), and `manual` is then never sent again.
+
+| Log line | Meaning |
+| --- | --- |
+| `Switching MVHR to auto mode` | The command was started |
+| `MVHR answered command seq=1: ok (...)` | The unit's reply to a command frame. `ERROR` means the unit refused it |
+| `MVHR ventilation mode -> manual` | The unit reported a new mode (PDO 56). One such line must appear a few seconds after boot |
+| `MVHR operating mode -> limited_manual` | The unit reported a new speed timer (PDO 49) |
+| `Auto mode confirmed by MVHR` / `Manual mode confirmed by MVHR` | The unit is in the requested mode |
+| `MVHR still reports mode manual, speed timer limited_manual - expected auto, re-sending (1/2)` | The unit did not change mode; the command is sent again, at most twice |
+| `MVHR still reports mode ... after 2 re-sends of auto - giving up` | The unit keeps its mode |
+| `MVHR did not report its mode after the manual command - not re-sending` | An answer needed to judge is missing, so nothing is forced. With `(this unit never reported its ventilation mode, PDO 56)` the unit does not send that value at all |
+| `MVHR reports speed timer boost after the auto command (a timer is running at the unit) - not re-sending` | A boost or away timer of the unit is running |
+| `Node 0x.. sent a command to the MVHR - checking the mode` | Another device on the bus (ComfoSense C) sent a command to the unit; the bridge asks the unit for its mode 1.5 seconds later (at most once every 5 seconds) |
+
+A speed command that arrives while `auto` is still being checked ends that check: the newer command wins. `auto` and `boost_*` in turn drop a speed command that is still waiting for its confirmation. The rules live in `src/comfoair/mode_command.h` and are tested on a PC:
+```shell
+g++ -std=c++11 -Wall -Wextra -o /tmp/mode_test test/host/mode_command_test.cpp && /tmp/mode_test
+```
+
+Before v1.6.0 `unlimited_manual` was cut to `unlimited_manu`, a boost or away timer was reported as unlimited manual, and the ventilation mode was published under a wrong name (`comfoair/frost_protection_unbalance`, values `255` and `1`).
+
+The bridge asks the unit for both values at boot, 1.5 seconds after every speed or mode command, after every change of the speed or the speed timer at the unit, after a command from another device on the bus, and every 10 minutes.
+
+In remote client mode:
+* The bridge must run v1.6.0 or later. It retains `comfoair/ventilation_mode` and `comfoair/operating_mode` (so the screen knows the mode right after boot). With a bridge that does not publish `ventilation_mode` the button still sends its command and falls back to `operating_mode` for what it shows, with the error described above.
+* A speed button pressed right after switching to AUTO is sent 3.5 seconds after that press. Returning to the schedule usually changes the speed at the unit, and the bridge ignores MQTT speed commands for 2 seconds after such a change (see below).
+
+### Fan speed: the unit always wins
+The ventilation unit is the authority on the fan speed. "The unit" means the MVHR itself, its display, its own schedule and any Zehnder controller on the bus (ComfoSense C). Everything that reaches the bridge over MQTT (Home Assistant, the touch screen in remote client mode) is the other side. When the two disagree, the unit wins:
+
+* **What the bridge reports is what the unit said.** `comfoair/fan_speed` is only published from data frames sent by the unit. Request frames from other devices on the bus (a ComfoSense C sends them, with the same CAN ID as the unit's answer but no data) are ignored; before v1.5.3 they were decoded as speed `0`.
+* **The bridge asks instead of assuming.** The unit only broadcasts its fan speed when it changes, so the bridge requests it 1.5 seconds after every speed command and every 10 minutes.
+* **A speed command is re-sent only when the unit says it did not get it.** If, after that request, the unit reports it is still at the speed it had before the command, the command is sent again (at most twice). If the unit reports any other speed, someone changed it at the unit: the pending command is dropped. If the unit reports nothing, nothing is re-sent.
+* **After a change made at the unit, MQTT speed commands are ignored for 2 seconds.** This stops Home Assistant from echoing the unit's own change back as a command (which would turn a schedule step, `auto` or the end of a boost into a manual override), and stops a late echo from reverting a second quick change made at the unit.
+* **Echoes of the bridge's own commands are ignored**, as before: a request for the speed the unit is already at, within 2 seconds of a command.
+
+When a command is ignored or cannot be confirmed, the bridge publishes the unit's real speed again so a remote touch screen drops the value it was showing.
+
+The OTA log shows what happened and why:
+
+| Log line | Meaning |
+| --- | --- |
+| `MVHR fan speed 1 -> 0 (id=... len=... data0=...)` | The unit reported a new speed, with the CAN frame that carried it |
+| `Speed 0 confirmed by MVHR` | A command reached the unit |
+| `MVHR reports it is still at speed 1, expected 0 - re-sending (1/2)` | The command was lost and is sent again |
+| `MVHR still at speed 1 after 2 re-sends - giving up` | The unit refuses the speed (for example a boost is running on the unit) |
+| `MVHR did not report its speed after the command - not re-sending` | No answer from the unit, so nothing is forced |
+| `Speed changed at the unit to 2 - unit wins, pending command dropped` | Someone changed the speed at the unit while a command was pending |
+| `Speed changed at the unit to 2 - MQTT speed commands ignored for 2000 ms` | A change made at the unit |
+| `Ignored - speed was changed at the unit ... (unit wins)` | An MQTT speed command arrived right after a change at the unit |
+| `Echo ignored - MVHR already at speed 2` | Echo of the bridge's own command |
+| `Ignored non-data frame for PDO 65` | A request frame from another device on the bus was skipped |
+| `CAN TX failed - command frame(s) not queued` | The command could not be handed to the CAN driver |
+| `[TWAI] Frame 0x... refused by the driver: ...` followed by `[TWAI] status (...)` | The CAN driver is not running or its queue is full; the status line shows its state and error counters |
+| `[TWAI] N frame(s) not transmitted (lost arbitration or bus error)` | Frames are sent once; these were lost on a busy bus. Commands are checked against the unit and re-sent, polls are repeated once |
+| `[TWAI] BUS OFF - starting recovery` / `[TWAI] Bus recovered - driver restarted` | The CAN controller left the bus after too many errors and came back by itself |
+
+The rules live in `src/comfoair/fan_speed_arbiter.h` and are tested on a PC, without hardware:
+```shell
+g++ -std=c++11 -Wall -Wextra -o /tmp/arbiter_test test/host/fan_speed_arbiter_test.cpp && /tmp/arbiter_test
+```
 
 ### Dimming the screen
 
@@ -392,7 +513,7 @@ This software publishes lots of values to the MQTT broker (nearly 40 in total), 
   * temp_profile_warm
 
 These topics (ie. "comfoair/commands/ventilation_level_3") need no payload to be acted on. There are two additional topics with take a payload as a parameter, namely :
-  * ventilation_level : accepts the strings `0` or `1`, `2`, `3` as values, used to set the desired fan speed level (would be equivalent to the "ventilation_level_?" above)
+  * ventilation_level : accepts the strings `0` or `1`, `2`, `3` as values, used to set the desired fan speed level (would be equivalent to the "ventilation_level_?" above). This is the topic used by the Home Assistant `select` entity; any other payload is ignored
   * set_mode : which accepts `auto` or `manual` as payload, and would be equivalent to the "auto" and "manual" above
 
 You may use any visual MQTT client of your choice (ie [MQTT Explorer](http://mqtt-explorer.com/)) to see the topics and values being set, and to debug your HA config, if it does not work the first time.
@@ -417,30 +538,29 @@ mqtt: !include templates.yaml
 ## Home Assistant advanced configuration
 
 ### Setting ventilation speed from Home Assistant GUI
-Doing this requires some more configuration changes to HA, and creating a "Helper" (Settings -> Devices & Services -> Helpers) from the Home Assistant GUI to trigger MQTT commands to the broker to run the required action, namely, chosse a helperof type "Dropdown", and give it a name (ie "MVHR Ventilation Speed"), and add the four ventilation (textual) speeds as "Options" (they need to be written exactly as in "templates.yaml", if not using the template, use just the numbers 0 through 3). This will create a new entity called "input_select.mvhr_ventilation_speed"
-
-Now add the following to the "sensor" configuration section in your HA "configuration.yaml" file, to create the associated sensors :
+The "mqtt.yaml" file defines a `select` entity for the ventilation speed :
 ```yaml
-  - platform: template
-    sensors:
-      mvhr_speed_select_state:
-        value_template: "{{ states('input_select.mvhr_ventilation_speed') }}"
+select:
+-   name: "MVHR Ventilation Speed"
+    command_topic: "comfoair/commands/ventilation_level"
+    state_topic: "comfoair/fan_speed"
+    options: ["0", "1", "2", "3"]
+    icon: mdi:fan
 ```
 
-Finally, load up the "automations.yaml" file provided in this project, or extend the automations config file if you already have one, if not, add this to "configuration.yaml" :
-```yaml
-automation: !include automations.yaml
-```
+This creates "select.mvhr_ventilation_speed". Add it as any other entity to a Lovelace card in the GUI, and use the `select.select_option` action on it from your own automations (night mode, CO2, etc).
 
-
-First automation listens for changes to the created "input_select", which are triggered when choosing a different ventilation speed from the GUI using the drop down. It then runs an action (defined as a template) so that depending on the value chosen in the drop down, the MQTT topic published is the corredponding one.
+The entity always shows the speed reported by the unit, and only publishes a command when an option is picked. No helper, no template sensor and no automation is needed. If a command does not reach the unit, the entity simply stays on the unit's real speed.
 
 > [!IMPORTANT]
-> The speed select automation should **not** have any condition checking the current fan speed sensor. The firmware has a built-in 2-second dedup window that prevents HA echo loops (where HA sees a state change and echoes the command back). Adding conditions in the automation (e.g., comparing against `sensor.mvhr_supply_fan_user_speed`) can silently block commands when the sensor value is stale or retained.
+> Do not build the speed control from an "input_select" helper kept in sync with the fan speed sensor by automations (this is what this project documented before v1.5.3). Such automations push a speed to the unit on their own: they echo every change made at the unit back as a command, and they fire when Home Assistant restarts or when the sensor becomes unavailable. The unit must always win over Home Assistant, see [Fan speed: the unit always wins](#fan-speed-the-unit-always-wins).
 
-The second automation is to keep the selected ventilation speed in the drop down synced with the current ventilation speed (as you can still change things using the unit's physical interface and buttons). It listens to changes to the "sensor.mvhr_supply_fan_user_speed" entity, which shows the numerical value for the ventilation speed, and maps to the corresponding textual value in the drop down.
-
-When all these bits are added in the config, YAML files reloaded, all that remains to be done is adding the "input_select.mvhr_ventilation_speed" as any other entity to a Lovelace card in the GUI.
+#### Migrating from the "input_select" setup
+1. Update "mqtt.yaml" with the `select` block above and reload the MQTT entities (or restart Home Assistant).
+2. Delete the two automations "MVHR Speed Select Publish" and "MVHR Speed Select Update".
+3. Delete the "mvhr_speed_select_state" template sensor from "configuration.yaml".
+4. Delete the "MVHR Ventilation Speed" Dropdown helper ("input_select.mvhr_ventilation_speed").
+5. In your dashboard and in your own automations, replace "input_select.mvhr_ventilation_speed" with "select.mvhr_ventilation_speed", and the action "input_select.select_option" with "select.select_option". The options are the numbers `0` to `3`.
 
 
 ### Setting ventilation speed from Home Assistant GUI

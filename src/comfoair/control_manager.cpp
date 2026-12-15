@@ -10,6 +10,7 @@ extern "C" {
     void GUI_update_fan_speed_display_from_cpp(uint8_t speed, bool boost);
     void GUI_update_temp_profile_display_from_cpp(uint8_t profile);
     void GUI_update_boost_timer_display(int minutes_remaining);
+    void GUI_update_mode_button_from_cpp(bool is_manual);
 }
 
 namespace comfoair {
@@ -20,6 +21,16 @@ ControlManager::ControlManager()
       current_fan_speed(2), 
       speed_before_boost(2),
       current_temp_profile(255),
+      manual_mode(false),
+      mode_shown(false),
+      unit_mode_known(false),
+      manual_flag_known(false),
+      unit_reports_manual(false),
+      unit_on_schedule(false),
+      mode_hold_active(false),
+      mode_hold_start(0),
+      boost_started_on_schedule(false),
+      last_auto_command_time(0),
       boost_timer_active(false),
       boost_end_time(0),
       last_timer_update(0),
@@ -101,15 +112,20 @@ void ControlManager::updateBoostTimer() {
     }
 }
 
-void ControlManager::endBoost() {
+// may_return_to_schedule: false when the boost is cancelled by a minus/plus
+// press - the previous speed is sent, as before.
+void ControlManager::endBoost(bool may_return_to_schedule) {
     if (!boost_timer_active) return;
     
     boost_timer_active = false;
     boost_end_time = 0;
+
+    // A boost that started while the unit followed its schedule hands the speed
+    // back to the schedule - unless the unit was switched to manual meanwhile.
+    bool to_schedule = may_return_to_schedule && boost_started_on_schedule && !manual_mode;
+    boost_started_on_schedule = false;
     
-    Serial.printf("ControlManager: Boost ended, returning to speed %d\n", speed_before_boost);
-    
-    // Return to previous speed
+    // Show the previous speed; on the schedule the unit corrects it
     current_fan_speed = speed_before_boost;
     
     // Hide the timer display
@@ -118,8 +134,64 @@ void ControlManager::endBoost() {
     // Update display
     updateDisplay();
     
-    // Send command to MVHR
-    sendFanSpeedCommand(current_fan_speed);
+    if (to_schedule) {
+        Serial.println("ControlManager: Boost ended, returning to the unit's schedule");
+        returnToSchedule();
+    } else {
+        Serial.printf("ControlManager: Boost ended, returning to speed %d\n", speed_before_boost);
+        // Send command to MVHR
+        sendFanSpeedCommand(current_fan_speed);
+    }
+}
+
+// ============================================================================
+// AUTO / MANUAL MODE
+// ============================================================================
+
+// Mode button. Showing AUTO: switch the unit to manual mode. Showing MANUAL:
+// switch it back to auto, which also drops a speed set by hand (the unit
+// returns to its schedule). Before the unit has reported its mode the button
+// shows MODE and a press asks for auto.
+void ControlManager::toggleMode() {
+    bool to_auto = manual_mode || !mode_shown;
+
+    if (to_auto) {
+        Serial.println("ControlManager: Mode button - switching to AUTO");
+
+        // The schedule takes over the speed: a running boost is dropped
+        // without sending a speed...
+        if (boost_timer_active) {
+            boost_timer_active = false;
+            boost_end_time = 0;
+            boost_started_on_schedule = false;
+            current_fan_speed = speed_before_boost;
+            GUI_update_boost_timer_display(0);
+            updateDisplay();
+        }
+        // ...and so is a speed change still waiting for its debounce
+        fan_speed_command_pending = false;
+
+        last_auto_command_time = millis();
+    } else {
+        Serial.println("ControlManager: Mode button - switching to MANUAL");
+        // The speed stays as it is; a running boost keeps its timer and ends
+        // at the previous speed (see endBoost()).
+    }
+
+    setModeDisplay(!to_auto);
+    sendModeCommand(to_auto);
+}
+
+// "auto" while already in auto mode: cancels a temporary speed.
+void ControlManager::returnToSchedule() {
+    last_auto_command_time = millis();
+    sendModeCommand(true);
+}
+
+void ControlManager::setModeDisplay(bool is_manual) {
+    manual_mode = is_manual;
+    mode_shown = true;
+    GUI_update_mode_button_from_cpp(is_manual);
 }
 
 void ControlManager::updateDisplay() {
@@ -139,13 +211,14 @@ void ControlManager::increaseFanSpeed() {
     // Manual interaction cancels boost
     if (boost_timer_active) {
         Serial.println("ControlManager: Manual speed change - cancelling boost");
-        endBoost();
+        endBoost(false);  // minus/plus: previous speed, not back to the schedule
         return;  // endBoost() already updates display and sends command
     }
     
     if (current_fan_speed < 3) {
         current_fan_speed++;
         speed_before_boost = current_fan_speed;  // Remember for future boost
+        unit_on_schedule = false;  // a speed set by hand is now active at the unit
         
         Serial.printf("ControlManager: Increase fan speed to %d\n", current_fan_speed);
         
@@ -169,13 +242,14 @@ void ControlManager::decreaseFanSpeed() {
     // Manual interaction cancels boost
     if (boost_timer_active) {
         Serial.println("ControlManager: Manual speed change - cancelling boost");
-        endBoost();
+        endBoost(false);  // minus/plus: previous speed, not back to the schedule
         return;  // endBoost() already updates display and sends command
     }
     
     if (current_fan_speed > 0) {
         current_fan_speed--;
         speed_before_boost = current_fan_speed;  // Remember for future boost
+        unit_on_schedule = false;  // a speed set by hand is now active at the unit
         
         Serial.printf("ControlManager: Decrease fan speed to %d\n", current_fan_speed);
         
@@ -211,6 +285,10 @@ void ControlManager::activateBoost() {
         
         // Save current speed to return to later
         speed_before_boost = current_fan_speed;
+
+        // Started while the unit followed its schedule (auto mode, no speed set
+        // by hand): hand the speed back to the schedule when the boost ends
+        boost_started_on_schedule = unit_mode_known && unit_on_schedule && !manual_mode;
         
         // Set to speed 3
         current_fan_speed = 3;
@@ -224,7 +302,19 @@ void ControlManager::activateBoost() {
         updateDisplay();
         
         // Send speed 3 command to MVHR
-        sendFanSpeedCommand(3);
+        #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+            if (last_auto_command_time != 0 && millis() - last_auto_command_time < AUTO_SETTLE_MS) {
+                // Right after "auto" was sent: queue it so processPendingCommands()
+                // sends it once the bridge accepts speed commands again
+                pending_fan_speed = 3;
+                fan_speed_command_pending = true;
+                last_fan_speed_change = millis() - COMMAND_DEBOUNCE_MS;  // no extra debounce
+            } else {
+                sendFanSpeedCommand(3);
+            }
+        #else
+            sendFanSpeedCommand(3);
+        #endif
         
         Serial.printf("ControlManager: Boost started - will return to speed %d after 20 minutes\n", speed_before_boost);
     }
@@ -264,6 +354,9 @@ void ControlManager::setTempProfile(uint8_t profile) {
 void ControlManager::loop() {
     // Update boost timer every loop iteration
     updateBoostTimer();
+
+    // Mode button: fall back to the unit's last report once no command is in flight
+    reconcileOperatingMode();
     
     // Process debounced commands in remote client mode
     #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
@@ -275,7 +368,9 @@ void ControlManager::processPendingCommands() {
     unsigned long now = millis();
     
     if (fan_speed_command_pending) {
-        if (now - last_fan_speed_change >= COMMAND_DEBOUNCE_MS) {
+        bool auto_settled = (last_auto_command_time == 0) ||
+                            (now - last_auto_command_time >= AUTO_SETTLE_MS);
+        if (auto_settled && now - last_fan_speed_change >= COMMAND_DEBOUNCE_MS) {
             Serial.printf("ControlManager: Debounce complete - sending fan speed command: %d\n", pending_fan_speed);
             sendFanSpeedCommand(pending_fan_speed);
             fan_speed_command_pending = false;
@@ -321,6 +416,82 @@ void ControlManager::updateFanSpeedFromCAN(uint8_t speed) {
     }
 }
 
+// The unit reports its operating mode (PDO 49 via CAN, or MQTT in client
+// mode): the active preset timer. It says whether the unit follows the
+// schedule, NOT whether it is in auto or manual mode: limited_manual (a speed
+// set by hand) is reported in both modes.
+//
+// The mode button follows the ventilation mode (PDO 56), see
+// updateManualModeFromCAN(). Only while that was never reported (a bridge
+// that does not publish it yet) the button falls back to this value:
+//   auto, limited_manual        -> AUTO
+//   unlimited_manual            -> MANUAL
+//   boost / away timer, unknown -> the button keeps its look
+void ControlManager::updateOperatingModeFromCAN(uint8_t mode) {
+    last_can_feedback = millis();
+    demo_mode = false;
+
+    unit_on_schedule = (mode == ModeCommand::MODE_AUTO);
+
+    if (manual_flag_known) return;
+
+    bool is_manual;
+    if (mode == ModeCommand::MODE_AUTO || mode == ModeCommand::MODE_TEMP_SPEED) {
+        is_manual = false;
+    } else if (mode == ModeCommand::MODE_MANUAL) {
+        is_manual = true;
+    } else {
+        return;  // a timer is running: it does not say whether the unit is in auto or manual
+    }
+
+    applyUnitMode(is_manual);
+}
+
+// The unit reports its ventilation mode (PDO 56 via CAN, or the
+// ventilation_mode topic in client mode): manual or auto. The unit is the
+// authority: this overrides whatever a button press assumed.
+void ControlManager::updateManualModeFromCAN(bool is_manual) {
+    last_can_feedback = millis();
+    demo_mode = false;
+
+    manual_flag_known = true;
+    applyUnitMode(is_manual);
+}
+
+void ControlManager::applyUnitMode(bool is_manual) {
+    unit_mode_known = true;
+    unit_reports_manual = is_manual;
+
+    if (mode_shown && is_manual == manual_mode) return;
+
+    if (modeHoldActive()) {
+        // Most likely the mode from before the button press. If it is still the
+        // unit's answer when the hold ends, reconcileOperatingMode() shows it.
+        return;
+    }
+
+    Serial.printf("ControlManager: Operating mode reported by unit: %s\n", is_manual ? "manual" : "auto");
+    setModeDisplay(is_manual);
+}
+
+// True while a mode command was sent less than MODE_HOLD_MS ago.
+bool ControlManager::modeHoldActive() {
+    return mode_hold_active && (millis() - mode_hold_start < MODE_HOLD_MS);
+}
+
+// Called from loop(). The unit wins: when no mode command is in flight the
+// button shows the unit's last report, also when our command was dropped or
+// lost and the unit therefore never reported a change.
+void ControlManager::reconcileOperatingMode() {
+    if (modeHoldActive()) return;
+    mode_hold_active = false;
+
+    if (unit_mode_known && (!mode_shown || unit_reports_manual != manual_mode)) {
+        Serial.printf("ControlManager: Mode button follows the unit: %s\n", unit_reports_manual ? "manual" : "auto");
+        setModeDisplay(unit_reports_manual);
+    }
+}
+
 void ControlManager::updateTempProfileFromCAN(uint8_t profile) {
     last_can_feedback = millis();
     demo_mode = false;
@@ -360,6 +531,8 @@ void ControlManager::sendFanSpeedCommand(uint8_t speed) {
     };
     
     if (speed > 3) return;
+
+    unit_on_schedule = false;  // a speed set by hand is now active at the unit
     
     #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
         if (mqtt) {
@@ -372,6 +545,28 @@ void ControlManager::sendFanSpeedCommand(uint8_t speed) {
         if (comfoair) {
             Serial.printf("ControlManager: Sending CAN command: %s\n", commands[speed]);
             comfoair->sendCommand(commands[speed]);
+        }
+    #endif
+}
+
+void ControlManager::sendModeCommand(bool to_auto) {
+    const char* command = to_auto ? "auto" : "manual";
+
+    // Wait for the unit's report before believing an older one
+    mode_hold_active = true;
+    mode_hold_start = millis();
+
+    #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+        if (mqtt) {
+            Serial.printf("ControlManager: Sending MQTT command: %s\n", command);
+            char topic[50];
+            snprintf(topic, sizeof(topic), MQTT_PREFIX "/commands/%s", command);
+            mqtt->writeToTopic(topic, "");
+        }
+    #else
+        if (comfoair) {
+            Serial.printf("ControlManager: Sending CAN command: %s\n", command);
+            comfoair->sendCommand(command);
         }
     #endif
 }
@@ -464,6 +659,25 @@ void GUI_update_temp_profile_display_from_cpp(uint8_t profile) {
     lv_dropdown_set_selected(GUI_Dropdown__screen__modedropdown, profile);
     GUI_request_display_refresh();
     lv_obj_invalidate(GUI_Dropdown__screen__modedropdown);
+}
+
+// Mode button. AUTO: yellow with black text (like the selected dropdown
+// entry). MANUAL: panel blue with white text.
+void GUI_update_mode_button_from_cpp(bool is_manual) {
+    if (!hasDisplay()) return;
+    Serial.printf("GUI: Mode button -> %s\n", is_manual ? "MANUAL" : "AUTO");
+
+    // Static strings: no allocation from the fixed LVGL pool
+    lv_label_set_text_static(GUI_Label__screen__autolabel, is_manual ? "MANUAL" : "AUTO");
+    lv_obj_set_style_bg_color(GUI_Button__screen__autobutton,
+                              is_manual ? lv_color_make(0, 33, 56) : lv_color_make(255, 200, 2),
+                              LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_color(GUI_Label__screen__autolabel,
+                                is_manual ? lv_color_make(255, 255, 255) : lv_color_make(0, 0, 0),
+                                LV_PART_MAIN | LV_STATE_DEFAULT);
+
+    GUI_request_display_refresh();
+    lv_obj_invalidate(GUI_Button__screen__autobutton);
 }
 
 void GUI_update_boost_timer_display(int minutes_remaining) {

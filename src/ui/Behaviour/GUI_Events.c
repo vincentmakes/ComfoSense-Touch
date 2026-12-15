@@ -10,6 +10,7 @@
 extern void control_manager_increase_fan_speed();
 extern void control_manager_decrease_fan_speed();
 extern void control_manager_activate_boost();
+extern void control_manager_toggle_mode();
 extern void control_manager_set_temp_profile(uint8_t profile);
 
 static volatile bool refresh_requested = false;
@@ -22,6 +23,7 @@ static volatile bool refresh_requested = false;
 static unsigned long last_plus_press = 0;
 static unsigned long last_minus_press = 0;
 static unsigned long last_boost_press = 0;
+static unsigned long last_auto_press = 0;
 static unsigned long last_dropdown_change = 0;
 
 // ⚡ OPTIMIZED: 100ms debounce
@@ -85,6 +87,14 @@ void GUI_event__Button__screen__buttonspeedboost__Clicked (lv_event_t* event) {
     control_manager_activate_boost();
     GUI_request_display_refresh();
     //  NO forced refresh needed
+}
+
+void GUI_event__Button__screen__autobutton__Clicked (lv_event_t* event) {
+    if (is_too_soon(&last_auto_press)) return;
+
+    printf(" [MODE]\n");
+    control_manager_toggle_mode();
+    GUI_request_display_refresh();
 }
 
 //==============TEST=============

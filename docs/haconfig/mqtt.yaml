@@ -178,8 +178,13 @@ sensor:
 -   name: "MVHR Away Indicator"
     state_topic: "comfoair/away_indicator"
 
+# The speed timer that is running (auto = none, the unit follows its
+# schedule). Not the auto / manual mode: that is the ventilation mode below.
 -   name: "MVHR Operating Mode"
     state_topic: "comfoair/operating_mode"
+
+-   name: "MVHR Ventilation Mode"
+    state_topic: "comfoair/ventilation_mode"
 
 -   name: "MVHR Bypass Activation Mode"
     state_topic: "comfoair/bypass_activation_mode"
@@ -187,3 +192,21 @@ sensor:
 -   name: "MVHR Temp Profile"
     state_topic: "comfoair/temp_profile"
 
+# Controls
+# Ventilation speed selector. Shows the speed the unit reports and only
+# publishes when an option is picked, so Home Assistant can never show a speed
+# the unit is not at and never echoes the unit's own changes back to it.
+# Replaces the old input_select helper + the two "MVHR Speed Select" automations.
+select:
+-   name: "MVHR Ventilation Speed"
+    command_topic: "comfoair/commands/ventilation_level"
+    state_topic: "comfoair/fan_speed"
+    options: ["0", "1", "2", "3"]
+    icon: mdi:fan
+
+# Auto / manual mode, as on the ComfoSense C. Shows the mode the unit reports.
+-   name: "MVHR Mode"
+    command_topic: "comfoair/commands/set_mode"
+    state_topic: "comfoair/ventilation_mode"
+    options: ["auto", "manual"]
+    icon: mdi:calendar-clock

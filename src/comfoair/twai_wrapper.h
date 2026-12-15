@@ -122,7 +122,7 @@ public:
         
         // Try direct receive first (non-blocking, 0 timeout)
         // This polls the receive queue directly regardless of alert state
-        twai_message_t rx_msg;
+        twai_message_t rx_msg = {};
         if (twai_receive(&rx_msg, 0) == ESP_OK) {
             // Convert TWAI message to CAN_FRAME
             frame.id = rx_msg.identifier;
@@ -138,12 +138,29 @@ public:
         if (twai_read_alerts(&alerts, 0) == ESP_OK) {
             // Handle critical alerts
             if (alerts & TWAI_ALERT_BUS_OFF) {
-                Serial.println("E (Alert) TWAI: Alert 4096");
+                Serial.println("[TWAI] BUS OFF - starting recovery");
+                logStatus("bus off");
                 twai_initiate_recovery();
+            }
+            if (alerts & TWAI_ALERT_BUS_RECOVERED) {
+                // Recovery leaves the driver STOPPED: without twai_start() it
+                // neither sends nor receives again until the next reboot.
+                esp_err_t err = twai_start();
+                Serial.printf("[TWAI] Bus recovered - driver restarted (%s)\n",
+                              err == ESP_OK ? "ok" : esp_err_to_name(err));
             }
             
             if (alerts & TWAI_ALERT_TX_FAILED) {
-                Serial.println("E (Alert) TWAI: TX failed");
+                // Single-shot frame that lost arbitration or hit a bus error.
+                // Not retried here: speed and mode commands are checked
+                // against the unit and re-sent by FanSpeedArbiter / ModeCommand.
+                tx_failed_since_log++;
+                if (millis() - last_tx_failed_log >= 1000) {
+                    Serial.printf("[TWAI] %lu frame(s) not transmitted (lost arbitration or bus error)\n",
+                                  (unsigned long)tx_failed_since_log);
+                    tx_failed_since_log = 0;
+                    last_tx_failed_log = millis();
+                }
             }
             if (alerts & TWAI_ALERT_RX_QUEUE_FULL) {
                 Serial.println("[TWAI] RX QUEUE FULL — frames dropped!");
@@ -153,6 +170,13 @@ public:
             }
         }
         
+        // Safety net, once a second: a driver that is not running cannot
+        // receive either, so it is restarted here even if the alert was missed.
+        if (millis() - last_health_check >= 1000) {
+            last_health_check = millis();
+            ensureRunning();
+        }
+
         return false;
     }
     
@@ -160,19 +184,88 @@ public:
     bool sendFrame(CAN_FRAME &frame) {
         if (!initialized) return false;
         
-        twai_message_t tx_msg;
+        // Zero-initialize: twai_message_t carries flag bits beyond extd/rtr
+        // (ss = single-shot, self = self-reception, dlc_non_comp). Left
+        // uninitialized they are stack garbage.
+        twai_message_t tx_msg = {};
         tx_msg.identifier = frame.id;
         tx_msg.extd = frame.extended;
         tx_msg.rtr = frame.rtr;
         tx_msg.data_length_code = frame.length;
         memcpy(tx_msg.data, frame.data.byte, frame.length);
+
+        // Single shot, set explicitly: the controller sends the frame once and
+        // drops it if that fails. v1.5.3 cleared this flag (automatic
+        // retransmission) and the bridge could then no longer send at all: a
+        // frame that cannot get through (e.g. our RTR colliding with the same
+        // RTR from a ComfoSense C) was retried forever, which blocked the TX
+        // queue and drove the controller to bus-off. A dropped frame is
+        // handled above this layer: commands are checked against the unit and
+        // re-sent, polls are repeated.
+        tx_msg.ss = 1;
         
         // Try to send with 5ms timeout
-        if (twai_transmit(&tx_msg, pdMS_TO_TICKS(5)) == ESP_OK) {
+        esp_err_t err = twai_transmit(&tx_msg, pdMS_TO_TICKS(5));
+        if (err == ESP_OK) {
             return true;
         }
+
+        // Refused by the driver: not running (bus-off / stopped) or queue full
+        if (millis() - last_tx_refused_log >= 2000) {
+            last_tx_refused_log = millis();
+            Serial.printf("[TWAI] Frame 0x%08X refused by the driver: %s\n",
+                          (unsigned int)frame.id, esp_err_to_name(err));
+            logStatus("tx refused");
+        }
+        if (err == ESP_ERR_TIMEOUT) {
+            // Queue full although frames are single-shot: drop what is stuck
+            twai_clear_transmit_queue();
+        }
+        ensureRunning();
         
         return false;
+    }
+
+private:
+    unsigned long last_health_check = 0;
+    unsigned long last_tx_refused_log = 0;
+    unsigned long last_tx_failed_log = 0;
+    uint32_t tx_failed_since_log = 0;
+
+    static const char* stateName(twai_state_t state) {
+        switch (state) {
+            case TWAI_STATE_STOPPED:    return "STOPPED";
+            case TWAI_STATE_RUNNING:    return "RUNNING";
+            case TWAI_STATE_BUS_OFF:    return "BUS_OFF";
+            case TWAI_STATE_RECOVERING: return "RECOVERING";
+            default:                    return "?";
+        }
+    }
+
+    void logStatus(const char* why) {
+        twai_status_info_t st;
+        if (twai_get_status_info(&st) != ESP_OK) return;
+        Serial.printf("[TWAI] status (%s): state=%s tx_err=%lu rx_err=%lu queued=%lu tx_failed=%lu arb_lost=%lu bus_errors=%lu\n",
+                      why, stateName(st.state),
+                      (unsigned long)st.tx_error_counter, (unsigned long)st.rx_error_counter,
+                      (unsigned long)st.msgs_to_tx, (unsigned long)st.tx_failed_count,
+                      (unsigned long)st.arb_lost_count, (unsigned long)st.bus_error_count);
+    }
+
+    // Bring the driver back to RUNNING. Bus-off needs a recovery first; the
+    // recovery ends in STOPPED, which needs twai_start().
+    void ensureRunning() {
+        twai_status_info_t st;
+        if (twai_get_status_info(&st) != ESP_OK) return;
+
+        if (st.state == TWAI_STATE_BUS_OFF) {
+            Serial.println("[TWAI] Driver is bus-off - starting recovery");
+            twai_initiate_recovery();
+        } else if (st.state == TWAI_STATE_STOPPED) {
+            esp_err_t err = twai_start();
+            Serial.printf("[TWAI] Driver was stopped - restarted (%s)\n",
+                          err == ESP_OK ? "ok" : esp_err_to_name(err));
+        }
     }
 };
 
