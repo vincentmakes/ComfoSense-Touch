@@ -122,7 +122,7 @@ public:
         
         // Try direct receive first (non-blocking, 0 timeout)
         // This polls the receive queue directly regardless of alert state
-        twai_message_t rx_msg;
+        twai_message_t rx_msg = {};
         if (twai_receive(&rx_msg, 0) == ESP_OK) {
             // Convert TWAI message to CAN_FRAME
             frame.id = rx_msg.identifier;
@@ -160,7 +160,12 @@ public:
     bool sendFrame(CAN_FRAME &frame) {
         if (!initialized) return false;
         
-        twai_message_t tx_msg;
+        // Zero-initialize: twai_message_t carries flag bits beyond extd/rtr
+        // (ss = single-shot, self = self-reception, dlc_non_comp). Left
+        // uninitialized they are stack garbage, and a set "ss" bit makes the
+        // controller drop the frame instead of retrying when it loses
+        // arbitration - which our low-priority 0x1F... command IDs often do.
+        twai_message_t tx_msg = {};
         tx_msg.identifier = frame.id;
         tx_msg.extd = frame.extended;
         tx_msg.rtr = frame.rtr;

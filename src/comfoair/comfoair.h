@@ -36,6 +36,7 @@ namespace comfoair {
       void requestBypassStatus();      // PDOID 66  - Bypass activation mode
       void requestOperatingMode();     // PDOID 49  - Operating mode
       void requestTempProfile();       // PDOID 67  - Temperature profile
+      void requestFanSpeed();          // PDOID 65  - Fan speed (preset 0-3)
       
     private:
       CAN_FRAME canMessage;
@@ -51,6 +52,23 @@ namespace comfoair {
       unsigned long last_fan_speed_command_time;  // When we last sent a speed command
       uint8_t current_fan_speed;  // CAN-confirmed MVHR speed (used for echo detection)
       
+      // Speed command verification: after a speed command we poll PDO 65 and
+      // re-send if the unit does not confirm the requested speed.
+      static const uint8_t VERIFY_IDLE = 255;
+      static const unsigned long VERIFY_POLL_MS = 1500;     // RTR for PDO 65 after this long
+      static const unsigned long VERIFY_DEADLINE_MS = 3000; // compare against target after this long
+      static const uint8_t VERIFY_MAX_RESENDS = 2;
+      uint8_t verify_target = VERIFY_IDLE;   // speed we are waiting for (VERIFY_IDLE = nothing pending)
+      unsigned long verify_sent_at = 0;
+      uint8_t verify_resends = 0;
+      bool verify_polled = false;
+
+      // Single entry point for every speed command (MQTT, touch, retry)
+      bool issueFanSpeedCommand(uint8_t speed, bool is_resend = false);
+      // Shared MQTT handler: echo check, then issueFanSpeedCommand()
+      void handleFanSpeedRequest(uint8_t requested_speed);
+      void processFanSpeedVerification();
+
       // Handle device time response
       void handleDeviceTimeResponse(uint32_t device_seconds);
 

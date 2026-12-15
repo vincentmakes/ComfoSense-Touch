@@ -35,6 +35,7 @@ namespace comfoair {
       bool requestBypassStatus();      // PDOID 66  - Bypass activation mode
       bool requestOperatingMode();     // PDOID 49  - Operating mode
       bool requestTempProfile();       // PDOID 67  - Temperature profile
+      bool requestFanSpeed();          // PDOID 65  - Fan speed (preset 0-3)
 
     private:
       uint8_t sequence;

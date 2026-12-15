@@ -27,9 +27,12 @@ MVHR -> CAN -> ComfoAir::loop() decode -> MQTT publish + ControlManager update -
 - Commands: `comfoair/commands/<command>` (e.g., `comfoair/commands/ventilation_level_2`) — received from HA
 
 ### Important: HA Echo Loop Prevention
-HA's MQTT integration echoes commands back when it sees state changes. The bridge detects these echoes by comparing the requested speed against `current_fan_speed` (CAN-confirmed MVHR speed) within a 2-second window after the last command (`last_fan_speed_command_time` in comfoair.cpp). This approach is more robust than tracking `last_sent_fan_speed` because HA echoes always match the *current* MVHR speed, while rapid user sequences (1→2→1) won't be falsely deduped — the echo from step 1 can't poison the dedup state since it matches current CAN speed, not the last-sent value. **Both touch and MQTT command paths must update `last_fan_speed_command_time`** to enable echo detection.
+HA's MQTT integration echoes commands back when it sees state changes. The bridge detects these echoes by comparing the requested speed against `current_fan_speed` (CAN-confirmed MVHR speed) within a 2-second window after the last command (`last_fan_speed_command_time` in comfoair.cpp). This approach is more robust than tracking `last_sent_fan_speed` because HA echoes always match the *current* MVHR speed, while rapid user sequences (1→2→1) won't be falsely deduped — the echo from step 1 can't poison the dedup state since it matches current CAN speed, not the last-sent value. **Every speed command must go through `ComfoAir::issueFanSpeedCommand()`** (MQTT handlers, touch via `sendCommand()`, retries) — it updates `last_fan_speed_command_time` and arms verification.
 
 **Do NOT add echo-prevention conditions in HA automations** (e.g., comparing `trigger.to_state.state` to a fan speed sensor). The firmware dedup handles this. HA-side conditions can silently block commands when the sensor value is stale or retained — this is especially problematic for `fan_speed` which is published with retain.
+
+### Fan Speed Command Verification
+Speed commands are not fire-and-forget. After `issueFanSpeedCommand()`, `processFanSpeedVerification()` (comfoair.cpp) sends an RTR for PDO 65 at +1.5s and compares `current_fan_speed` with the target at +3s; on mismatch it re-sends, at most 2 times, then logs and gives up. The unit only broadcasts PDO 65 (`fan_speed`) on change, so the RTR is what protects against a single missed frame. A newer speed request replaces the pending target.
 
 ### MQTT Publishing
 - Always publish every decoded CAN value to MQTT (do NOT deduplicate/publish-on-change) — at QoS 0, HA can miss a single publish and never recover until the next change
@@ -39,7 +42,9 @@ HA's MQTT integration echoes commands back when it sees state changes. The bridg
 ### CAN Bus
 - 50kbps, extended frames, via TWAI driver (GPIO6 TX, GPIO0 RX)
 - CAN processing throttled to every 10ms in main loop
-- RTR requests for slow data (filter days, operating mode, errors) every 10 minutes
+- RTR requests for slow data (filter days, target temp, bypass, operating mode, temp profile, fan speed) every 10 minutes
+- `decode()` ignores RTR and zero-length frames. An RTR frame has the same CAN ID as the unit's data frame but no payload, so decoding it yields a phantom 0 (e.g. `fan_speed = 0`). Other ComfoNet devices (ComfoSense C) send them. Do not decode a frame without checking `frame->rtr`
+- `twai_message_t` must be zero-initialized before `twai_transmit()` — its `ss` (single-shot) / `self` flag bits are otherwise stack garbage, and single-shot frames are dropped on lost arbitration
 
 ## Key Files
 - `src/main.cpp` — Main loop, MQTT subscriptions (client mode), manager wiring

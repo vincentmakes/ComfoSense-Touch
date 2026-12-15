@@ -32,47 +32,26 @@ void printFrame2(CAN_FRAME *message)
 }
 
 // ============================================================================
-// âœ… PROPER: Deduplication based on LAST SENT COMMAND (not CAN state)
-// This prevents echo loops while allowing legitimate commands
+// MQTT command subscriptions
+// subscribe(): plain commands, forwarded to the MVHR as-is.
+// subscribeSpeed(): fan speed commands - echo check + verified send, see
+// ComfoAir::handleFanSpeedRequest().
 // ============================================================================
 #define subscribe(command) if (mqtt) { mqtt->subscribeTo(MQTT_PREFIX "/commands/" command, [this](char const * _1,uint8_t const * _2, int _3) { \
     Serial.print("Received: "); \
     Serial.println(command); \
-    \
-    /* Extract requested speed from command */ \
-    uint8_t requested_speed = 255; /* 255 = not a speed command */ \
-    if (strcmp(command, "ventilation_level_0") == 0) requested_speed = 0; \
-    else if (strcmp(command, "ventilation_level_1") == 0) requested_speed = 1; \
-    else if (strcmp(command, "ventilation_level_2") == 0) requested_speed = 2; \
-    else if (strcmp(command, "ventilation_level_3") == 0) requested_speed = 3; \
-    \
-    /* Dedup: ignore if requested speed matches CAN-confirmed MVHR speed */ \
-    /* AND a command was sent recently (i.e. this is an HA echo).         */ \
-    /* Using current_fan_speed (not last_sent) so HA echoes can't poison  */ \
-    /* the dedup state when rapid 1→2→1 sequences are sent.               */ \
-    unsigned long now = millis(); \
-    bool is_echo = (requested_speed != 255 && \
-                    requested_speed == this->current_fan_speed && \
-                    now - this->last_fan_speed_command_time < 2000); \
-    \
-    if (is_echo) { \
-      Serial.printf("    Echo ignored - MVHR already at speed %d (cmd %lu ms ago)\n", \
-                    requested_speed, now - this->last_fan_speed_command_time); \
-    } else { \
-      Serial.printf("  Sending command to MVHR\n"); \
-      this->comfoMessage.sendCommand(command); \
-      \
-      /* Track command time for echo detection */ \
-      if (requested_speed != 255) { \
-        this->last_fan_speed_command_time = now; \
-      } \
-    } \
+    Serial.printf("  Sending command to MVHR\n"); \
+    this->comfoMessage.sendCommand(command); \
+  }); }
+
+#define subscribeSpeed(speed) if (mqtt) { mqtt->subscribeTo(MQTT_PREFIX "/commands/ventilation_level_" #speed, [this](char const * _1,uint8_t const * _2, int _3) { \
+    Serial.println("Received: ventilation_level_" #speed); \
+    this->handleFanSpeedRequest(speed); \
   }); }
 
 extern comfoair::MQTT *mqtt;
 char mqttTopicMsgBuf[30];
 char mqttTopicValBuf[30];
-char otherBuf[30];
 
 // Track last published MQTT values — only publish on change to reduce broker load
 // Zero heap allocation: fixed arrays with strcmp (no std::map/std::string)
@@ -131,14 +110,102 @@ namespace comfoair {
       Serial.println("ComfoAir: sendCommand() called in Remote Client Mode - command ignored");
       return false;
     #else
-      // Track command time for echo detection — prevents HA echoes
+      // Speed commands go through the verified path (also tracks the command
+      // time for echo detection - prevents HA echoes)
       if (strncmp(command, "ventilation_level_", 18) == 0) {
         uint8_t speed = command[18] - '0';
-        if (speed <= 3) {
-          last_fan_speed_command_time = millis();
+        if (speed <= 3 && command[19] == '\0') {
+          return issueFanSpeedCommand(speed);
         }
       }
       return comfoMessage.sendCommand(command);
+    #endif
+  }
+
+  // ============================================================================
+  // FAN SPEED COMMANDS: echo check, verified send, retry
+  // ============================================================================
+
+  // MQTT entry point for a requested speed (0-3).
+  void ComfoAir::handleFanSpeedRequest(uint8_t requested_speed) {
+    #if !defined(REMOTE_CLIENT_MODE) || !REMOTE_CLIENT_MODE
+      if (requested_speed > 3) return;
+
+      // Dedup: ignore if requested speed matches CAN-confirmed MVHR speed
+      // AND a command was sent recently (i.e. this is an HA echo).
+      // Using current_fan_speed (not last_sent) so HA echoes can't poison
+      // the dedup state when rapid 1->2->1 sequences are sent.
+      unsigned long now = millis();
+      bool is_echo = (requested_speed == current_fan_speed &&
+                      now - last_fan_speed_command_time < 2000);
+
+      if (is_echo) {
+        Serial.printf("    Echo ignored - MVHR already at speed %d (cmd %lu ms ago)\n",
+                      requested_speed, now - last_fan_speed_command_time);
+        return;
+      }
+
+      Serial.printf("  Sending command to MVHR\n");
+      issueFanSpeedCommand(requested_speed);
+    #endif
+  }
+
+  // Sends ventilation_level_<speed>, records the time for echo detection and
+  // arms verification. Every speed command must go through here.
+  bool ComfoAir::issueFanSpeedCommand(uint8_t speed, bool is_resend) {
+    #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+      return false;
+    #else
+      if (speed > 3) return false;
+
+      char command[24];
+      snprintf(command, sizeof(command), "ventilation_level_%d", speed);
+      bool ok = comfoMessage.sendCommand(command);
+
+      unsigned long now = millis();
+      last_fan_speed_command_time = now;
+
+      if (!is_resend) {
+        verify_resends = 0;  // A new request starts a fresh verification
+      }
+      verify_target = speed;
+      verify_sent_at = now;
+      verify_polled = false;
+      return ok;
+    #endif
+  }
+
+  // Called from loop(): confirm the unit reached the requested speed.
+  void ComfoAir::processFanSpeedVerification() {
+    #if !defined(REMOTE_CLIENT_MODE) || !REMOTE_CLIENT_MODE
+      if (verify_target == VERIFY_IDLE) return;
+
+      unsigned long elapsed = millis() - verify_sent_at;
+
+      // Ask the unit for its speed: it only broadcasts PDO 65 on change, so
+      // without this a single missed frame would look like a failed command.
+      if (!verify_polled && elapsed >= VERIFY_POLL_MS) {
+        verify_polled = true;
+        requestFanSpeed();
+      }
+
+      if (elapsed < VERIFY_DEADLINE_MS) return;
+
+      if (current_fan_speed == verify_target) {
+        verify_target = VERIFY_IDLE;
+        return;
+      }
+
+      if (verify_resends < VERIFY_MAX_RESENDS) {
+        verify_resends++;
+        Serial.printf("ComfoAir: MVHR at speed %d, expected %d - re-sending (attempt %d/%d)\n",
+                      current_fan_speed, verify_target, verify_resends, VERIFY_MAX_RESENDS);
+        issueFanSpeedCommand(verify_target, true);
+      } else {
+        Serial.printf("ComfoAir: MVHR still at speed %d after %d re-sends of speed %d - giving up\n",
+                      current_fan_speed, VERIFY_MAX_RESENDS, verify_target);
+        verify_target = VERIFY_IDLE;
+      }
     #endif
   }
 
@@ -232,6 +299,14 @@ namespace comfoair {
     #endif
   }
 
+  void ComfoAir::requestFanSpeed() {
+    #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+      Serial.println("ComfoAir: requestFanSpeed() not supported in Remote Client Mode");
+    #else
+      comfoMessage.requestFanSpeed();
+    #endif
+  }
+
   void ComfoAir::setup() {
 
     
@@ -265,10 +340,10 @@ namespace comfoair {
       // Subscribe to MQTT commands (only if MQTT is enabled)
       if (mqtt) {
           // Subscribe to MQTT commands
-          subscribe("ventilation_level_0");
-          subscribe("ventilation_level_1");
-          subscribe("ventilation_level_2");
-          subscribe("ventilation_level_3");
+          subscribeSpeed(0);
+          subscribeSpeed(1);
+          subscribeSpeed(2);
+          subscribeSpeed(3);
           subscribe("boost_10_min");
           subscribe("boost_20_min");
           subscribe("boost_30_min");
@@ -288,29 +363,14 @@ namespace comfoair {
           subscribe("temp_profile_warm");
 
           mqtt->subscribeTo(MQTT_PREFIX "/commands/" "ventilation_level", [this](char const * _1,uint8_t const * _2, int _3) {
-            sprintf(otherBuf, "ventilation_level_%d", _2[0] - 48);
             Serial.print("Received: ");
             Serial.println(_1);
-            Serial.println(otherBuf);
 
-            
-            // Dedup: ignore if speed matches CAN-confirmed MVHR speed (HA echo)
-            uint8_t requested_speed = _2[0] - 48;
-            unsigned long now = millis();
-            bool is_echo = (requested_speed <= 3 &&
-                            requested_speed == this->current_fan_speed &&
-                            now - this->last_fan_speed_command_time < 2000);
-
-            if (is_echo) {
-              Serial.printf("    Echo ignored - MVHR already at speed %d (cmd %lu ms ago)\n",
-                            requested_speed, now - this->last_fan_speed_command_time);
-
-            } else {
-              Serial.printf("  Sending command to MVHR\n");
-
-              this->last_fan_speed_command_time = now;
-              return this->comfoMessage.sendCommand(otherBuf);
+            if (_3 < 1 || _2[0] < '0' || _2[0] > '3') {
+              Serial.println("  Ignored - payload must be 0, 1, 2 or 3");
+              return;
             }
+            this->handleFanSpeedRequest(_2[0] - '0');
           });
           
           mqtt->subscribeTo(MQTT_PREFIX "/commands/" "set_mode", [this](char const * _1,uint8_t const * _2, int _3) {
@@ -348,8 +408,8 @@ namespace comfoair {
       static unsigned long last_can_rx_report = 0;
       static int can_rx_count = 0;
       
-      // ✅ Request slow-changing data periodically (every 4 hours)
-      // Filter days, target temp, bypass status, and operating mode change very slowly
+      // Request slow-changing data periodically (every 10 minutes)
+      // Filter days, target temp, bypass status, operating mode, temp profile, fan speed
       static unsigned long last_slow_data_request = 0;
       static bool slow_data_request_initialized = false;
       
@@ -370,9 +430,10 @@ namespace comfoair {
               case 2: requestBypassStatus(); break;
               case 3: requestOperatingMode(); break;
               case 4: requestTempProfile(); break;
+              case 5: requestFanSpeed(); break;  // Self-heal: PDO 65 is only broadcast on change
             }
             last_slow_data_step_time = now_ms;
-            if (slow_data_step >= 4) {
+            if (slow_data_step >= 5) {
               slow_data_step = 0;  // Cycle complete
               last_slow_data_request = now_ms;
               Serial.println("ComfoAir: Slow data request cycle complete");
@@ -389,6 +450,9 @@ namespace comfoair {
         }
       }
       
+      // Confirm / re-send the last fan speed command
+      processFanSpeedVerification();
+
       CAN_FRAME incoming;
       while (CAN0.read(incoming)) {
         can_rx_count++;
@@ -543,8 +607,14 @@ namespace comfoair {
             if (strcmp(decoded_name, "fan_speed") == 0) {
               Serial.println("  MATCH: fan_speed - calling updateFanSpeedFromCAN()");
               
-              // âœ… FIXED: Track current fan speed for deduplication
-              current_fan_speed = atoi(decoded_val);
+              // Track current fan speed for echo detection and command verification
+              uint8_t new_speed = atoi(decoded_val);
+              if (new_speed != current_fan_speed) {
+                Serial.printf("ComfoAir: MVHR fan speed %d -> %d (id=0x%08X len=%d data0=0x%02X)\n",
+                              current_fan_speed, new_speed, (unsigned int)this->canMessage.id,
+                              this->canMessage.length, this->canMessage.data.uint8[0]);
+              }
+              current_fan_speed = new_speed;
               
               controlManager->updateFanSpeedFromCAN(current_fan_speed);
             }

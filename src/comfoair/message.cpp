@@ -173,6 +173,30 @@ namespace comfoair {
     // ====================================================================
     
     uint16_t PDOID = (frame->id & 0x01fff000) >> 14;
+
+    // ====================================================================
+    // Ignore frames that carry no data.
+    // ====================================================================
+    // A remote-request (RTR) frame uses the SAME CAN ID as the unit's data
+    // frame for that PDO, but has no payload - the TWAI driver zero-fills it.
+    // Decoding it would report a phantom value of 0 (e.g. fan_speed = 0 while
+    // the unit is really at 1). Other ComfoNet devices on the bus, such as a
+    // ComfoSense C, send these requests. Checking length alone is not enough:
+    // an RTR frame may carry a non-zero DLC.
+    // ====================================================================
+    if (frame->rtr || frame->length == 0) {
+      if (PDOID == 65) {
+        static unsigned long last_ignored_log = 0;
+        unsigned long now_ms = millis();
+        if (last_ignored_log == 0 || now_ms - last_ignored_log >= 10000) {
+          last_ignored_log = now_ms;
+          Serial.printf("ComfoMessage: Ignored non-data frame for PDO 65 (id=0x%08X rtr=%d len=%d)\n",
+                        (unsigned int)frame->id, frame->rtr, frame->length);
+        }
+      }
+      return false;
+    }
+
     uint8_t *vals = &frame->data.uint8[0];
     #define uint16 (vals[0] + (vals[1]<<8))
     #define int16 (vals[1] < 0x80 ? (vals[0] + (vals[1] << 8)) : - ((vals[0] ^ 0xFF) + ((vals[1] ^ 0xFF) << 8) + 1))
@@ -376,6 +400,7 @@ namespace comfoair {
     this->sequence = this->sequence & 0x3;
     message.extended = true;
     message.rtr = false;  // âœ… Safety: Ensure RTR is always cleared for regular commands
+    bool ok = true;  // false if any fragment could not be queued for transmission
     if (length > 8) {
       CanAddress addr = CanAddress(0x11, 0x1, 0, 1, 0, 1, this->sequence);
       uint8_t dataGrams = length / 7;
@@ -389,7 +414,7 @@ namespace comfoair {
         message.length = min((i*7)+7, length) - i*7 + 1;
         message.id = addr.canID();
         memcpy(& message.data.uint8[1], &buf[i * 7], message.length - 1);
-        CAN0.sendFrame(message);
+        ok = CAN0.sendFrame(message) && ok;
         printFrame(&message);
       }
 
@@ -399,7 +424,7 @@ namespace comfoair {
       message.data.uint8[0] = dataGrams | 0x80;
       message.length = length - dataGrams * 7 + 1;
       memcpy(& message.data.uint8[1], &buf[dataGrams * 7], length - dataGrams * 7);
-      CAN0.sendFrame(message);
+      ok = CAN0.sendFrame(message) && ok;
       printFrame(&message);
 
     } else {
@@ -407,11 +432,14 @@ namespace comfoair {
       message.id = addr.canID();
       message.length = length;
       memcpy(message.data.uint8, buf, length);
-      CAN0.sendFrame(message);
+      ok = CAN0.sendFrame(message) && ok;
       printFrame(&message);
 
     }
-    return true;
+    if (!ok) {
+      Serial.println("ComfoMessage: CAN TX failed - command frame(s) not queued");
+    }
+    return ok;
   }
 
   // Time synchronization methods
@@ -594,6 +622,32 @@ namespace comfoair {
       Serial.println("ComfoMessage: Temp profile request sent (RTR to 0x0010C041)");
     } else {
       Serial.println("ComfoMessage: Temp profile request failed (no CAN ACK)");
+    }
+
+    return success;
+  }
+
+
+  // ============================================================================
+  // Request Fan Speed (PDOID 65)
+  // ============================================================================
+  // The unit only broadcasts PDO 65 when the speed changes, so this is how we
+  // confirm a speed command and recover from a missed change frame.
+  bool ComfoMessage::requestFanSpeed() {
+    // PDOID 65 = fan_speed
+    // CAN ID: (65 << 14) | 0x41 = 0x00104041
+
+    CAN_FRAME rtr_message;
+    rtr_message.id = 0x00104041;
+    rtr_message.extended = true;
+    rtr_message.rtr = true;
+    rtr_message.length = 0;
+    memset(rtr_message.data.byte, 0, 8);
+
+    bool success = CAN0.sendFrame(rtr_message);
+
+    if (!success) {
+      Serial.println("ComfoMessage: Fan speed request failed (RTR to 0x00104041 not queued)");
     }
 
     return success;

@@ -5,6 +5,28 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.3] - 2026-12-15
+
+### Fixed
+- The bridge could report `fan_speed = 0` while the unit was still at another
+  preset, and stay wrong until the next speed change. Three causes:
+  - CAN frames without data (remote requests, which other ComfoNet devices
+    such as a ComfoSense C send using the same CAN ID as the unit's data
+    frame) were decoded as a value of 0. `decode()` now ignores RTR and
+    zero-length frames for every PDO.
+  - The unit only broadcasts the fan speed when it changes, and the bridge
+    never asked for it. Fan speed (PDO 65) is now requested after every speed
+    command and in the 10-minute RTR cycle.
+  - CAN transmit flags were left uninitialized, so a command frame could be
+    sent single-shot and silently dropped on a busy bus. The flags are now
+    cleared, and a transmit that cannot be queued is logged.
+
+### Added
+- Speed commands are verified: if the unit does not report the requested
+  speed within 3 seconds, the command is re-sent (at most twice).
+- The log shows each fan speed change with the CAN frame that caused it, and
+  any ignored non-data frame for the fan speed PDO.
+
 ## [1.5.2] - 2026-09-24
 
 ### Fixed
@@ -31,6 +53,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Baseline release tracked from `main`.
 
+[1.5.3]: https://github.com/vincentmakes/ComfoSense-Touch/compare/v1.5.2...v1.5.3
 [1.5.2]: https://github.com/vincentmakes/ComfoSense-Touch/compare/v1.5.1...v1.5.2
 [1.5.1]: https://github.com/vincentmakes/ComfoSense-Touch/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/vincentmakes/ComfoSense-Touch/releases/tag/v1.5.0
