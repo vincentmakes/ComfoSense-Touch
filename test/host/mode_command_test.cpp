@@ -356,6 +356,70 @@ int main() {
     CHECK(m.tick(M::DEADLINE_MS) == M::NONE);
   }
 
+  TEST("auto: a preset timer report between the two frames is forgotten");
+  {
+    M m;
+    unitReportsManualFlag(m, true);
+    m.start(M::TARGET_AUTO);
+    CHECK(m.tick(0) == M::SEND_MANUAL_MODE_OFF);
+    CHECK(m.onUnitMode(M::MODE_AUTO) == M::NO_EVENT);
+    CHECK(m.tick(M::FRAME_GAP_MS) == M::SEND_SPEED_OVERRIDE_OFF);
+    CHECK(m.onManualMode(false) == M::NO_EVENT);   // the 255 from before the last frame does not count
+    CHECK(m.pending());
+  }
+
+  TEST("auto: after a re-send, the preset timer value of the earlier attempt does not count");
+  {
+    M m;
+    unitReportsManualFlag(m, true);
+    m.start(M::TARGET_AUTO);
+    unsigned long last = sendAutoFrames(m, 0);
+    CHECK(m.tick(last + M::POLL_AFTER_MS) == M::POLL);
+    CHECK(m.onUnitMode(M::MODE_AUTO) == M::NO_EVENT);
+    CHECK(m.onManualMode(true) == M::NO_EVENT);
+    CHECK(m.tick(last + M::DEADLINE_MS) == M::RESEND);
+    last = sendAutoFrames(m, last + M::DEADLINE_MS + 10);
+    CHECK(m.onManualMode(false) == M::NO_EVENT);   // the preset timer is still to come in this attempt
+    CHECK(m.pending());
+  }
+
+  TEST("auto: after a re-send, a preset timer report from before the new poll is no evidence");
+  {
+    M m;
+    unitReportsManualFlag(m, true);
+    m.start(M::TARGET_AUTO);
+    unsigned long last = sendAutoFrames(m, 0);
+    CHECK(m.tick(last + M::POLL_AFTER_MS) == M::POLL);
+    CHECK(m.onUnitMode(M::MODE_TEMP_SPEED) == M::NO_EVENT);
+    CHECK(m.onManualMode(false) == M::NO_EVENT);
+    CHECK(m.tick(last + M::DEADLINE_MS) == M::RESEND);
+    last = sendAutoFrames(m, last + M::DEADLINE_MS + 10);
+    CHECK(m.onUnitMode(M::MODE_TEMP_SPEED) == M::NO_EVENT);  // before the poll
+    CHECK(m.tick(last + M::POLL_AFTER_MS) == M::POLL);
+    CHECK(m.onManualMode(false) == M::NO_EVENT);
+    CHECK(m.tick(last + M::REPOLL_AFTER_MS) == M::POLL);     // the preset timer answer is missing
+    CHECK(m.tick(last + M::DEADLINE_MS) == M::UNCONFIRMED);
+    CHECK(m.resends() == 1);
+  }
+
+  TEST("manual: after a re-send, a second attempt without an answer is unconfirmed");
+  {
+    M m;
+    unitReportsManualFlag(m, false);
+    m.start(M::TARGET_MANUAL);
+    CHECK(m.tick(0) == M::SEND_MANUAL_MODE_ON);
+    CHECK(m.tick(M::POLL_AFTER_MS) == M::POLL);
+    CHECK(m.onManualMode(false) == M::NO_EVENT);
+    CHECK(m.tick(M::DEADLINE_MS) == M::RESEND);
+    unsigned long t = M::DEADLINE_MS + 10;
+    CHECK(m.tick(t) == M::SEND_MANUAL_MODE_ON);
+    CHECK(m.onManualMode(false) == M::NO_EVENT);   // before the poll: not evidence
+    CHECK(m.tick(t + M::POLL_AFTER_MS) == M::POLL);
+    CHECK(m.tick(t + M::REPOLL_AFTER_MS) == M::POLL);
+    CHECK(m.tick(t + M::DEADLINE_MS) == M::UNCONFIRMED);
+    CHECK(m.resends() == 1);
+  }
+
   // ==========================================================================
   // Unit that never reported PDO 56: judged on PDO 49 alone
   // ==========================================================================
