@@ -34,6 +34,11 @@ screen in remote client mode, flash the bridge with this version as well.
 - Bridge: after `auto`, `manual`, `set_mode` and `boost_*` the fan speed is
   published and requested again, so a screen that showed an assumed speed
   (for example at the end of a boost) gets the real one.
+- Continuous integration (GitHub Actions) on every pull request and push to
+  `main`: the fan speed arbitration host test, a firmware build in bridge and
+  remote client mode (downloadable from the run), and repository checks
+  (version in `src/version.h` matches this changelog, no `secrets.h`
+  committed, Home Assistant YAML parses).
 
 ### Changed
 - `comfoair/operating_mode` is now a retained topic, so a screen in remote

@@ -87,6 +87,14 @@ pio run -e esp32s3
 pio run -t upload -e esp32s3
 pio device monitor -b 115200
 ```
+### Continuous integration
+Every pull request and every push to `main` runs [GitHub Actions](.github/workflows/ci.yml):
+* the fan speed arbitration test (`test/host/fan_speed_arbiter_test.cpp`, runs on a PC, no hardware);
+* a firmware build in both modes (bridge and remote client), using the placeholder values of `src/secrets_template.h`. RAM and flash usage are shown in the run summary;
+* repository checks (`scripts/ci/repo_checks.sh`): the version in `src/version.h` matches the top entry of `CHANGELOG.md`, no `secrets.h` is committed, and the Home Assistant files in `docs/haconfig` are valid YAML.
+
+The firmware built for a pull request can be downloaded from the run's artifacts (`firmware-bridge-…` / `firmware-client-…`, kept 14 days). It contains the placeholder Wi-Fi and MQTT settings, so it will not connect as-is: build with your own `secrets.h` for real use.
+
 That's it ! Check further below for the mounting bracket to install it on the wall and options for dimming the screen (Rev 3 requires hardware changes, Rev 4 works out of the box)
 
 ## Physical Mounting on the wall

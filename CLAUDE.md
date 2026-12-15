@@ -10,6 +10,12 @@ pio run -t upload          # Flash
 pio device monitor         # Serial monitor
 ```
 
+### CI (`.github/workflows/ci.yml`, on every PR and push to `main`)
+- `host-test`: the arbiter host test with `-Werror`.
+- `firmware`: `pio run -e esp32s3` in bridge and client mode, with `src/secrets_template.h` copied to `src/secrets.h` (client mode sets `REMOTE_CLIENT_MODE true` via `sed`; keep that `#define` line format in the template).
+- `repo-checks`: `bash scripts/ci/repo_checks.sh` — `FIRMWARE_VERSION` in `src/version.h` must equal the top `## [x.y.z]` of `CHANGELOG.md` (a top `## [Unreleased]` skips it), no `secrets.h` tracked, `docs/haconfig/*.yaml` parse. Bump both together.
+- The LilyGo T5 client is maintained in another repository and is not built here.
+
 ## Architecture
 
 ### Modes
