@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.5.3] - 2026-12-15
 
+The ventilation unit now always wins over Home Assistant for the fan speed.
+"The unit" is the MVHR itself, its display, its own schedule and any ComfoNet
+controller on the bus (ComfoSense C). See "Fan speed: the unit always wins" in
+the README.
+
 ### Fixed
 - The bridge could report `fan_speed = 0` while the unit was still at another
   preset, and stay wrong until the next speed change. Three causes:
@@ -15,17 +20,50 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     frame) were decoded as a value of 0. `decode()` now ignores RTR and
     zero-length frames for every PDO.
   - The unit only broadcasts the fan speed when it changes, and the bridge
-    never asked for it. Fan speed (PDO 65) is now requested after every speed
-    command and in the 10-minute RTR cycle.
+    never asked for it. Fan speed (PDO 65) is now requested 1.5 seconds after
+    every speed command and in the 10-minute RTR cycle.
   - CAN transmit flags were left uninitialized, so a command frame could be
     sent single-shot and silently dropped on a busy bus. The flags are now
     cleared, and a transmit that cannot be queued is logged.
+- Home Assistant could override a speed set at the unit. When the unit changed
+  speed, Home Assistant echoed that speed back as a command and the bridge
+  forwarded it. A late echo could revert a second quick change made at the
+  unit, and an echo after a schedule step, `auto` or the end of a boost turned
+  it into a manual override. MQTT speed commands are now ignored for 2 seconds
+  after a change made at the unit.
+- `comfoair/commands/ventilation_level` accepted any payload and derived a
+  speed from its first byte. Payloads other than `0`, `1`, `2` or `3` are now
+  ignored.
 
 ### Added
-- Speed commands are verified: if the unit does not report the requested
-  speed within 3 seconds, the command is re-sent (at most twice).
-- The log shows each fan speed change with the CAN frame that caused it, and
-  any ignored non-data frame for the fan speed PDO.
+- Speed commands are verified against the unit. A command is re-sent (at most
+  twice) only when the unit itself reports, after the command, that it is
+  still at the speed it had before. If the unit reports any other speed it was
+  changed at the unit and the pending command is dropped. If the unit reports
+  nothing, nothing is re-sent.
+- When a speed command is ignored or cannot be confirmed, the bridge publishes
+  the unit's real `fan_speed` again, so a touch screen in remote client mode
+  stops showing the speed it asked for.
+- The arbitration rules are in `src/comfoair/fan_speed_arbiter.h`, with a test
+  that runs on a PC without hardware
+  (`test/host/fan_speed_arbiter_test.cpp`).
+- The log shows each fan speed change with the CAN frame that caused it,
+  confirmations, re-sends, changes made at the unit, ignored commands with
+  the reason, and any ignored non-data frame for the fan speed PDO. The README
+  lists each line.
+
+### Changed
+- Home Assistant reference config (`docs/haconfig`): the fan speed control is
+  now one MQTT `select` entity (`select.mvhr_ventilation_speed`) defined in
+  `mqtt.yaml`. It shows the speed reported by the unit and only publishes when
+  an option is picked. The `input_select` helper, the
+  `mvhr_speed_select_state` template sensor and the automations "MVHR Speed
+  Select Publish" and "MVHR Speed Select Update" are removed: they pushed a
+  speed to the unit on their own (echo of a unit-side change, Home Assistant
+  restart, sensor unavailable, fallback branches sending speed 1 or 2).
+  `dashboard.yaml` uses the new entity. **Action needed:** follow "Migrating
+  from the input_select setup" in the README. The firmware rules above apply
+  with either setup.
 
 ## [1.5.2] - 2026-09-24
 

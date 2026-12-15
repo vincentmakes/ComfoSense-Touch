@@ -16,7 +16,7 @@ views:
                 icon: mdi:cog
                 color: cyan
               - type: tile
-                entity: input_select.mvhr_ventilation_speed
+                entity: select.mvhr_ventilation_speed
                 name: Fan Speed
                 icon: mdi:fan
                 color: cyan
@@ -298,7 +298,7 @@ views:
                 min: 0
           - type: conditional
             conditions:
-              - entity: input_select.mvhr_ventilation_speed
+              - entity: select.mvhr_ventilation_speed
                 state: '1'
             card:
               type: horizontal-stack
@@ -321,7 +321,7 @@ views:
                   color: indigo
           - type: conditional
             conditions:
-              - entity: input_select.mvhr_ventilation_speed
+              - entity: select.mvhr_ventilation_speed
                 state: '1'
             card:
               type: custom:apexcharts-card

@@ -1,6 +1,7 @@
 #ifndef COMFOAIRClass_H
 #define COMFOAIRClass_H
 #include "message.h"
+#include "fan_speed_arbiter.h"
 
 // Forward declarations
 namespace comfoair {
@@ -48,26 +49,20 @@ namespace comfoair {
       TimeManager* timeManager;
       ErrorDataManager* errorManager;  // ← NEW
       
-      // Echo detection: ignore MQTT commands matching CAN-confirmed speed
-      unsigned long last_fan_speed_command_time;  // When we last sent a speed command
-      uint8_t current_fan_speed;  // CAN-confirmed MVHR speed (used for echo detection)
-      
-      // Speed command verification: after a speed command we poll PDO 65 and
-      // re-send if the unit does not confirm the requested speed.
-      static const uint8_t VERIFY_IDLE = 255;
-      static const unsigned long VERIFY_POLL_MS = 1500;     // RTR for PDO 65 after this long
-      static const unsigned long VERIFY_DEADLINE_MS = 3000; // compare against target after this long
-      static const uint8_t VERIFY_MAX_RESENDS = 2;
-      uint8_t verify_target = VERIFY_IDLE;   // speed we are waiting for (VERIFY_IDLE = nothing pending)
-      unsigned long verify_sent_at = 0;
-      uint8_t verify_resends = 0;
-      bool verify_polled = false;
+      // Fan speed arbitration: echo detection, command verification and the
+      // "unit always wins" rule. See fan_speed_arbiter.h.
+      FanSpeedArbiter speedArbiter;
 
-      // Single entry point for every speed command (MQTT, touch, retry)
+      // Single entry point for every speed command (MQTT, touch, re-send)
       bool issueFanSpeedCommand(uint8_t speed, bool is_resend = false);
-      // Shared MQTT handler: echo check, then issueFanSpeedCommand()
+      // MQTT speed request: arbiter decides whether it is forwarded
       void handleFanSpeedRequest(uint8_t requested_speed);
+      // Called from loop(): poll / re-send / give up on the last speed command
       void processFanSpeedVerification();
+      // A fan speed (PDO 65) data frame was decoded
+      void onFanSpeedFrame(uint8_t speed);
+      // Re-publish the unit's real speed (after dropping or abandoning a command)
+      void publishFanSpeed();
 
       // Handle device time response
       void handleDeviceTimeResponse(uint32_t device_seconds);

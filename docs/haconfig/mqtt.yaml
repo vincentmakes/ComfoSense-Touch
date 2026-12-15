@@ -187,3 +187,14 @@ sensor:
 -   name: "MVHR Temp Profile"
     state_topic: "comfoair/temp_profile"
 
+# Controls
+# Ventilation speed selector. Shows the speed the unit reports and only
+# publishes when an option is picked, so Home Assistant can never show a speed
+# the unit is not at and never echoes the unit's own changes back to it.
+# Replaces the old input_select helper + the two "MVHR Speed Select" automations.
+select:
+-   name: "MVHR Ventilation Speed"
+    command_topic: "comfoair/commands/ventilation_level"
+    state_topic: "comfoair/fan_speed"
+    options: ["0", "1", "2", "3"]
+    icon: mdi:fan
