@@ -67,7 +67,9 @@ Change the rules there, add a test case, and run it. Do not re-implement speed l
 - CAN processing throttled to every 10ms in main loop
 - RTR requests for slow data (filter days, target temp, bypass, operating mode, temp profile, fan speed) every 10 minutes
 - `decode()` ignores RTR and zero-length frames. An RTR frame has the same CAN ID as the unit's data frame but no payload, so decoding it yields a phantom 0 (e.g. `fan_speed = 0`). Other ComfoNet devices (ComfoSense C) send them. Do not decode a frame without checking `frame->rtr`
-- `twai_message_t` must be zero-initialized before `twai_transmit()` — its `ss` (single-shot) / `self` flag bits are otherwise stack garbage, and single-shot frames are dropped on lost arbitration
+- **CAN frames are sent single-shot (`tx_msg.ss = 1` in `twai_wrapper.h`). Do NOT turn on automatic retransmission.** It was tried in an early 1.5.3 build (flags cleared to 0) and the bridge stopped sending and receiving on the owner's bus: a frame that cannot get through was retried forever, the TX queue blocked and the controller went bus-off. A dropped frame is handled above the driver: `FanSpeedArbiter` / `ModeCommand` check commands against the unit, re-send on evidence, and repeat an unanswered poll once
+- `twai_message_t` must still be zero-initialized before the flags are set — its `ss` / `self` / `dlc_non_comp` bits are otherwise stack garbage
+- **Bus-off recovery:** `twai_initiate_recovery()` leaves the driver STOPPED; `twai_start()` must follow (on `TWAI_ALERT_BUS_RECOVERED`, plus the once-a-second `ensureRunning()` check). Without it one bus-off stops all CAN traffic, RX included, until reboot
 
 ## Key Files
 - `src/main.cpp` — Main loop, MQTT subscriptions (client mode), manager wiring

@@ -36,6 +36,7 @@ class FanSpeedArbiter {
   static const unsigned long ECHO_WINDOW_MS = 2000;       // echo of our own command
   static const unsigned long UNIT_WINS_WINDOW_MS = 2000;  // MQTT requests dropped after a unit-side change
   static const unsigned long POLL_AFTER_MS = 1500;        // ask the unit for its speed this long after a command
+  static const unsigned long REPOLL_AFTER_MS = 2250;      // ask once more if the first poll got no answer
   static const unsigned long DEADLINE_MS = 3000;          // decide on a re-send this long after a command
   static const uint8_t MAX_RESENDS = 2;
 
@@ -89,6 +90,7 @@ class FanSpeedArbiter {
     target_ = speed;
     sent_at_ = now;
     polled_ = false;
+    repolled_ = false;
     still_at_baseline_ = false;
   }
 
@@ -138,6 +140,12 @@ class FanSpeedArbiter {
       polled_ = true;
       return POLL;
     }
+    // No answer to the first poll: ask once more. Frames are sent single-shot,
+    // so a poll that lost arbitration on a busy bus is simply gone.
+    if (polled_ && !repolled_ && !still_at_baseline_ && elapsed >= REPOLL_AFTER_MS) {
+      repolled_ = true;
+      return POLL;
+    }
     if (elapsed < DEADLINE_MS) return NONE;
 
     if (!still_at_baseline_) {
@@ -165,6 +173,7 @@ class FanSpeedArbiter {
     target_ = UNKNOWN;
     baseline_ = UNKNOWN;
     polled_ = false;
+    repolled_ = false;
     still_at_baseline_ = false;
   }
 
@@ -187,6 +196,7 @@ class FanSpeedArbiter {
   unsigned long sent_at_ = 0;
   uint8_t resends_ = 0;
   bool polled_ = false;
+  bool repolled_ = false;
   bool still_at_baseline_ = false;
 };
 

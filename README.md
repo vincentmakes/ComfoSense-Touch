@@ -219,6 +219,9 @@ The OTA log shows what happened and why:
 | `Echo ignored - MVHR already at speed 2` | Echo of the bridge's own command |
 | `Ignored non-data frame for PDO 65` | A request frame from another device on the bus was skipped |
 | `CAN TX failed - command frame(s) not queued` | The command could not be handed to the CAN driver |
+| `[TWAI] Frame 0x... refused by the driver: ...` followed by `[TWAI] status (...)` | The CAN driver is not running or its queue is full; the status line shows its state and error counters |
+| `[TWAI] N frame(s) not transmitted (lost arbitration or bus error)` | Frames are sent once; these were lost on a busy bus. Commands are checked against the unit and re-sent, polls are repeated once |
+| `[TWAI] BUS OFF - starting recovery` / `[TWAI] Bus recovered - driver restarted` | The CAN controller left the bus after too many errors and came back by itself |
 
 The rules live in `src/comfoair/fan_speed_arbiter.h` and are tested on a PC, without hardware:
 ```shell

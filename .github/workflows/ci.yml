@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   host-test:
-    name: Fan speed arbiter host test
+    name: Host tests (fan speed arbiter, mode command)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -29,6 +29,8 @@ jobs:
         run: |
           g++ -std=c++11 -Wall -Wextra -Werror -o arbiter_test test/host/fan_speed_arbiter_test.cpp
           ./arbiter_test
+          g++ -std=c++11 -Wall -Wextra -Werror -o mode_test test/host/mode_command_test.cpp
+          ./mode_test
 
   repo-checks:
     name: Repository checks

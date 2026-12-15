@@ -67,9 +67,15 @@ the README.
   - The unit only broadcasts the fan speed when it changes, and the bridge
     never asked for it. Fan speed (PDO 65) is now requested 1.5 seconds after
     every speed command and in the 10-minute RTR cycle.
-  - CAN transmit flags were left uninitialized, so a command frame could be
-    sent single-shot and silently dropped on a busy bus. The flags are now
-    cleared, and a transmit that cannot be queued is logged.
+  - CAN transmit flags were left uninitialized. They are now set explicitly:
+    frames are sent single-shot (once, no automatic retransmission), and a
+    transmit the driver refuses is logged with the driver's state and error
+    counters. A frame lost on a busy bus is covered above the driver: commands
+    are checked against the unit and re-sent, and a poll without an answer is
+    repeated once.
+- After a CAN bus-off the driver stayed stopped until the next reboot: no
+  commands, no sensor values. It is now restarted when the recovery completes,
+  and checked once a second.
 - Home Assistant could override a speed set at the unit. When the unit changed
   speed, Home Assistant echoed that speed back as a command and the bridge
   forwarded it. A late echo could revert a second quick change made at the

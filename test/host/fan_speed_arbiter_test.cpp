@@ -87,10 +87,33 @@ int main() {
   {
     A a = settled(1);
     a.onCommandSent(0, T0);
-    CHECK(runTicks(a, T0, T0 + 2999) == A::POLL);
+    unsigned long at = 0;
+    CHECK(runTicks(a, T0, T0 + 2000, &at) == A::POLL);
+    CHECK(at == T0 + A::POLL_AFTER_MS);
+    CHECK(runTicks(a, T0 + 2001, T0 + 2999, &at) == A::POLL);  // no answer: asked once more
+    CHECK(at == T0 + A::REPOLL_AFTER_MS);
     CHECK(runTicks(a, T0 + 3000, T0 + 3000) == A::UNCONFIRMED);
     CHECK(!a.verificationPending());
     CHECK(runTicks(a, T0 + 3001, T0 + 20000) == A::NONE);
+  }
+
+  TEST("first poll lost, unit answers the second one: re-sent on that evidence");
+  {
+    A a = settled(1);
+    a.onCommandSent(0, T0);
+    CHECK(runTicks(a, T0, T0 + 2000) == A::POLL);
+    CHECK(runTicks(a, T0 + 2001, T0 + 2300) == A::POLL);
+    CHECK(a.onUnitSpeed(1, T0 + 2350) == A::NO_CHANGE);  // still at the old speed
+    CHECK(runTicks(a, T0 + 2351, T0 + 3000) == A::RESEND);
+  }
+
+  TEST("unit answered the first poll: no second poll");
+  {
+    A a = settled(1);
+    a.onCommandSent(0, T0);
+    CHECK(runTicks(a, T0, T0 + 1500) == A::POLL);
+    CHECK(a.onUnitSpeed(1, T0 + 1600) == A::NO_CHANGE);
+    CHECK(runTicks(a, T0 + 1601, T0 + 2999) == A::NONE);
   }
 
   TEST("old-speed frame BEFORE the poll is not evidence: no re-send");
@@ -98,7 +121,8 @@ int main() {
     A a = settled(1);
     a.onCommandSent(0, T0);
     CHECK(a.onUnitSpeed(1, T0 + 50) == A::NO_CHANGE);  // e.g. reply to a ComfoSense request
-    CHECK(runTicks(a, T0, T0 + 2999) == A::POLL);
+    CHECK(runTicks(a, T0, T0 + 2000) == A::POLL);
+    CHECK(runTicks(a, T0 + 2001, T0 + 2999) == A::POLL);
     CHECK(runTicks(a, T0 + 3000, T0 + 3000) == A::UNCONFIRMED);
   }
 
