@@ -53,8 +53,14 @@ void printFrame2(CAN_FRAME *message)
   }); }
 
 extern comfoair::MQTT *mqtt;
-char mqttTopicMsgBuf[30];
-char mqttTopicValBuf[30];
+// Topic "<MQTT_PREFIX>/<name>" and payload of a decoded value. Sized from
+// DecodedMessage (name up to 39 characters, e.g. the 42-character
+// "comfoair/remaining_days_filter_replacement"; value up to 19) with
+// headroom. They were 30 bytes each: every topic of 30 characters or more
+// ran past the end (into neighbouring statics; topics and payloads were
+// still sent intact).
+char mqttTopicMsgBuf[sizeof(MQTT_PREFIX "/") + sizeof(((comfoair::DecodedMessage*)0)->name) + 8];
+char mqttTopicValBuf[sizeof(((comfoair::DecodedMessage*)0)->val) + 12];
 
 // Track last published MQTT values — only publish on change to reduce broker load
 // Zero heap allocation: fixed arrays with strcmp (no std::map/std::string)
@@ -860,8 +866,8 @@ namespace comfoair {
             }
 
             if (changed) {
-              sprintf(mqttTopicMsgBuf, "%s/%s", MQTT_PREFIX, decoded_name);
-              sprintf(mqttTopicValBuf, "%s", decoded_val);
+              snprintf(mqttTopicMsgBuf, sizeof(mqttTopicMsgBuf), "%s/%s", MQTT_PREFIX, decoded_name);
+              snprintf(mqttTopicValBuf, sizeof(mqttTopicValBuf), "%s", decoded_val);
               bool retain = (strcmp(decoded_name, "fan_speed") == 0 ||
                              strcmp(decoded_name, "extract_air_temp") == 0 ||
                              strcmp(decoded_name, "outdoor_air_temp") == 0 ||
