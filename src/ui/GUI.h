@@ -203,6 +203,8 @@ typedef struct {
 void GUI_update_fan_data(const GUI_FanData_t* data);
 // Brightness slider from the screen manager; call after ScreenManager::begin()
 void GUI_settings_init_brightness(void);
+// Night mode switch and hours from the screen manager; after ScreenManager::begin()
+void GUI_settings_init_night_mode(void);
 
 // Device panel of the settings screen, filled from main.cpp (read-only)
 typedef struct {
@@ -250,6 +252,14 @@ void screen_save_brightness(void);                // stored in NVS if it changed
 bool screen_dimming_available(void);
 bool screen_uses_software_pwm(void);              // Rev 3: PWM driven from loop()
 bool screen_is_on(void);
+// Night mode (screen off from start to end hour, 0-23): applied at once,
+// stored in NVS by the screen manager 3 s after the last change
+bool screen_night_mode_enabled(void);
+void screen_set_night_mode_enabled(bool enabled);
+uint8_t screen_night_start_hour(void);
+uint8_t screen_night_end_hour(void);
+void screen_set_night_window(uint8_t start_hour, uint8_t end_hour);
+bool screen_night_mode_permanent(void);   // NTM_PERMANENT: the hours do not apply
 
 #ifdef __cplusplus
 } //extern "C"

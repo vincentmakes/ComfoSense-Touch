@@ -130,6 +130,31 @@ extern "C" {
   bool screen_is_on(void) {
     return !screenMgr || screenMgr->isScreenOn();
   }
+
+  // Night mode controls on the settings screen (applied at once, saved later)
+  bool screen_night_mode_enabled(void) {
+    return screenMgr ? screenMgr->isNightTimeModeEnabled() : NTM_ENABLED;
+  }
+
+  void screen_set_night_mode_enabled(bool enabled) {
+    if (screenMgr) screenMgr->setNightTimeModeEnabled(enabled);
+  }
+
+  uint8_t screen_night_start_hour(void) {
+    return screenMgr ? screenMgr->getNightStartHour() : NTM_START_HOUR;
+  }
+
+  uint8_t screen_night_end_hour(void) {
+    return screenMgr ? screenMgr->getNightEndHour() : NTM_END_HOUR;
+  }
+
+  void screen_set_night_window(uint8_t start_hour, uint8_t end_hour) {
+    if (screenMgr) screenMgr->setNightTimeWindow(start_hour, end_hour);
+  }
+
+  bool screen_night_mode_permanent(void) {
+    return screenMgr ? screenMgr->isPermanentNightMode() : NTM_PERMANENT;
+  }
 }
 
 // Global touch input device for manual polling
@@ -886,6 +911,7 @@ void setup() {
   if (hasDisplay()) {
     screenMgr->begin(control_backlight, io_expander_write);
     GUI_settings_init_brightness();  // slider shows the brightness read from NVS
+    GUI_settings_init_night_mode();  // switch and hours as read from NVS
   } else {
     // Still initialize screen manager but with null callbacks (no hardware control)
     screenMgr->begin(nullptr, nullptr);
