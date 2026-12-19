@@ -137,6 +137,9 @@ static void brightness_slider_event_cb(lv_event_t* e) {
         }
         GUI_request_display_refresh();
     } else if (code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST) {
+        // Also after a tap that did not move the knob (no VALUE_CHANGED): a
+        // secrets.h default below the minimum shown so far becomes the minimum
+        show_brightness_value(value);
         screen_set_brightness((uint8_t)value);
         screen_save_brightness();
         GUI_request_display_refresh();
