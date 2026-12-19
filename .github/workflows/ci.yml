@@ -31,6 +31,10 @@ jobs:
           ./arbiter_test
           g++ -std=c++11 -Wall -Wextra -Werror -o mode_test test/host/mode_command_test.cpp
           ./mode_test
+          g++ -std=c++11 -Wall -Wextra -Werror -o swipe_test test/host/swipe_detector_test.cpp
+          ./swipe_test
+          g++ -std=c++11 -Wall -Wextra -Werror -o fan_stats_test test/host/fan_stats_test.cpp
+          ./fan_stats_test
 
   repo-checks:
     name: Repository checks
