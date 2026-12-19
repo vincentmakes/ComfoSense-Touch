@@ -4,7 +4,7 @@
 
 Investigate if the switch between modes can be automated upon detection of a CAN message
 
-Second screen (PERFORMANCE, swipe left) is in place since v1.7.0 with the brightness slider and the bypass opening. Still to add there or on a further screen :
+Since v1.7.0 there are three pages: MAIN, PERFORMANCE (fans, bypass, energy) and SETTINGS (brightness slider, device information). Further settings go on the SETTINGS page, which has free room between the brightness and DEVICE panels. Still to add :
 
 -Manual Night Time mode (override)
 
@@ -16,4 +16,4 @@ Second screen (PERFORMANCE, swipe left) is in place since v1.7.0 with the bright
 
 -Add MQTT indicator next to wifi icon
 
-Add a third screen to display all sensor data (grouped), in bulk
+Add a further screen to display all sensor data (grouped), in bulk

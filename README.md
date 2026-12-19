@@ -2,7 +2,15 @@
 [![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/vincentmakes)  
 
 ## Latest update - v1.7.0
-The touch screen has a second page, **PERFORMANCE**: swipe left to open it, swipe right to go back. It shows both fans (flow, duty and rpm), power, specific power, flow balance, bypass opening, heat recovery and supply air temperature, and has a brightness slider that is remembered across restarts. In remote client mode, flash the bridge with v1.7.0 too to get the bypass opening right after boot. See [Performance screen](#performance-screen) and the [changelog](CHANGELOG.md).
+The touch screen has three pages: swipe left from the main screen to **PERFORMANCE**, then to **SETTINGS**; swipe right to go back. PERFORMANCE shows both fans (flow, duty and rpm), power, specific power, flow balance, bypass opening, heat recovery, supply air temperature and the energy figures. SETTINGS has the brightness slider (remembered across restarts) and the device information. The Wi-Fi icon now shows the signal strength. In remote client mode, flash the bridge with v1.7.0 too to get the bypass opening and the energy figures right after boot. See [Performance screen](#performance-screen), [Settings screen](#settings-screen) and the [changelog](CHANGELOG.md).
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/images/screen-main.png" width="260" alt="Main screen"><br>Main</td>
+    <td align="center"><img src="docs/images/screen-performance.png" width="260" alt="Performance screen"><br>Performance</td>
+    <td align="center"><img src="docs/images/screen-settings.png" width="260" alt="Settings screen"><br>Settings</td>
+  </tr>
+</table>
 
 ### v1.6.0
 The touch screen has an **AUTO / MANUAL** button (top left) that switches the unit between its two modes, like the ComfoSense C. The bridge now checks that the unit really changed mode and sends the command again if it did not. It works on a screen wired to the unit and on a screen in remote client mode; in remote client mode the bridge needs v1.6.0 too. See [Auto and manual mode](#auto-and-manual-mode) and the [changelog](CHANGELOG.md).
@@ -92,7 +100,7 @@ pio device monitor -b 115200
 ```
 ### Continuous integration
 Every pull request and every push to `main` runs [GitHub Actions](.github/workflows/ci.yml):
-* the host tests in `test/host/` (fan speed arbitration, auto / manual mode commands, swipe detection, performance screen figures; they run on a PC, no hardware);
+* the host tests in `test/host/` (fan speed arbitration, auto / manual mode commands, swipe detection, performance screen figures, Wi-Fi signal level; they run on a PC, no hardware);
 * a firmware build in both modes (bridge and remote client), using the placeholder values of `src/secrets_template.h`. RAM and flash usage are shown in the run summary;
 * repository checks (`scripts/ci/repo_checks.sh`): the version in `src/version.h` matches the top entry of `CHANGELOG.md`, no `secrets.h` is committed, and the Home Assistant files in `docs/haconfig` are valid YAML.
 
@@ -163,12 +171,15 @@ Time is fetched from NTP servers. The timezone can be setup in secrets.h : follo
 
 When used in direct mode, it fetches the time of the MVHR, compares it to the NTP server and sync it if needed. Be aware I have tested this setup currently in CET and not yet in CEST. We know the MVHR is handling its own Summer Time /Winter Time change so we'll have to see what's the outcome in April and adjust if needed.
 
+### Top bar
+The top bar of the main screen shows the time and date, the Wi-Fi icon and the filter warning. The Wi-Fi icon shows the signal strength: the dot and 1, 2 or 3 arcs are lit at -80, -70 and -60 dBm or better (checked every 5 seconds, with 3 dB of margin before it drops a step, so it does not flicker at a boundary). While Wi-Fi is not connected, the dot and the arcs are all dim.
+
 ### Filter and other Sensor Data
 Filter and sensor data are fetched using the CAN command directly (so we don't rely on a MQTT broker which could fail - we keep MQTT only for HA integration and associated usage from a mobile device)
 A warning icon appears if the filters needs to be changed within 21 days. This can be changed in secrets.h through WARNING_THRESHOLD_DAYS value
 
 ### Controls
-Controls are interacting via CAN command directly as well. They are limited for now to : Fan Increase, Fan Decrease, Boost (20min increments) and Change of Temperature profile (normal, cool, heat). To access any other advanced features, one would need to go to the MVHR itself. The [performance screen](#performance-screen) adds a brightness slider; other controls (bypass, etc.) may follow later, but those first basic controls are reflecting my usage of the unit thus far. 
+Controls are interacting via CAN command directly as well. They are limited for now to : Fan Increase, Fan Decrease, Boost (20min increments) and Change of Temperature profile (normal, cool, heat). To access any other advanced features, one would need to go to the MVHR itself. The [settings screen](#settings-screen) has a brightness slider; other controls (bypass, etc.) may follow later, but those first basic controls are reflecting my usage of the unit thus far. 
 > [!NOTE]
 >Note that the Boost function by 20min increments is on the esp32 side only and we're not using the logic from the ComfoAir which has some limitations. Essentially, it set the fan >speed on 3 for a period of time define by how many times one presses the Boost button. The boost button can be pressed at any time to increase the current count by 20min (capped at 99 min). 
 >Pressing any other fan control interrupts the Boost mode and timer.
@@ -181,10 +192,10 @@ Here's an example in boost mode with the timer just started at 20min.
 Additional automation should be done through Home Assistant (such as changing fan speed depending on sensor data, time of the day, etc)
 
 ### Performance screen
-Swipe left on the main screen to open the second page, PERFORMANCE; swipe right to go back. The two dots under the fan (main screen) and at the top right (performance screen) show which page is open.
+The pages are MAIN → PERFORMANCE → SETTINGS: swipe left for the next page, swipe right for the previous one (no wrap-around). The three dots under the fan (main screen) and at the top right (the other pages) show which page is open.
 
 * **Two fan cards**, SUPPLY (cyan) and EXHAUST (yellow): a gauge with the fan duty, the air flow in m3/h, the duty in % and the fan speed in rpm.
-* **Six tiles:**
+* **Nine tiles:**
 
 | Tile | What it shows |
 | --- | --- |
@@ -194,13 +205,21 @@ Swipe left on the main screen to open the second page, PERFORMANCE; swipe right 
 | BYPASS | How far the bypass is open (%) |
 | HEAT RECOVERY | How far the supply air is warmed from the outdoor towards the extract air temperature (%). Needs at least 3 °C between extract and outdoor air |
 | SUPPLY AIR | Supply air temperature, after the post heater |
+| HEAT SAVED | Heating power the unit saves now by recovering heat (W) |
+| USED / YEAR | Electricity used by the unit this year (kWh) |
+| SAVED / YEAR | Heating energy saved by heat recovery this year (kWh) |
 
 * A value shows `--` until the unit has reported it (or while the figure is not meaningful, see the table). The values are updated at most once a second.
-* **Brightness slider** (only with dimming enabled, see [Dimming the screen](#dimming-the-screen)): applied while dragging, saved when the finger is lifted and kept across restarts. With dimming switched off the panel shows OFF.
-* A swipe that starts on minus, plus, BOOST, the mode button or the temperature profile does not press it, and a drag on the brightness panel never changes the page.
+* A swipe, or a slow horizontal drag, that starts on minus, plus, BOOST, the mode button or the temperature profile never presses it. A drag on the brightness panel never changes the page.
 * The screen goes back to the main page after 60 seconds without a touch, and when night mode switches it off.
 * The page slides in; on Rev 3 boards with dimming it changes at once, because the slide would make the software PWM backlight flicker.
-* It works on a screen wired to the unit and in remote client mode. In remote client mode the values come from the bridge's MQTT topics (`supply_fan_duty`, `exhaust_fan_duty`, `supply_fan_flow`, `exhaust_fan_flow`, `supply_fan_speed`, `exhaust_fan_speed`, `power_consumption_current`, `bypass_state`, `post_heater_temp_after`, `extract_air_temp`, `outdoor_air_temp`). `comfoair/bypass_state` is retained from bridge v1.7.0 on.
+* It works on a screen wired to the unit and in remote client mode. In remote client mode the values come from the bridge's MQTT topics (`supply_fan_duty`, `exhaust_fan_duty`, `supply_fan_flow`, `exhaust_fan_flow`, `supply_fan_speed`, `exhaust_fan_speed`, `power_consumption_current`, `bypass_state`, `post_heater_temp_after`, `extract_air_temp`, `outdoor_air_temp`, `ah_actual`, `power_consumption_ytd`, `ah_ytd`). From bridge v1.7.0 on, `bypass_state`, `power_consumption_ytd` and `ah_ytd` are retained and requested from the unit every 10 minutes, so they show right after boot.
+
+### Settings screen
+The third page, swipe left from PERFORMANCE.
+
+* **Brightness slider** (only with dimming enabled, see [Dimming the screen](#dimming-the-screen)): applied while dragging, saved when the finger is lifted and kept across restarts. With dimming switched off the panel shows OFF.
+* **DEVICE panel** (read only): firmware version and mode (bridge or remote client), IP address, Wi-Fi signal strength in dBm, and whether MQTT is connected. Updated every 5 seconds.
 
 ### Auto and manual mode
 The unit has two modes, the same as on the ComfoSense C:
@@ -313,7 +332,7 @@ g++ -std=c++11 -Wall -Wextra -o /tmp/arbiter_test test/host/fan_speed_arbiter_te
 
 Dimming allows you to reduce the screen brightness to a comfortable level. It can be enabled in `secrets.h` by switching the DIMMING flag to true: `#define DIMMING true`
 
-The brightness at boot is `DIMMING_DEFAULT_BRIGHTNESS` in `secrets.h` until the slider on the [performance screen](#performance-screen) has been used: from then on the value saved by the slider takes precedence.
+The brightness at boot is `DIMMING_DEFAULT_BRIGHTNESS` in `secrets.h` until the slider on the [settings screen](#settings-screen) has been used: from then on the value saved by the slider takes precedence.
 
 #### Rev 4 — No hardware modification needed
 > [!NOTE]

@@ -11,7 +11,7 @@ pio device monitor         # Serial monitor
 ```
 
 ### CI (`.github/workflows/ci.yml`, on every PR and push to `main`)
-- `host-test`: the host tests in `test/host/` (fan speed arbiter, mode command, swipe detector, fan stats) with `-Werror`.
+- `host-test`: the host tests in `test/host/` (fan speed arbiter, mode command, swipe detector, fan stats, wifi signal) with `-Werror`.
 - `firmware`: `pio run -e esp32s3` in bridge and client mode, with `src/secrets_template.h` copied to `src/secrets.h` (client mode sets `REMOTE_CLIENT_MODE true` via `sed`; keep that `#define` line format in the template).
 - `repo-checks`: `bash scripts/ci/repo_checks.sh` — `FIRMWARE_VERSION` in `src/version.h` must equal the top `## [x.y.z]` of `CHANGELOG.md` (a top `## [Unreleased]` skips it), no `secrets.h` tracked, `docs/haconfig/*.yaml` parse. Bump both together.
 - The LilyGo T5 client is maintained in another repository and is not built here.
@@ -62,20 +62,24 @@ The unit has two modes, as on the ComfoSense C. **Manual is a whole mode, not "a
 - Client mode holds a speed command until 3.5s after sending `auto` (`AUTO_SETTLE_MS`): returning to the schedule usually changes the speed at the unit, which opens the bridge's 2s unit-wins window.
 - The unit's reply to our RMI frames is logged by `ComfoAir::logCommandReply()` (`MVHR answered command …`).
 
-### Performance screen (second page, swipe)
-- **Swipes:** `SwipeDetector` (`src/ui/swipe_detector.h`, header-only, host-tested in `test/host/swipe_detector_test.cpp`) is fed every sample in `lvgl_touch_read_cb` (`main.cpp`). Do not switch to `LV_EVENT_GESTURE`: LVGL restarts its sum when one read moves < 3 px, and the touch callback reads each GT911 sample more than once, so slow swipes never add up. On a swipe `lv_indev_wait_release()` stops the press from clicking plus/minus/BOOST/mode.
+### Touch screen pages (MAIN → PERFORMANCE → SETTINGS, swipe)
+- **Pages:** `GUI_Page_t` + `page_screens[]` in `src/ui/Behaviour/GUI_Navigation.c`; swipe left = `GUI_request_page_step(1)`, right = `-1`, no wrap-around, refused while a slide runs. Screens: `screen.c` (main), `screen_advanced.c` (performance: layout constants + `tile_defs[]`), `screen_settings.c` (brightness, DEVICE panel), shared helpers in `screen_widgets.c`. Page dots: `GUI_create_page_dots()`, `GUI_PAGE_DOTS_WIDTH`.
+- **Swipes:** `SwipeDetector` (`src/ui/swipe_detector.h`, header-only, host-tested in `test/host/swipe_detector_test.cpp`) is fed every sample in `lvgl_touch_read_cb` (`main.cpp`). Do not switch to `LV_EVENT_GESTURE`: LVGL restarts its sum when one read moves < 3 px, and the touch callback reads each GT911 sample more than once, so slow swipes never add up.
+- **Click-cancel:** a press that becomes a swipe (`SWIPE_LEFT/RIGHT`) or a slow horizontal drag (`SLOW_DRAG`: swipe distance and direction, but over `MAX_MS`) must never click the button it started on: `lv_indev_wait_release()` for all three, then a refresh on release so the pressed look is cleared. Presses starting on a `USER_1` object report nothing and are left to LVGL.
 - `LV_OBJ_FLAG_USER_1` = "a press starting here is never a swipe" (`GUI_swipe_blocked_at()`; set on the brightness panel and slider; the panel is clickable so the hit test finds it). A press that wakes the screen is blocked too.
-- The touch callback only calls `GUI_request_page()`; the screen is loaded by `GUI_process_navigation()` from `loop()` after `lv_timer_handler()` (`src/ui/Behaviour/GUI_Navigation.c`). Never load a screen from inside the indev read. It also returns to the main page after 60 s idle and while the screen is off, and closes the temperature-profile dropdown (top layer) before leaving the main screen.
-- Both screens are created once at boot (`GUI_initScreenContents()`) and never deleted (`lv_screen_load_anim(..., false)`): fixed 128KB LVGL pool.
+- The touch callback only requests the page; the screen is loaded by `GUI_process_navigation()` from `loop()` after `lv_timer_handler()`. Never load a screen from inside the indev read. It also returns to the main page after 60 s idle and while the screen is off, and closes the temperature-profile dropdown (top layer) before leaving the main screen.
+- All screens are created once at boot (`GUI_initScreenContents()`) and never deleted (`lv_screen_load_anim(..., false)`): fixed 128KB LVGL pool.
 - **LVGL tick:** nothing drives it in this firmware (no `lv_tick_inc` / `lv_tick_set_cb` elsewhere; redraws use `lv_refr_now()`). `drive_slide()` advances it with `lv_tick_inc()` only while the 200 ms slide runs. Under software PWM dimming (Rev 3, `screen_uses_software_pwm()`) the page changes instantly: a full-screen slide starves the PWM in `loop()` and the backlight flickers.
+- **`LV_THEME_DEFAULT_TRANSITION_TIME 0`** (`include/lv_conf.h`): with no tick, theme transitions (press, scroll snap-back) never ran when started and played during the next slide. Keep it 0; do not add animations that need the tick. Objects that overflow by a pixel scroll: make them non-scrollable (`LV_OBJ_FLAG_SCROLLABLE`, e.g. the dropdown, the arcs).
 - **Brightness:** NVS via `Preferences`, namespace `comfosense`, key `brightness`, read in `ScreenManager::begin()` (fallback `DIMMING_DEFAULT_BRIGHTNESS`). The slider applies live (≤ every 40 ms) and saves on release / press lost only (`saveBrightness()` writes only on change: flash wear). `setBrightness()` logs nothing on purpose (called per slider step).
-- **Data:** `FanDataManager` (`src/comfoair/fan_data.{h,cpp}`) gets every decoded value (`ComfoAir::loop()`; MQTT topics in client mode), updates widgets at most once a second. Derived figures (specific power, flow balance, heat recovery) only in `FanStats` (`src/comfoair/fan_stats.h`, header-only, host-tested in `test/host/fan_stats_test.cpp`). `bypass_state` (PDO 227) is retained and polled as step 6 of the 10-minute cycle.
+- **Data:** `FanDataManager` (`src/comfoair/fan_data.{h,cpp}`) gets every decoded value (`ComfoAir::loop()`; MQTT topics in client mode), updates widgets at most once a second. Derived figures (specific power, flow balance, heat recovery) only in `FanStats` (`src/comfoair/fan_stats.h`, header-only, host-tested in `test/host/fan_stats_test.cpp`). `bypass_state` (PDO 227), `power_consumption_ytd` (PDO 129) and `ah_ytd` (PDO 214) are retained and polled as steps 6–8 of the 10-minute cycle. DEVICE panel: `updateDeviceInfo()` in `main.cpp` → `GUI_update_device_info()`, every 5 s.
+- **Wi-Fi icon:** drawn in code (`wifi_icon_draw_cb` in `screen.c`, geometry of the former image). Level from `wifiIconLevel()` (`src/wifi/wifi_signal.h`, header-only, host-tested in `test/host/wifi_signal_test.cpp`): -80/-70/-60 dBm, 3 dB hysteresis down. `WiFi::updateWiFiIcon()` re-reads the RSSI every 5 s and calls `GUI_set_wifi_level()`, which redraws only on a change.
 - The black hub circle `GUI_Button__screen__centerfan` on the main screen stays (owner's wish: it hides how the blades meet).
-- New GUI entry points must stay headless-safe: `GUI_process_navigation()` / `GUI_advanced_init_brightness()` are only called under `hasDisplay()`, `FanDataManager` checks `hasDisplay()`, the GUI functions return while `GUI_Screen__advanced` is NULL.
+- New GUI entry points must stay headless-safe: `GUI_process_navigation()` / `GUI_settings_init_brightness()` / `updateDeviceInfo()` are only called under `hasDisplay()`, `FanDataManager` and `updateWiFiIcon()` check `hasDisplay()`, the GUI functions return while their screen is NULL.
 
 ### MQTT Publishing
 - Always publish every decoded CAN value to MQTT (do NOT deduplicate/publish-on-change) — at QoS 0, HA can miss a single publish and never recover until the next change
-- Only retain key topics: `fan_speed`, `operating_mode`, `ventilation_mode`, temps, humidity, `temp_profile`, filter, errors
+- Only retain key topics: `fan_speed`, `operating_mode`, `ventilation_mode`, temps, humidity, `temp_profile`, filter, errors, `bypass_state`, `power_consumption_ytd`, `ah_ytd`
 - Retaining ALL topics floods the broker with disk writes and slows command delivery
 
 ### CAN Bus
@@ -96,7 +100,8 @@ The unit has two modes, as on the ComfoSense C. **Manual is a whole mode, not "a
 - `src/comfoair/control_manager.cpp` — Fan speed/boost/temp profile, touch event handling
 - `src/comfoair/fan_data.{h,cpp}`, `src/comfoair/fan_stats.h` — Performance screen values and derived figures; test in `test/host/`
 - `src/ui/swipe_detector.h` — Swipe recognition; test in `test/host/`
-- `src/ui/Content/screens/screen_advanced.c`, `src/ui/Behaviour/GUI_Navigation.c` — Performance screen, page changes
+- `src/ui/Content/screens/screen_advanced.c`, `screen_settings.c`, `src/ui/Behaviour/GUI_Navigation.c` — Performance and settings screens, page changes
+- `src/wifi/wifi_signal.h` — Wi-Fi icon level from the RSSI; test in `test/host/`
 - `src/screen/screen_manager.cpp` — Backlight, dimming, night mode, brightness in NVS
 - `src/comfoair/commands.h` — CAN command byte arrays
 - `src/mqtt/mqtt.cpp` — MQTT client wrapper (PubSubClient)
