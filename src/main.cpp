@@ -104,7 +104,7 @@ extern "C" {
     if (controlMgr) controlMgr->setTempProfile(profile);
   }
 
-  // Backlight, for the brightness slider on the performance screen
+  // Backlight, for the brightness slider on the settings screen
   uint8_t screen_get_brightness(void) {
     return screenMgr ? screenMgr->getBrightness() : DIMMING_DEFAULT_BRIGHTNESS;
   }
@@ -336,9 +336,9 @@ static void touch_read_state(lv_indev_t *indev, lv_indev_data_t *data) {
   data->point.y = last_y;
 }
 
-// Swipe left / right changes page (main screen <-> performance screen).
-// Recognised here from the final coordinates rather than with LVGL's gesture
-// event, see swipe_detector.h. The page is loaded later from loop().
+// Swipe left = next page, swipe right = previous page (main, performance,
+// settings). Recognised here from the final coordinates rather than with
+// LVGL's gesture event, see swipe_detector.h. The page is loaded later from loop().
 static comfoair::SwipeDetector swipe_detector;
 static bool click_cancelled = false;  // lv_indev_wait_release() called for this press
 
@@ -359,7 +359,6 @@ static void lvgl_touch_read_cb(lv_indev_t *indev, lv_indev_data_t *data) {
     GUI_request_display_refresh();
   }
 
-  GUI_Page_t page = GUI_PAGE_MAIN;
   switch (swipe_detector.update(pressed, data->point.x, data->point.y, millis())) {
     case comfoair::SwipeDetector::PRESS_STARTED:
       // No swipe from a press that woke the screen or started on the brightness slider
@@ -368,24 +367,20 @@ static void lvgl_touch_read_cb(lv_indev_t *indev, lv_indev_data_t *data) {
       }
       return;
     case comfoair::SwipeDetector::SWIPE_LEFT:
-      page = GUI_PAGE_ADVANCED;
+      GUI_request_page_step(1);   // nothing after the last page
       break;
     case comfoair::SwipeDetector::SWIPE_RIGHT:
-      page = GUI_PAGE_MAIN;
+      GUI_request_page_step(-1);  // nothing before the main page
       break;
     case comfoair::SwipeDetector::SLOW_DRAG:
-      // Too slow to change page, but still a drag, not a tap
-      lv_indev_wait_release(indev);
-      click_cancelled = true;
-      return;
+      break;                      // too slow to change page, but still not a tap
     default:
       return;
   }
 
-  // Every swipe, also one towards a page that does not exist: the finger is
-  // still down on whatever it started on (plus, minus, BOOST, mode,
-  // dropdown), and that must not get a click on release
-  GUI_request_page(page);
+  // Every swipe, also one towards a page that does not exist, and a slow
+  // drag: the finger is still down on whatever it started on (plus, minus,
+  // BOOST, mode, dropdown), and that must not get a click on release
   lv_indev_wait_release(indev);
   click_cancelled = true;
 }
@@ -858,7 +853,7 @@ void setup() {
   // ========================================================================
   if (hasDisplay()) {
     screenMgr->begin(control_backlight, io_expander_write);
-    GUI_advanced_init_brightness();  // slider shows the brightness read from NVS
+    GUI_settings_init_brightness();  // slider shows the brightness read from NVS
   } else {
     // Still initialize screen manager but with null callbacks (no hardware control)
     screenMgr->begin(nullptr, nullptr);

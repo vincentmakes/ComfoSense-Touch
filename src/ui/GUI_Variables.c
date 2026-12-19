@@ -32,8 +32,10 @@ lv_obj_t*  GUI_Button__screen__centerfan;
 lv_obj_t*  GUI_Label__screen__boosttimer;  // NEW: Boost timer label
 
 lv_obj_t* GUI_Screen__advanced;              // performance screen
-lv_obj_t*  GUI_Panel__advanced__brightness;
-lv_obj_t*   GUI_Slider__advanced__brightness;
+
+lv_obj_t* GUI_Screen__settings;              // settings screen
+lv_obj_t*  GUI_Panel__settings__brightness;
+lv_obj_t*   GUI_Slider__settings__brightness;
 
 
 lv_style_t GUI_Style__class_IjzeXjGNl2hqzr__;

@@ -43,8 +43,11 @@ extern lv_obj_t*  GUI_Label__screen__boosttimer;  // NEW: Label for boost timer 
 
 // Performance screen (swipe left from the main screen)
 extern lv_obj_t* GUI_Screen__advanced;
-extern lv_obj_t*  GUI_Panel__advanced__brightness;    // a drag starting here never changes page
-extern lv_obj_t*   GUI_Slider__advanced__brightness;
+
+// Settings screen (swipe left from the performance screen)
+extern lv_obj_t* GUI_Screen__settings;
+extern lv_obj_t*  GUI_Panel__settings__brightness;    // a drag starting here never changes page
+extern lv_obj_t*   GUI_Slider__settings__brightness;
 
 
 // Screen-specific function declarations
@@ -52,8 +55,30 @@ void GUI_initScreen__screen ();
 void GUI_initScreenTexts__screen ();
 void GUI_initScreenStyles__screen ();
 void GUI_initScreen__advanced (void);
+void GUI_initScreen__settings (void);
 
-// Page indicator: two 8 px dots at (x, y), dot `active` (0 or 1) at full opacity
+// Colours of the performance and settings screens
+#define GUI_COLOR_PANEL      lv_color_make(0, 33, 56)
+#define GUI_COLOR_TRACK      lv_color_make(10, 58, 92)
+#define GUI_COLOR_SUPPLY     lv_color_make(0, 199, 255)
+#define GUI_COLOR_EXHAUST    lv_color_make(255, 200, 2)
+#define GUI_COLOR_SECONDARY  lv_color_make(163, 224, 255)
+#define GUI_COLOR_WHITE      lv_color_make(255, 255, 255)
+
+// Building blocks (Content/screens/screen_widgets.c)
+// Plain rectangle: not clickable, not scrollable, no theme padding/border/shadow
+lv_obj_t* GUI_create_box(lv_obj_t* parent, int32_t x, int32_t y, int32_t w, int32_t h,
+                         int32_t radius, lv_color_t color, lv_opa_t opa);
+// Label with a static text
+lv_obj_t* GUI_create_label(lv_obj_t* parent, const lv_font_t* font, lv_color_t color, const char* text);
+// Transparent row that sizes to its children, laid out left to right
+lv_obj_t* GUI_create_row(lv_obj_t* parent, int32_t gap, lv_flex_align_t cross);
+// Header of the performance and settings screens: title at (20, 16), page dots
+void GUI_create_header(lv_obj_t* screen, const char* title, int page);
+
+// Page indicator: one 8 px dot per page, 16 px apart, the first one's left
+// edge at x; dot `active` (a GUI_Page_t) white, the others at 35 %
+#define GUI_PAGE_DOTS_WIDTH  (8 + 16 * (GUI_PAGE_COUNT - 1))
 void GUI_create_page_dots(lv_obj_t* parent, int32_t x, int32_t y, int active);
 
 extern lv_style_t GUI_Style__class_IjzeXjGNl2hqzr__;
@@ -171,16 +196,22 @@ typedef struct {
 // Performance screen: shows the values (any time; redrawn only while shown)
 void GUI_update_fan_data(const GUI_FanData_t* data);
 // Brightness slider from the screen manager; call after ScreenManager::begin()
-void GUI_advanced_init_brightness(void);
+void GUI_settings_init_brightness(void);
 
-// Page navigation (Behaviour/GUI_Navigation.c)
+// Page navigation (Behaviour/GUI_Navigation.c). Pages in swipe order: swipe
+// left = next page, swipe right = previous page, no wrap-around.
 typedef enum {
     GUI_PAGE_MAIN = 0,
-    GUI_PAGE_ADVANCED = 1
+    GUI_PAGE_ADVANCED = 1,   // performance screen
+    GUI_PAGE_SETTINGS = 2,
+    GUI_PAGE_COUNT
 } GUI_Page_t;
-// From the touch callback: ask for a page. False if it is already shown or
-// asked for, or while a slide runs. The screen is loaded by GUI_process_navigation().
+// Ask for a page. False if it is already shown or asked for, or while a slide
+// runs. The screen is loaded by GUI_process_navigation().
 bool GUI_request_page(GUI_Page_t page);
+// From the touch callback: the page `step` (+1 next, -1 previous) away from
+// the shown (or already asked for) page. False if there is none.
+bool GUI_request_page_step(int step);
 // From loop(), right after lv_timer_handler()
 void GUI_process_navigation(void);
 // A press at (x, y) on the active screen hits an object flagged

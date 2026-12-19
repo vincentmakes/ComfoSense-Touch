@@ -3,10 +3,11 @@
 #include <Arduino.h>
 
 // ============================================================================
-// PAGE NAVIGATION - main screen <-> performance screen
+// PAGE NAVIGATION - main screen, performance screen, settings screen
 //
 // The touch callback recognises a swipe (SwipeDetector in main.cpp) and asks
-// for a page with GUI_request_page(); the screen is loaded here, from loop()
+// for the next / previous page with GUI_request_page_step(); the screen is
+// loaded here, from loop()
 // right after lv_timer_handler(), never from inside the input device read.
 //
 // LVGL's tick is not driven in this firmware (lv_tick_get() stays put and
@@ -30,17 +31,41 @@ static lv_obj_t* slide_from = NULL;
 static lv_obj_t* slide_to = NULL;
 static unsigned long slide_tick_ms = 0;
 
+// Screen of each page, in swipe order (GUI_Page_t)
+static lv_obj_t** const page_screens[GUI_PAGE_COUNT] = {
+    &GUI_Screen__screen,
+    &GUI_Screen__advanced,
+    &GUI_Screen__settings,
+};
+
 static lv_obj_t* page_screen(GUI_Page_t page) {
-    return page == GUI_PAGE_ADVANCED ? GUI_Screen__advanced : GUI_Screen__screen;
+    if (page < 0 || page >= GUI_PAGE_COUNT) return NULL;
+    return *page_screens[page];
+}
+
+static GUI_Page_t pending_page(void) {
+    return requested_page >= 0 ? (GUI_Page_t)requested_page : current_page;
 }
 
 bool GUI_request_page(GUI_Page_t page) {
     if (page_screen(page) == NULL) return false;
     if (slide_running) return false;  // one slide at a time: a swipe during it is ignored
-    GUI_Page_t pending = requested_page >= 0 ? (GUI_Page_t)requested_page : current_page;
-    if (page == pending) return false;
+    if (page == pending_page()) return false;
     requested_page = page;
     return true;
+}
+
+bool GUI_request_page_step(int step) {
+    int page = (int)pending_page() + step;
+    if (page < 0 || page >= GUI_PAGE_COUNT) return false;  // no wrap-around
+    return GUI_request_page((GUI_Page_t)page);
+}
+
+void GUI_create_page_dots(lv_obj_t* parent, int32_t x, int32_t y, int active) {
+    for (int i = 0; i < GUI_PAGE_COUNT; i++) {
+        GUI_create_box(parent, x + 16 * i, y, 8, 8, LV_RADIUS_CIRCLE, GUI_COLOR_WHITE,
+                       i == active ? LV_OPA_COVER : 89 /* 35 % */);
+    }
 }
 
 void GUI_navigation_note_touch(void) {
@@ -63,6 +88,8 @@ bool GUI_swipe_blocked_at(int32_t x, int32_t y) {
 static void show_page(GUI_Page_t page, bool animate) {
     lv_obj_t* target = page_screen(page);
     lv_obj_t* active = lv_screen_active();
+    // The slide follows the page order: a later page comes in from the right
+    bool forward = page > current_page;
     current_page = page;
     if (target == NULL || target == active) return;
 
@@ -80,7 +107,7 @@ static void show_page(GUI_Page_t page, bool animate) {
     // and the backlight flickers, so the page changes at once there
     if (animate && !screen_uses_software_pwm()) {
         lv_screen_load_anim(target,
-                            page == GUI_PAGE_ADVANCED ? LV_SCR_LOAD_ANIM_MOVE_LEFT : LV_SCR_LOAD_ANIM_MOVE_RIGHT,
+                            forward ? LV_SCR_LOAD_ANIM_MOVE_LEFT : LV_SCR_LOAD_ANIM_MOVE_RIGHT,
                             GUI_NAV_SLIDE_MS, 0, false);
         slide_running = true;
         slide_from = active;
@@ -110,7 +137,7 @@ static void drive_slide(void) {
 }
 
 void GUI_process_navigation(void) {
-    if (GUI_Screen__advanced == NULL) return;
+    if (GUI_Screen__screen == NULL) return;  // headless, or before GUI_init()
 
     // A running slide is finished first (GUI_request_page() refuses meanwhile)
     if (slide_running) {
