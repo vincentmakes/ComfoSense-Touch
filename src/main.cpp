@@ -31,6 +31,7 @@
 #include "ui/GUI.h"
 #include "ui/swipe_detector.h"
 #include "version.h"
+#include "ui/touch_point.h"
 
 
 // Add counter at top of main.cpp
@@ -268,8 +269,9 @@ static void touch_read_state(lv_indev_t *indev, lv_indev_data_t *data) {
   // Update last seen time whenever we detect touch
   if (finger_detected_now) {
     last_touch_seen = now;
-    // LVGL 9.1.0's lv_display_set_rotation rotates rendering output but does NOT
-    // auto-transform touch input coordinates. Manual flip needed for V4 (180°).
+    // Flip for V4 (180°). Note: LVGL 9.1.0 then transforms the returned point
+    // by the display rotation again (indev_pointer_proc()); taps work on the
+    // owner's board this way, so it stays. See ui/touch_point.h.
     if (getDisplayRotation() == 2) {
       last_x = (SCREEN_WIDTH - 1) - x[0];
       last_y = (SCREEN_HEIGHT - 1) - y[0];
@@ -360,10 +362,12 @@ static void lvgl_touch_read_cb(lv_indev_t *indev, lv_indev_data_t *data) {
     GUI_request_display_refresh();
   }
 
-  switch (swipe_detector.update(pressed, data->point.x, data->point.y, millis())) {
+  // Swipe and hit test in the coordinates the widgets use (see touch_point.h)
+  lv_point_t pt = lvgl_widget_point(indev, data->point);
+  switch (swipe_detector.update(pressed, pt.x, pt.y, millis())) {
     case comfoair::SwipeDetector::PRESS_STARTED:
       // No swipe from a press that woke the screen or started on the brightness slider
-      if (!screen_was_on || GUI_swipe_blocked_at(data->point.x, data->point.y)) {
+      if (!screen_was_on || GUI_swipe_blocked_at(pt.x, pt.y)) {
         swipe_detector.blockPress();
       }
       return;
