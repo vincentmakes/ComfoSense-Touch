@@ -30,6 +30,7 @@
 #include "lvgl.h"
 #include "ui/GUI.h"
 #include "ui/swipe_detector.h"
+#include "version.h"
 
 
 // Add counter at top of main.cpp
@@ -383,6 +384,33 @@ static void lvgl_touch_read_cb(lv_indev_t *indev, lv_indev_data_t *data) {
   // BOOST, mode, dropdown), and that must not get a click on release
   lv_indev_wait_release(indev);
   click_cancelled = true;
+}
+
+// Device panel on the settings screen: firmware, IP, Wi-Fi signal, MQTT.
+// Called from loop() with a display; reads only local state.
+static void updateDeviceInfo() {
+  static unsigned long last_update = 0;
+  static bool first = true;
+  unsigned long now = millis();
+  if (!first && now - last_update < 5000) return;
+  first = false;
+  last_update = now;
+
+  GUI_DeviceInfo_t info;
+  memset(&info, 0, sizeof(info));
+#if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+  snprintf(info.firmware, sizeof(info.firmware), "%s (remote client)", FIRMWARE_VERSION);
+#else
+  snprintf(info.firmware, sizeof(info.firmware), "%s (bridge)", FIRMWARE_VERSION);
+#endif
+  info.wifi_connected = wifi && wifi->isConnected();
+  if (info.wifi_connected) {
+    IPAddress ip = ::WiFi.localIP();
+    snprintf(info.ip, sizeof(info.ip), "%u.%u.%u.%u", ip[0], ip[1], ip[2], ip[3]);
+    info.rssi = wifi->getSignalStrength();
+  }
+  info.mqtt_connected = info.wifi_connected && mqtt && mqtt->isConnected();
+  GUI_update_device_info(&info);
 }
 
 // ============================================================================
@@ -1082,6 +1110,7 @@ void loop() {
 
     // Page change asked for by a swipe, idle / night mode return to the main screen
     GUI_process_navigation();
+    updateDeviceInfo();
     
     // ✅ PRIORITY 2: Process display refreshes (instant for button presses)
     GUI_process_display_refresh();

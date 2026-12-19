@@ -204,6 +204,18 @@ void GUI_update_fan_data(const GUI_FanData_t* data);
 // Brightness slider from the screen manager; call after ScreenManager::begin()
 void GUI_settings_init_brightness(void);
 
+// Device panel of the settings screen, filled from main.cpp (read-only)
+typedef struct {
+    char firmware[32];         // e.g. "1.7.0 (bridge)"
+    char ip[16];               // dotted quad; ignored while not connected
+    bool wifi_connected;
+    int  rssi;                 // dBm, while connected
+    bool mqtt_connected;
+} GUI_DeviceInfo_t;
+// Rewrites only the labels whose text changed; asks for a redraw only while
+// the settings screen is shown and something changed
+void GUI_update_device_info(const GUI_DeviceInfo_t* info);
+
 // Page navigation (Behaviour/GUI_Navigation.c). Pages in swipe order: swipe
 // left = next page, swipe right = previous page, no wrap-around.
 typedef enum {

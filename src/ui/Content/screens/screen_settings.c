@@ -7,8 +7,9 @@
 // ============================================================================
 // SETTINGS SCREEN - reached by swiping left on the performance screen
 //
-// The brightness slider; room below for more settings. Built once at
-// start-up and never deleted.
+// The brightness slider at the top, a read-only device panel at the bottom,
+// room between them (y 151-311) for more settings. Built once at start-up
+// and never deleted.
 // ============================================================================
 
 #define OPA_BRIGHTNESS_OFF    178   // 70 %
@@ -22,6 +23,12 @@ static lv_obj_t* sun_small;
 static lv_obj_t* sun_large;
 static char brightness_text[8];
 static unsigned long brightness_applied_ms;
+
+// Device panel: one row per value
+enum { DEVICE_FIRMWARE, DEVICE_IP, DEVICE_WIFI, DEVICE_MQTT, DEVICE_ROWS };
+static const char* const device_captions[DEVICE_ROWS] = { "Firmware", "IP address", "Wi-Fi", "MQTT" };
+static lv_obj_t* device_values[DEVICE_ROWS];
+static char device_texts[DEVICE_ROWS][32];
 
 // ----------------------------------------------------------------------------
 // Sun icon drawn with lines and an arc (no image asset): a ring and 8 rays
@@ -216,6 +223,56 @@ void GUI_settings_init_brightness(void) {
 }
 
 // ----------------------------------------------------------------------------
+// Device panel
+// ----------------------------------------------------------------------------
+
+#define DEVICE_PANEL_Y      311
+#define DEVICE_PANEL_H      160
+#define DEVICE_ROW_Y        44     // first row, inside the panel
+#define DEVICE_ROW_PITCH    26
+#define DEVICE_VALUE_X      150
+
+// Not clickable and without LV_OBJ_FLAG_USER_1: a swipe may start here
+static void create_device_panel(lv_obj_t* screen) {
+    lv_obj_t* panel = GUI_create_box(screen, 9, DEVICE_PANEL_Y, 462, DEVICE_PANEL_H, 20, GUI_COLOR_PANEL, LV_OPA_COVER);
+
+    lv_obj_t* label = GUI_create_label(panel, &defaultsmall_1, GUI_COLOR_WHITE, "DEVICE");
+    lv_obj_set_pos(label, 20, 14);
+
+    for (int i = 0; i < DEVICE_ROWS; i++) {
+        int32_t y = DEVICE_ROW_Y + i * DEVICE_ROW_PITCH;
+        label = GUI_create_label(panel, &defaultsmall_1, GUI_COLOR_SECONDARY, device_captions[i]);
+        lv_obj_set_pos(label, 20, y);
+        strcpy(device_texts[i], "--");
+        device_values[i] = GUI_create_label(panel, &defaultsmall_1, GUI_COLOR_WHITE, device_texts[i]);
+        lv_obj_set_pos(device_values[i], DEVICE_VALUE_X, y);
+    }
+}
+
+static bool set_device_text(int row, const char* text) {
+    if (strcmp(device_texts[row], text) == 0) return false;
+    strncpy(device_texts[row], text, sizeof(device_texts[row]) - 1);
+    device_texts[row][sizeof(device_texts[row]) - 1] = '\0';
+    lv_label_set_text_static(device_values[row], device_texts[row]);
+    return true;
+}
+
+void GUI_update_device_info(const GUI_DeviceInfo_t* info) {
+    if (GUI_Screen__settings == NULL || info == NULL) return;
+
+    char text[32];
+    bool changed = set_device_text(DEVICE_FIRMWARE, info->firmware);
+    changed |= set_device_text(DEVICE_IP, info->wifi_connected ? info->ip : "--");
+    if (info->wifi_connected) snprintf(text, sizeof(text), "%d dBm", info->rssi);
+    changed |= set_device_text(DEVICE_WIFI, info->wifi_connected ? text : "not connected");
+    changed |= set_device_text(DEVICE_MQTT, info->mqtt_connected ? "connected" : "not connected");
+
+    if (changed && lv_screen_active() == GUI_Screen__settings) {
+        GUI_request_display_refresh();
+    }
+}
+
+// ----------------------------------------------------------------------------
 // Screen
 // ----------------------------------------------------------------------------
 
@@ -226,4 +283,5 @@ void GUI_initScreen__settings(void) {
 
     GUI_create_header(GUI_Screen__settings, "SETTINGS", GUI_PAGE_SETTINGS);
     create_brightness_panel(GUI_Screen__settings);
+    create_device_panel(GUI_Screen__settings);
 }
