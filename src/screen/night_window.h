@@ -49,14 +49,6 @@ static inline int night_step_time(int value_min, int delta, int other_min) {
   return next;
 }
 
-// Old hour stepper, kept only until the settings screen uses
-// night_step_time() (next commit), so every commit builds
-static inline int night_step_hour(int value, int delta, int other) {
-  int next = ((value + delta) % 24 + 24) % 24;
-  if (next == other) next = ((next + delta) % 24 + 24) % 24;
-  return next;
-}
-
 // A stored window can be used: both times 0-1439, both multiples of
 // NIGHT_STEP_MINUTES, and not equal
 static inline int night_window_valid(int start_min, int end_min) {

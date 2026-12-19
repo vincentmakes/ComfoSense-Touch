@@ -10,7 +10,7 @@
 // SETTINGS SCREEN - reached by swiping left on the performance screen
 //
 // From the top: the brightness slider, the night mode panel (switch and the
-// hours the screen is off) and a read-only device panel. Built once at
+// times the screen is off, in 30-minute steps) and a read-only device panel. Built once at
 // start-up and never deleted.
 // ============================================================================
 
@@ -31,7 +31,7 @@ static unsigned long brightness_applied_ms;
 #define NIGHT_PANEL_H         134
 #define NIGHT_STEPPER_Y       70
 #define NIGHT_BUTTON_SIZE     48
-#define NIGHT_HOUR_W          80    // hour text between the two buttons ("00:00" is 70 px)
+#define NIGHT_HOUR_W          80    // time text between the two buttons ("00:00" is 70 px)
 #define NIGHT_GROUP_W         (2 * NIGHT_BUTTON_SIZE + NIGHT_HOUR_W)
 #define NIGHT_START_X         20    // first stepper group, inside the panel ...
 #define NIGHT_END_X           (462 - 20 - NIGHT_GROUP_W)   // ... second one ends 20 px from the right
@@ -43,7 +43,7 @@ static lv_obj_t* night_switch;
 static lv_obj_t* night_buttons[NIGHT_BUTTONS];
 static lv_obj_t* night_captions[2];
 static lv_obj_t* night_hours[2];
-static char night_hour_texts[2][8];
+static char night_hour_texts[2][12];   // "HH:MM"; room for any int pair
 static unsigned long night_last_step_ms;
 
 // Device panel: one row per value
@@ -251,18 +251,21 @@ void GUI_settings_init_brightness(void) {
 }
 
 // ----------------------------------------------------------------------------
-// Night mode: on/off switch, start and end hour
+// Night mode: on/off switch, start and end time (minutes of the day, shown
+// as HH:MM, stepped by NIGHT_STEP_MINUTES)
 // ----------------------------------------------------------------------------
 
 static void show_night_hours(void) {
-    snprintf(night_hour_texts[0], sizeof(night_hour_texts[0]), "%02d:00", (int)screen_night_start_hour());
-    snprintf(night_hour_texts[1], sizeof(night_hour_texts[1]), "%02d:00", (int)screen_night_end_hour());
+    int start = screen_night_start_minute();
+    int end = screen_night_end_minute();
+    snprintf(night_hour_texts[0], sizeof(night_hour_texts[0]), "%02d:%02d", start / 60, start % 60);
+    snprintf(night_hour_texts[1], sizeof(night_hour_texts[1]), "%02d:%02d", end / 60, end % 60);
     lv_label_set_text_static(night_hours[0], night_hour_texts[0]);
     lv_label_set_text_static(night_hours[1], night_hour_texts[1]);
 }
 
-// Switch off: captions, hours and steppers dimmed, steppers disabled.
-// NTM_PERMANENT: the hours do not apply, same look, the switch still works.
+// Switch off: captions, times and steppers dimmed, steppers disabled.
+// NTM_PERMANENT: the times do not apply, same look, the switch still works.
 static void show_night_enabled(void) {
     bool on = screen_night_mode_enabled();
     bool hours_apply = on && !screen_night_mode_permanent();
@@ -300,13 +303,14 @@ static void night_step_event_cb(lv_event_t* e) {
 
     int which = (int)(intptr_t)lv_event_get_user_data(e);
     int delta = (which == NIGHT_START_PLUS || which == NIGHT_END_PLUS) ? 1 : -1;
-    int start = screen_night_start_hour();
-    int end = screen_night_end_hour();
-    // A step never makes start equal to end (an empty window)
-    if (which == NIGHT_START_MINUS || which == NIGHT_START_PLUS) start = night_step_hour(start, delta, end);
-    else end = night_step_hour(end, delta, start);
+    int start = screen_night_start_minute();
+    int end = screen_night_end_minute();
+    // One tap = NIGHT_STEP_MINUTES; a step never makes start equal to end
+    // (an empty window)
+    if (which == NIGHT_START_MINUS || which == NIGHT_START_PLUS) start = night_step_time(start, delta, end);
+    else end = night_step_time(end, delta, start);
 
-    screen_set_night_window((uint8_t)start, (uint8_t)end);
+    screen_set_night_window((uint16_t)start, (uint16_t)end);
     show_night_hours();
     GUI_request_display_refresh();
 }

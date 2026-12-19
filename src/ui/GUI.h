@@ -252,14 +252,15 @@ void screen_save_brightness(void);                // stored in NVS if it changed
 bool screen_dimming_available(void);
 bool screen_uses_software_pwm(void);              // Rev 3: PWM driven from loop()
 bool screen_is_on(void);
-// Night mode (screen off from start to end hour, 0-23): applied at once,
-// stored in NVS by the screen manager 3 s after the last change
+// Night mode (screen off from the start to the end time, in minutes of the
+// day 0-1439): applied at once, stored in NVS by the screen manager 3 s after
+// the last change
 bool screen_night_mode_enabled(void);
 void screen_set_night_mode_enabled(bool enabled);
-uint8_t screen_night_start_hour(void);
-uint8_t screen_night_end_hour(void);
-void screen_set_night_window(uint8_t start_hour, uint8_t end_hour);
-bool screen_night_mode_permanent(void);   // NTM_PERMANENT: the hours do not apply
+uint16_t screen_night_start_minute(void);
+uint16_t screen_night_end_minute(void);
+void screen_set_night_window(uint16_t start_min, uint16_t end_min);
+bool screen_night_mode_permanent(void);   // NTM_PERMANENT: the times do not apply
 
 #ifdef __cplusplus
 } //extern "C"

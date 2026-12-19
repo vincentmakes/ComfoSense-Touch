@@ -18,8 +18,11 @@ static const char* PREFS_NAMESPACE = "comfosense";
 static const char* PREFS_KEY_BRIGHTNESS = "brightness";
 // Night mode set on the settings screen, same namespace
 static const char* PREFS_KEY_NTM_ON = "ntm_on";
-static const char* PREFS_KEY_NTM_START = "ntm_start";
-static const char* PREFS_KEY_NTM_END = "ntm_end";
+// Window in minutes of the day (UShort). The keys "ntm_start" / "ntm_end" of
+// early 1.8.0 builds held hours: they are no longer read or written, so an
+// hour can never be taken for minutes.
+static const char* PREFS_KEY_NTM_START = "ntm_start_m";
+static const char* PREFS_KEY_NTM_END = "ntm_end_m";
 // A run of stepper taps is one NVS write: saved this long after the last change
 static const unsigned long NTM_SAVE_DELAY_MS = 3000;
 
@@ -42,12 +45,12 @@ ScreenManager::ScreenManager()
                              // Flicker-free with R40=0Ω (no filtering), range is limited by R36
       ntm_enabled(NTM_ENABLED),
       permanent_ntm(NTM_PERMANENT),
-      ntm_start_hour(NTM_START_HOUR),
-      ntm_end_hour(NTM_END_HOUR),
+      ntm_start_min(NTM_START_HOUR * 60),
+      ntm_end_min(NTM_END_HOUR * 60),
       wake_duration_ms(NTM_WAKE_DURATION_SEC * 1000UL),
       ntm_saved_enabled(NTM_ENABLED),
-      ntm_saved_start(NTM_START_HOUR),
-      ntm_saved_end(NTM_END_HOUR),
+      ntm_saved_start(NTM_START_HOUR * 60),
+      ntm_saved_end(NTM_END_HOUR * 60),
       ntm_rewrite_window(false),
       ntm_save_pending(false),
       ntm_changed_ms(0),
@@ -136,7 +139,8 @@ void ScreenManager::begin(void (*backlightControlFn)(bool on),
         if (permanent_ntm) {
             Serial.println("NTM Mode: PERMANENT (always active)");
         } else {
-            Serial.printf("NTM Window: %02d:00 to %02d:00\n", ntm_start_hour, ntm_end_hour);
+            Serial.printf("NTM Window: %02d:%02d to %02d:%02d\n", ntm_start_min / 60, ntm_start_min % 60,
+                          ntm_end_min / 60, ntm_end_min % 60);
         }
         Serial.printf("Wake Duration: %lu seconds\n", wake_duration_ms / 1000);
     }
@@ -441,14 +445,14 @@ void ScreenManager::setPermanentNightMode(bool permanent) {
     Serial.printf("[NTM] Permanent mode: %s\n", permanent ? "YES" : "NO");
 }
 
-void ScreenManager::setNightTimeWindow(uint8_t start_hour, uint8_t end_hour) {
-    start_hour %= 24;
-    end_hour %= 24;
-    if (start_hour == ntm_start_hour && end_hour == ntm_end_hour) return;
-    ntm_start_hour = start_hour;
-    ntm_end_hour = end_hour;
-    Serial.printf("[NTM] Night window updated: %02d:00 to %02d:00\n", 
-                  ntm_start_hour, ntm_end_hour);
+void ScreenManager::setNightTimeWindow(uint16_t start_min, uint16_t end_min) {
+    start_min %= NIGHT_MINUTES_PER_DAY;
+    end_min %= NIGHT_MINUTES_PER_DAY;
+    if (start_min == ntm_start_min && end_min == ntm_end_min) return;
+    ntm_start_min = start_min;
+    ntm_end_min = end_min;
+    Serial.printf("[NTM] Night window updated: %02d:%02d to %02d:%02d\n",
+                  ntm_start_min / 60, ntm_start_min % 60, ntm_end_min / 60, ntm_end_min % 60);
     if (ntm_enabled) resyncNightTimeState();
     noteNightModeChange();
 }
@@ -469,8 +473,9 @@ bool ScreenManager::isInNightTimeWindow() {
     time(&now);
     localtime_r(&now, &timeinfo);
     
-    // Crossing midnight (22 -> 6) or not (1 -> 5); start == end is empty
-    return night_in_window(timeinfo.tm_hour, ntm_start_hour, ntm_end_hour) != 0;
+    // Minutes of the day. Crossing midnight (22:30 -> 06:30) or not
+    // (01:00 -> 05:00); start == end is empty
+    return night_in_window(timeinfo.tm_hour * 60 + timeinfo.tm_min, ntm_start_min, ntm_end_min) != 0;
 }
 
 void ScreenManager::updateNightTimeState() {
@@ -517,29 +522,35 @@ void ScreenManager::noteNightModeChange() {
 void ScreenManager::loadNightMode() {
     Preferences prefs;
     bool enabled = NTM_ENABLED;
-    uint8_t start = NTM_START_HOUR;
-    uint8_t end = NTM_END_HOUR;
+    // secrets.h holds whole hours; the window is kept in minutes of the day
+    const uint16_t default_start = NTM_START_HOUR * 60;
+    const uint16_t default_end = NTM_END_HOUR * 60;
+    uint16_t start = default_start;
+    uint16_t end = default_end;
     bool stored = false;
     if (prefs.begin(PREFS_NAMESPACE, false)) {
         if (prefs.isKey(PREFS_KEY_NTM_ON)) { enabled = prefs.getBool(PREFS_KEY_NTM_ON, NTM_ENABLED); stored = true; }
-        if (prefs.isKey(PREFS_KEY_NTM_START)) { start = prefs.getUChar(PREFS_KEY_NTM_START, NTM_START_HOUR); stored = true; }
-        if (prefs.isKey(PREFS_KEY_NTM_END)) { end = prefs.getUChar(PREFS_KEY_NTM_END, NTM_END_HOUR); stored = true; }
+        if (prefs.isKey(PREFS_KEY_NTM_START)) { start = prefs.getUShort(PREFS_KEY_NTM_START, default_start); stored = true; }
+        if (prefs.isKey(PREFS_KEY_NTM_END)) { end = prefs.getUShort(PREFS_KEY_NTM_END, default_end); stored = true; }
         prefs.end();
     }
-    if ((start != NTM_START_HOUR || end != NTM_END_HOUR) && !night_window_valid(start, end)) {
-        Serial.printf("[NTM] Stored window %d to %d invalid - using secrets.h\n", start, end);
-        start = NTM_START_HOUR;
-        end = NTM_END_HOUR;
+    // The secrets.h window is always accepted (start == end there is an empty
+    // window, as before); anything else must be a valid window
+    if ((start != default_start || end != default_end) && !night_window_valid(start, end)) {
+        Serial.printf("[NTM] Stored window %u to %u (minutes) invalid - using secrets.h\n",
+                      (unsigned)start, (unsigned)end);
+        start = default_start;
+        end = default_end;
         ntm_rewrite_window = true;   // what is stored is not what is used
     }
     ntm_enabled = enabled;
-    ntm_start_hour = start;
-    ntm_end_hour = end;
+    ntm_start_min = start;
+    ntm_end_min = end;
     ntm_saved_enabled = enabled;
     ntm_saved_start = start;
     ntm_saved_end = end;
-    Serial.printf("NTM settings: %s, %02d:00 to %02d:00 (%s)\n", enabled ? "on" : "off", start, end,
-                  stored ? "saved" : "secrets.h");
+    Serial.printf("NTM settings: %s, %02d:%02d to %02d:%02d (%s)\n", enabled ? "on" : "off",
+                  start / 60, start % 60, end / 60, end % 60, stored ? "saved" : "secrets.h");
 }
 
 void ScreenManager::saveNightModeIfDue() {
@@ -549,8 +560,8 @@ void ScreenManager::saveNightModeIfDue() {
     // A key is written only if begin() would read back something else.
     // Changed and changed back = nothing to write.
     bool write_on = ntm_enabled != ntm_saved_enabled;
-    bool write_start = ntm_rewrite_window || ntm_start_hour != ntm_saved_start;
-    bool write_end = ntm_rewrite_window || ntm_end_hour != ntm_saved_end;
+    bool write_start = ntm_rewrite_window || ntm_start_min != ntm_saved_start;
+    bool write_end = ntm_rewrite_window || ntm_end_min != ntm_saved_end;
     if (!write_on && !write_start && !write_end) return;
 
     Preferences prefs;
@@ -564,19 +575,19 @@ void ScreenManager::saveNightModeIfDue() {
         else ok = false;
     }
     if (write_start) {
-        if (prefs.putUChar(PREFS_KEY_NTM_START, ntm_start_hour) == 1) ntm_saved_start = ntm_start_hour;
+        if (prefs.putUShort(PREFS_KEY_NTM_START, ntm_start_min) == 2) ntm_saved_start = ntm_start_min;
         else ok = false;
     }
     if (write_end) {
-        if (prefs.putUChar(PREFS_KEY_NTM_END, ntm_end_hour) == 1) ntm_saved_end = ntm_end_hour;
+        if (prefs.putUShort(PREFS_KEY_NTM_END, ntm_end_min) == 2) ntm_saved_end = ntm_end_min;
         else ok = false;
     }
     prefs.end();
 
     if (ok) {
         ntm_rewrite_window = false;
-        Serial.printf("[NTM] Saved: %s, %02d:00 to %02d:00\n", ntm_enabled ? "on" : "off",
-                      ntm_start_hour, ntm_end_hour);
+        Serial.printf("[NTM] Saved: %s, %02d:%02d to %02d:%02d\n", ntm_enabled ? "on" : "off",
+                      ntm_start_min / 60, ntm_start_min % 60, ntm_end_min / 60, ntm_end_min % 60);
     } else {
         Serial.println("[NTM] Writing NVS failed - night mode not saved");
     }

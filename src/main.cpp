@@ -140,16 +140,17 @@ extern "C" {
     if (screenMgr) screenMgr->setNightTimeModeEnabled(enabled);
   }
 
-  uint8_t screen_night_start_hour(void) {
-    return screenMgr ? screenMgr->getNightStartHour() : NTM_START_HOUR;
+  // Window times in minutes of the day (0-1439)
+  uint16_t screen_night_start_minute(void) {
+    return screenMgr ? screenMgr->getNightStartMinute() : NTM_START_HOUR * 60;
   }
 
-  uint8_t screen_night_end_hour(void) {
-    return screenMgr ? screenMgr->getNightEndHour() : NTM_END_HOUR;
+  uint16_t screen_night_end_minute(void) {
+    return screenMgr ? screenMgr->getNightEndMinute() : NTM_END_HOUR * 60;
   }
 
-  void screen_set_night_window(uint8_t start_hour, uint8_t end_hour) {
-    if (screenMgr) screenMgr->setNightTimeWindow(start_hour, end_hour);
+  void screen_set_night_window(uint16_t start_min, uint16_t end_min) {
+    if (screenMgr) screenMgr->setNightTimeWindow(start_min, end_min);
   }
 
   bool screen_night_mode_permanent(void) {

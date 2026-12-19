@@ -47,12 +47,13 @@ public:
     // timer, so it goes off after the wake duration.
     void setNightTimeModeEnabled(bool enabled);
     void setPermanentNightMode(bool permanent);
-    void setNightTimeWindow(uint8_t start_hour, uint8_t end_hour);
+    // Window times in minutes of the day (0-1439, 22:30 = 1350)
+    void setNightTimeWindow(uint16_t start_min, uint16_t end_min);
     void setWakeDuration(uint32_t duration_ms);
     bool isNightTimeModeEnabled() const { return ntm_enabled; }
     bool isPermanentNightMode() const { return permanent_ntm; }
-    uint8_t getNightStartHour() const { return ntm_start_hour; }
-    uint8_t getNightEndHour() const { return ntm_end_hour; }
+    uint16_t getNightStartMinute() const { return ntm_start_min; }
+    uint16_t getNightEndMinute() const { return ntm_end_min; }
     
     // Get current IO expander output state (for main.cpp to track)
     uint8_t getIOOutputState() const { return io_output_state; }
@@ -80,16 +81,16 @@ private:
     // NTM configuration
     bool ntm_enabled;
     bool permanent_ntm;
-    uint8_t ntm_start_hour;
-    uint8_t ntm_end_hour;
+    uint16_t ntm_start_min;      // minutes of the day, 0-1439
+    uint16_t ntm_end_min;
     uint32_t wake_duration_ms;
 
     // Night mode as begin() reads it back from NVS (stored value, else the
     // secrets.h fallback): the deferred save writes only what differs
     bool ntm_saved_enabled;
-    uint8_t ntm_saved_start;
-    uint8_t ntm_saved_end;
-    bool ntm_rewrite_window;     // stored window was invalid: write both hours
+    uint16_t ntm_saved_start;
+    uint16_t ntm_saved_end;
+    bool ntm_rewrite_window;     // stored window was invalid: write both times
     bool ntm_save_pending;
     unsigned long ntm_changed_ms;
     
