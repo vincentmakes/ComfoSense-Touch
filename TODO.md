@@ -4,17 +4,13 @@
 
 Investigate if the switch between modes can be automated upon detection of a CAN message
 
-Add second screen to manage : 
+Second screen (PERFORMANCE, swipe left) is in place since v1.7.0 with the brightness slider and the bypass opening. Still to add there or on a further screen :
 
 -Manual Night Time mode (override)
-
--Brightness
 
 -Timezone
 
 -Bypass commands
-
--Bypass indicator 
 
 -Add Time sync indicator next to time
 

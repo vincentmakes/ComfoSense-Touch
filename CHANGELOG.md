@@ -5,6 +5,56 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.7.0] - 2026-12-19
+
+A second screen on the touch display, PERFORMANCE, with the fans' data and a
+brightness slider. See "Performance screen" in the README. For a screen in
+remote client mode, flash the bridge with this version as well to get the
+bypass opening right after boot.
+
+### Added
+- **Performance screen.** Swipe left on the main screen to open it, swipe
+  right to go back. Two dots under the fan (main screen) and at the top right
+  (performance screen) show which page is open.
+  - Two fan cards, SUPPLY (cyan) and EXHAUST (yellow): a gauge with the fan
+    duty, the air flow in m3/h, the duty in % and the fan speed in rpm.
+  - Six tiles: power (W), specific power (Wh/m3: power divided by the mean of
+    supply and exhaust flow), flow balance (% more air supplied than
+    extracted, negative when more is extracted), bypass opening (% open), heat
+    recovery (%: how far the supply air is warmed from the outdoor towards the
+    extract air temperature) and supply air temperature (after the post
+    heater).
+  - A value shows `--` until the unit has reported it. Specific power and flow
+    balance need a flow of at least 10 m3/h, heat recovery a difference of at
+    least 3 °C between extract and outdoor air; below that they show `--`.
+  - The values are updated at most once a second.
+  - A swipe that starts on minus, plus, BOOST, the mode button or the
+    temperature profile does not press it. A drag that starts on the
+    brightness panel never changes the page. A touch that wakes the screen
+    from night mode is never a swipe.
+  - The page slides in 200 ms. On Rev 3 boards with dimming (software PWM) it
+    changes at once: the slide would make the backlight flicker there.
+  - It works on a screen wired to the unit (values from CAN) and on a screen
+    in remote client mode (values from the bridge's MQTT topics).
+- **Brightness slider** on the performance screen. The new brightness is
+  applied while dragging and saved when the finger is lifted, so it is kept
+  across restarts. Once it has been saved it takes precedence over
+  `DIMMING_DEFAULT_BRIGHTNESS` in `secrets.h`. With dimming switched off in
+  `secrets.h` the panel shows OFF instead of the slider.
+- The screen returns to the main screen after 60 seconds without a touch, and
+  when night mode switches it off, so it always wakes up on the main screen.
+- Bridge: the bypass opening (`comfoair/bypass_state`, PDO 227) is now
+  requested in the 10-minute cycle, like the other slow values.
+- The swipe detection and the derived figures are in
+  `src/ui/swipe_detector.h` and `src/comfoair/fan_stats.h`, each with a host
+  test run by the CI.
+
+### Changed
+- `comfoair/bypass_state` is a retained topic, so a screen in remote client
+  mode shows the bypass opening right after boot or a reconnect. With an older
+  bridge the tile shows `--` until the bridge next publishes the value.
+- The brightness is no longer written to the log at each change.
+
 ## [1.6.0] - 2026-12-15
 
 An AUTO / MANUAL button on the touch screen, and mode commands that are

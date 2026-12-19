@@ -1,7 +1,10 @@
 # Zehnder Comfoair Q350 MQTT bridge + Touch Screen
 [![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/vincentmakes)  
 
-## Latest update - v1.6.0
+## Latest update - v1.7.0
+The touch screen has a second page, **PERFORMANCE**: swipe left to open it, swipe right to go back. It shows both fans (flow, duty and rpm), power, specific power, flow balance, bypass opening, heat recovery and supply air temperature, and has a brightness slider that is remembered across restarts. In remote client mode, flash the bridge with v1.7.0 too to get the bypass opening right after boot. See [Performance screen](#performance-screen) and the [changelog](CHANGELOG.md).
+
+### v1.6.0
 The touch screen has an **AUTO / MANUAL** button (top left) that switches the unit between its two modes, like the ComfoSense C. The bridge now checks that the unit really changed mode and sends the command again if it did not. It works on a screen wired to the unit and on a screen in remote client mode; in remote client mode the bridge needs v1.6.0 too. See [Auto and manual mode](#auto-and-manual-mode) and the [changelog](CHANGELOG.md).
 
 ### v1.5.3
@@ -89,7 +92,7 @@ pio device monitor -b 115200
 ```
 ### Continuous integration
 Every pull request and every push to `main` runs [GitHub Actions](.github/workflows/ci.yml):
-* the host tests in `test/host/` (fan speed arbitration, auto / manual mode commands; they run on a PC, no hardware);
+* the host tests in `test/host/` (fan speed arbitration, auto / manual mode commands, swipe detection, performance screen figures; they run on a PC, no hardware);
 * a firmware build in both modes (bridge and remote client), using the placeholder values of `src/secrets_template.h`. RAM and flash usage are shown in the run summary;
 * repository checks (`scripts/ci/repo_checks.sh`): the version in `src/version.h` matches the top entry of `CHANGELOG.md`, no `secrets.h` is committed, and the Home Assistant files in `docs/haconfig` are valid YAML.
 
@@ -165,7 +168,7 @@ Filter and sensor data are fetched using the CAN command directly (so we don't r
 A warning icon appears if the filters needs to be changed within 21 days. This can be changed in secrets.h through WARNING_THRESHOLD_DAYS value
 
 ### Controls
-Controls are interacting via CAN command directly as well. They are limited for now to : Fan Increase, Fan Decrease, Boost (20min increments) and Change of Temperature profile (normal, cool, heat). To access any other advanced features, one would need to go to the MVHR itself. I may include a second screen at a later stage to implement additional control (Bypass, etc) but those firs basic control are reflecting my usage of the unit thus far. 
+Controls are interacting via CAN command directly as well. They are limited for now to : Fan Increase, Fan Decrease, Boost (20min increments) and Change of Temperature profile (normal, cool, heat). To access any other advanced features, one would need to go to the MVHR itself. The [performance screen](#performance-screen) adds a brightness slider; other controls (bypass, etc.) may follow later, but those first basic controls are reflecting my usage of the unit thus far. 
 > [!NOTE]
 >Note that the Boost function by 20min increments is on the esp32 side only and we're not using the logic from the ComfoAir which has some limitations. Essentially, it set the fan >speed on 3 for a period of time define by how many times one presses the Boost button. The boost button can be pressed at any time to increase the current count by 20min (capped at 99 min). 
 >Pressing any other fan control interrupts the Boost mode and timer.
@@ -176,6 +179,28 @@ Here's an example in boost mode with the timer just started at 20min.
 
 
 Additional automation should be done through Home Assistant (such as changing fan speed depending on sensor data, time of the day, etc)
+
+### Performance screen
+Swipe left on the main screen to open the second page, PERFORMANCE; swipe right to go back. The two dots under the fan (main screen) and at the top right (performance screen) show which page is open.
+
+* **Two fan cards**, SUPPLY (cyan) and EXHAUST (yellow): a gauge with the fan duty, the air flow in m3/h, the duty in % and the fan speed in rpm.
+* **Six tiles:**
+
+| Tile | What it shows |
+| --- | --- |
+| POWER | Power drawn by the unit (W) |
+| SPECIFIC POWER | Power divided by the mean of supply and exhaust flow (Wh/m3). Needs at least 10 m3/h |
+| FLOW BALANCE | How much more air is supplied than extracted (%), negative when more is extracted. Needs at least 10 m3/h on both fans |
+| BYPASS | How far the bypass is open (%) |
+| HEAT RECOVERY | How far the supply air is warmed from the outdoor towards the extract air temperature (%). Needs at least 3 °C between extract and outdoor air |
+| SUPPLY AIR | Supply air temperature, after the post heater |
+
+* A value shows `--` until the unit has reported it (or while the figure is not meaningful, see the table). The values are updated at most once a second.
+* **Brightness slider** (only with dimming enabled, see [Dimming the screen](#dimming-the-screen)): applied while dragging, saved when the finger is lifted and kept across restarts. With dimming switched off the panel shows OFF.
+* A swipe that starts on minus, plus, BOOST, the mode button or the temperature profile does not press it, and a drag on the brightness panel never changes the page.
+* The screen goes back to the main page after 60 seconds without a touch, and when night mode switches it off.
+* The page slides in; on Rev 3 boards with dimming it changes at once, because the slide would make the software PWM backlight flicker.
+* It works on a screen wired to the unit and in remote client mode. In remote client mode the values come from the bridge's MQTT topics (`supply_fan_duty`, `exhaust_fan_duty`, `supply_fan_flow`, `exhaust_fan_flow`, `supply_fan_speed`, `exhaust_fan_speed`, `power_consumption_current`, `bypass_state`, `post_heater_temp_after`, `extract_air_temp`, `outdoor_air_temp`). `comfoair/bypass_state` is retained from bridge v1.7.0 on.
 
 ### Auto and manual mode
 The unit has two modes, the same as on the ComfoSense C:
@@ -287,6 +312,8 @@ g++ -std=c++11 -Wall -Wextra -o /tmp/arbiter_test test/host/fan_speed_arbiter_te
 ### Dimming the screen
 
 Dimming allows you to reduce the screen brightness to a comfortable level. It can be enabled in `secrets.h` by switching the DIMMING flag to true: `#define DIMMING true`
+
+The brightness at boot is `DIMMING_DEFAULT_BRIGHTNESS` in `secrets.h` until the slider on the [performance screen](#performance-screen) has been used: from then on the value saved by the slider takes precedence.
 
 #### Rev 4 — No hardware modification needed
 > [!NOTE]
