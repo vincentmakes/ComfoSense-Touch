@@ -589,7 +589,11 @@
     #define LV_THEME_DEFAULT_GROW 1
 
     /*Default transition time in [ms]*/
-    #define LV_THEME_DEFAULT_TRANSITION_TIME 80
+    /*0: state changes (pressed, released) apply at once. The LVGL tick only
+     *runs during a page slide (GUI_Navigation.c), so a theme transition would
+     *stay pending until the next slide: a button kept its pressed look, or
+     *pulsed during the slide. With 0 the slide is the only animation.*/
+    #define LV_THEME_DEFAULT_TRANSITION_TIME 0
 #endif /*LV_USE_THEME_DEFAULT*/
 
 /*A very simple theme that is a good starting point for a custom theme*/

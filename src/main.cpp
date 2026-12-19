@@ -340,6 +340,7 @@ static void touch_read_state(lv_indev_t *indev, lv_indev_data_t *data) {
 // Recognised here from the final coordinates rather than with LVGL's gesture
 // event, see swipe_detector.h. The page is loaded later from loop().
 static comfoair::SwipeDetector swipe_detector;
+static bool click_cancelled = false;  // lv_indev_wait_release() called for this press
 
 static void lvgl_touch_read_cb(lv_indev_t *indev, lv_indev_data_t *data) {
   // Before touch_read_state(): a touch that wakes the screen turns it on there
@@ -349,6 +350,14 @@ static void lvgl_touch_read_cb(lv_indev_t *indev, lv_indev_data_t *data) {
 
   bool pressed = (data->state == LV_INDEV_STATE_PRESSED);
   if (pressed) GUI_navigation_note_touch();
+
+  // LVGL takes the pressed look off a cancelled press (PRESS_LOST) after
+  // this callback, but nothing else redraws it: if a refresh drew the
+  // button pressed meanwhile, it would stay so until the next refresh
+  if (!pressed && click_cancelled) {
+    click_cancelled = false;
+    GUI_request_display_refresh();
+  }
 
   GUI_Page_t page = GUI_PAGE_MAIN;
   switch (swipe_detector.update(pressed, data->point.x, data->point.y, millis())) {
@@ -367,6 +376,7 @@ static void lvgl_touch_read_cb(lv_indev_t *indev, lv_indev_data_t *data) {
     case comfoair::SwipeDetector::SLOW_DRAG:
       // Too slow to change page, but still a drag, not a tap
       lv_indev_wait_release(indev);
+      click_cancelled = true;
       return;
     default:
       return;
@@ -377,6 +387,7 @@ static void lvgl_touch_read_cb(lv_indev_t *indev, lv_indev_data_t *data) {
   // dropdown), and that must not get a click on release
   GUI_request_page(page);
   lv_indev_wait_release(indev);
+  click_cancelled = true;
 }
 
 // ============================================================================

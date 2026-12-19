@@ -153,6 +153,10 @@ void GUI_initScreen__screen () {
 
      GUI_Dropdown__screen__modedropdown = lv_dropdown_create( GUI_Screen__screen );
      lv_obj_add_flag( GUI_Dropdown__screen__modedropdown, LV_OBJ_FLAG_SCROLL_ON_FOCUS );
+     // Its text overflows by 1 px, so a vertical drag scrolled it, and the
+     // snap back is an animation that the stopped LVGL tick never ran (the
+     // text stayed shifted). The option list is a separate object and scrolls.
+     lv_obj_remove_flag( GUI_Dropdown__screen__modedropdown, LV_OBJ_FLAG_SCROLLABLE );
      lv_dropdown_set_selected_highlight( GUI_Dropdown__screen__modedropdown, true );
      lv_obj_set_align( GUI_Dropdown__screen__modedropdown, LV_ALIGN_CENTER );
      lv_obj_set_pos( GUI_Dropdown__screen__modedropdown, 159, -131 );

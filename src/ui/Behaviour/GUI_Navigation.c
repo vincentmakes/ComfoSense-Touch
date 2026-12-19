@@ -13,7 +13,9 @@
 // the display is redrawn with lv_refr_now()), so a screen load animation
 // would never move. While a slide runs, the tick is advanced here by the
 // time that passed (the next lv_timer_handler() moves and redraws the
-// screens), and stops again when the slide is done.
+// screens), and stops again when the slide is done. Nothing else may need
+// the tick: theme transitions are off (LV_THEME_DEFAULT_TRANSITION_TIME 0 in
+// lv_conf.h), so the slide is the only animation there ever is.
 // ============================================================================
 
 #define GUI_NAV_SLIDE_MS          200
@@ -34,6 +36,7 @@ static lv_obj_t* page_screen(GUI_Page_t page) {
 
 bool GUI_request_page(GUI_Page_t page) {
     if (page_screen(page) == NULL) return false;
+    if (slide_running) return false;  // one slide at a time: a swipe during it is ignored
     GUI_Page_t pending = requested_page >= 0 ? (GUI_Page_t)requested_page : current_page;
     if (page == pending) return false;
     requested_page = page;
@@ -109,7 +112,7 @@ static void drive_slide(void) {
 void GUI_process_navigation(void) {
     if (GUI_Screen__advanced == NULL) return;
 
-    // A running slide is finished first; requests wait for it
+    // A running slide is finished first (GUI_request_page() refuses meanwhile)
     if (slide_running) {
         drive_slide();
         return;

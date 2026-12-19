@@ -179,7 +179,7 @@ typedef enum {
     GUI_PAGE_ADVANCED = 1
 } GUI_Page_t;
 // From the touch callback: ask for a page. False if it is already shown or
-// asked for. The screen is loaded by GUI_process_navigation().
+// asked for, or while a slide runs. The screen is loaded by GUI_process_navigation().
 bool GUI_request_page(GUI_Page_t page);
 // From loop(), right after lv_timer_handler()
 void GUI_process_navigation(void);
