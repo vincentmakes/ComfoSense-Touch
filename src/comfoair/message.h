@@ -41,6 +41,9 @@ namespace comfoair {
       bool requestManualMode();        // PDOID 56  - Ventilation mode (auto / manual)
       bool requestTempProfile();       // PDOID 67  - Temperature profile
       bool requestFanSpeed();          // PDOID 65  - Fan speed (preset 0-3)
+      bool requestBypassState();       // PDOID 227 - Bypass opening (%)
+      bool requestPowerConsumptionYtd(); // PDOID 129 - Power consumption this year (kWh)
+      bool requestAvoidedHeatingYtd();   // PDOID 214 - Avoided heating this year (kWh)
 
     private:
       uint8_t sequence;

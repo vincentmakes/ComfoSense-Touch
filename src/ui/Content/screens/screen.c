@@ -1,5 +1,79 @@
 #include "../../GUI.h"
 
+// ============================================================================
+// Wi-Fi icon: a dot and three arcs around a common centre, drawn with the
+// geometry of the former 100 x 100 image shown at scale 150/256 (same place
+// and size on screen). Lit = full white, dim = 30 %.
+// ============================================================================
+
+#define WIFI_ICON_W        52      // object, in the top panel
+#define WIFI_ICON_H        40
+#define WIFI_ARC_CX        26      // arc centre, from the object's top left
+#define WIFI_ARC_CY        37
+#define WIFI_ARC_WIDTH     4
+#define WIFI_ARC_START     228     // degrees, 0 = right, clockwise: 270 = up
+#define WIFI_ARC_END       312
+#define WIFI_DOT_X         22      // dot: 8 x 8 circle at this top left
+#define WIFI_DOT_Y         31
+#define WIFI_DOT_SIZE      8
+#define WIFI_OPA_DIM       77      // 30 %
+
+static const uint16_t wifi_arc_radius[3] = { 15, 25, 35 };   // outer radius, inner to outer arc
+static int wifi_level = -1;       // -1 not connected, 0-3 arcs lit
+
+static void wifi_icon_draw_cb( lv_event_t* e ) {
+    lv_obj_t* obj = lv_event_get_target_obj( e );
+    lv_layer_t* layer = lv_event_get_layer( e );
+    lv_area_t a;
+    lv_obj_get_coords( obj, &a );
+
+    lv_draw_rect_dsc_t dot;
+    lv_draw_rect_dsc_init( &dot );
+    dot.bg_color = lv_color_white();
+    dot.bg_opa = wifi_level >= 0 ? LV_OPA_COVER : WIFI_OPA_DIM;
+    dot.radius = LV_RADIUS_CIRCLE;
+    lv_area_t d;
+    d.x1 = a.x1 + WIFI_DOT_X;
+    d.y1 = a.y1 + WIFI_DOT_Y;
+    d.x2 = d.x1 + WIFI_DOT_SIZE - 1;
+    d.y2 = d.y1 + WIFI_DOT_SIZE - 1;
+    lv_draw_rect( layer, &dot, &d );
+
+    lv_draw_arc_dsc_t arc;
+    lv_draw_arc_dsc_init( &arc );
+    arc.color = lv_color_white();
+    arc.width = WIFI_ARC_WIDTH;
+    arc.rounded = 1;
+    arc.center.x = a.x1 + WIFI_ARC_CX;
+    arc.center.y = a.y1 + WIFI_ARC_CY;
+    arc.start_angle = WIFI_ARC_START;
+    arc.end_angle = WIFI_ARC_END;
+    for ( int i = 0; i < 3; i++ ) {
+        arc.radius = wifi_arc_radius[i];
+        arc.opa = wifi_level > i ? LV_OPA_COVER : WIFI_OPA_DIM;
+        lv_draw_arc( layer, &arc );
+    }
+}
+
+void GUI_init_wifi_icon( lv_obj_t* obj ) {
+    lv_obj_remove_style_all( obj );                 // no background, border or padding
+    lv_obj_remove_flag( obj, LV_OBJ_FLAG_CLICKABLE );
+    lv_obj_remove_flag( obj, LV_OBJ_FLAG_SCROLLABLE );
+    lv_obj_set_align( obj, LV_ALIGN_CENTER );
+    lv_obj_set_pos( obj, -60, -2 );               // x 153-204, y 21-60 on screen
+    lv_obj_set_size( obj, WIFI_ICON_W, WIFI_ICON_H );
+    lv_obj_add_event_cb( obj, wifi_icon_draw_cb, LV_EVENT_DRAW_MAIN, NULL );
+}
+
+bool GUI_set_wifi_level( int level ) {
+    if ( level < -1 ) level = -1;
+    if ( level > 3 ) level = 3;
+    if ( level == wifi_level ) return false;
+    wifi_level = level;
+    if ( GUI_Image__screen__wifi != NULL ) lv_obj_invalidate( GUI_Image__screen__wifi );
+    return true;
+}
+
 
 
 void GUI_initScreen__screen () {
@@ -33,14 +107,10 @@ void GUI_initScreen__screen () {
       lv_obj_set_pos( GUI_Image__screen__image, 62, -3 );
       lv_obj_set_size( GUI_Image__screen__image, LV_SIZE_CONTENT, LV_SIZE_CONTENT );
 
-      GUI_Image__screen__wifi = lv_img_create( GUI_Panel__screen__panel );
-      lv_obj_add_flag( GUI_Image__screen__wifi, LV_OBJ_FLAG_ADV_HITTEST );
-      lv_obj_remove_flag( GUI_Image__screen__wifi, LV_OBJ_FLAG_SCROLLABLE );
-      lv_obj_set_align( GUI_Image__screen__wifi, LV_ALIGN_CENTER );
-      lv_obj_set_pos( GUI_Image__screen__wifi, -40, 19 );
-      lv_obj_set_size( GUI_Image__screen__wifi, LV_SIZE_CONTENT, LV_SIZE_CONTENT );
-      // Set default WiFi icon opacity to 50% (disconnected state)
-      lv_obj_set_style_opa( GUI_Image__screen__wifi, LV_OPA_50, 0 );
+      // Wi-Fi icon, drawn in code: dot and three arcs, each lit or dim by
+      // GUI_set_wifi_level() (starts not connected: all dim)
+      GUI_Image__screen__wifi = lv_obj_create( GUI_Panel__screen__panel );
+      GUI_init_wifi_icon( GUI_Image__screen__wifi );
 
      GUI_Panel__screen__panel_1 = lv_obj_create( GUI_Screen__screen );
      lv_obj_remove_flag( GUI_Panel__screen__panel_1, LV_OBJ_FLAG_SCROLLABLE );
@@ -153,6 +223,10 @@ void GUI_initScreen__screen () {
 
      GUI_Dropdown__screen__modedropdown = lv_dropdown_create( GUI_Screen__screen );
      lv_obj_add_flag( GUI_Dropdown__screen__modedropdown, LV_OBJ_FLAG_SCROLL_ON_FOCUS );
+     // Its text overflows by 1 px, so a vertical drag scrolled it, and the
+     // snap back is an animation that the stopped LVGL tick never ran (the
+     // text stayed shifted). The option list is a separate object and scrolls.
+     lv_obj_remove_flag( GUI_Dropdown__screen__modedropdown, LV_OBJ_FLAG_SCROLLABLE );
      lv_dropdown_set_selected_highlight( GUI_Dropdown__screen__modedropdown, true );
      lv_obj_set_align( GUI_Dropdown__screen__modedropdown, LV_ALIGN_CENTER );
      lv_obj_set_pos( GUI_Dropdown__screen__modedropdown, 159, -131 );
@@ -175,6 +249,8 @@ void GUI_initScreen__screen () {
       lv_obj_set_style_text_font( GUI_Label__screen__boosttimer, &defaultsmall_1, LV_PART_MAIN );
       lv_obj_add_flag( GUI_Label__screen__boosttimer, LV_OBJ_FLAG_HIDDEN );  // Hidden by default
 
+     // Page dots between the fan and the bottom panel, centred: this is the first page
+     GUI_create_page_dots( GUI_Screen__screen, 240 - GUI_PAGE_DOTS_WIDTH / 2, 374, GUI_PAGE_MAIN );
 
     GUI_initScreenStyles__screen();
     GUI_initScreenTexts__screen();
@@ -210,10 +286,6 @@ void GUI_initScreenStyles__screen () {
 
       lv_obj_add_style( GUI_Image__screen__image, &GUI_Style__class_2QBFIVRjDIrU4g__, LV_PART_MAIN | LV_STATE_DEFAULT );
 
-      lv_img_set_src( GUI_Image__screen__wifi, &upload_wifioutline_1922d60a08324fb58b6286008444cc13_png );
-
-      lv_obj_add_style( GUI_Image__screen__wifi, &GUI_Style__class_5up8hpXSh7ZNGY__, LV_PART_MAIN | LV_STATE_DEFAULT );
-      // Note: Default 50% opacity is set during object creation above, styles won't override it
 
      lv_obj_add_style( GUI_Panel__screen__panel_1, &GUI_Style__class_1v6NR7CCKSOY1p__, LV_PART_MAIN | LV_STATE_DEFAULT );
 

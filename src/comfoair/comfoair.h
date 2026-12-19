@@ -11,6 +11,7 @@ namespace comfoair {
   class ControlManager;
   class TimeManager;
   class ErrorDataManager;  // ← NEW
+  class FanDataManager;
 }
 
 namespace comfoair {
@@ -24,6 +25,7 @@ namespace comfoair {
       void setControlManager(ControlManager* manager);
       void setTimeManager(TimeManager* manager);
       void setErrorDataManager(ErrorDataManager* manager);  // ← NEW
+      void setFanDataManager(FanDataManager* manager);
       
       // Send CAN command
       bool sendCommand(const char* command);
@@ -39,6 +41,8 @@ namespace comfoair {
       void requestOperatingMode();     // PDOID 49 + 56 - Operating mode and ventilation mode
       void requestTempProfile();       // PDOID 67  - Temperature profile
       void requestFanSpeed();          // PDOID 65  - Fan speed (preset 0-3)
+      void requestBypassState();       // PDOID 227 - Bypass opening (%)
+      void requestEnergyYtd(bool avoided_heating);  // PDOID 214 (true) or 129 (false)
       
     private:
       CAN_FRAME canMessage;
@@ -49,6 +53,7 @@ namespace comfoair {
       ControlManager* controlManager;
       TimeManager* timeManager;
       ErrorDataManager* errorManager;  // ← NEW
+      FanDataManager* fanDataManager;
       
       // Fan speed arbitration: echo detection, command verification and the
       // "unit always wins" rule. See fan_speed_arbiter.h.

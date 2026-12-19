@@ -4,6 +4,7 @@
 #include "filter_data.h"
 #include "control_manager.h"
 #include "error_data.h" 
+#include "fan_data.h"
 #include "../time/time_manager.h"
 #include "../mqtt/mqtt.h"
 #include "../secrets.h"
@@ -52,8 +53,14 @@ void printFrame2(CAN_FRAME *message)
   }); }
 
 extern comfoair::MQTT *mqtt;
-char mqttTopicMsgBuf[30];
-char mqttTopicValBuf[30];
+// Topic "<MQTT_PREFIX>/<name>" and payload of a decoded value. Sized from
+// DecodedMessage (name up to 39 characters, e.g. the 42-character
+// "comfoair/remaining_days_filter_replacement"; value up to 19) with
+// headroom. They were 30 bytes each: every topic of 30 characters or more
+// ran past the end (into neighbouring statics; topics and payloads were
+// still sent intact).
+char mqttTopicMsgBuf[sizeof(MQTT_PREFIX "/") + sizeof(((comfoair::DecodedMessage*)0)->name) + 8];
+char mqttTopicValBuf[sizeof(((comfoair::DecodedMessage*)0)->val) + 12];
 
 // Track last published MQTT values — only publish on change to reduce broker load
 // Zero heap allocation: fixed arrays with strcmp (no std::map/std::string)
@@ -74,7 +81,8 @@ namespace comfoair {
     filterManager(nullptr), 
     controlManager(nullptr),
     timeManager(nullptr),
-    errorManager(nullptr) {}
+    errorManager(nullptr),
+    fanDataManager(nullptr) {}
 
   void ComfoAir::setSensorDataManager(SensorDataManager* manager) {
     sensorManager = manager;
@@ -102,6 +110,11 @@ namespace comfoair {
   void ComfoAir::setErrorDataManager(ErrorDataManager* manager) {
     errorManager = manager;
     Serial.println("ComfoAir: ErrorDataManager linked ");
+  }
+
+  void ComfoAir::setFanDataManager(FanDataManager* manager) {
+    fanDataManager = manager;
+    Serial.println("ComfoAir: FanDataManager linked ");
   }
   // ============================================================================
 
@@ -584,6 +597,23 @@ namespace comfoair {
     #endif
   }
 
+  void ComfoAir::requestBypassState() {
+    #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+      Serial.println("ComfoAir: requestBypassState() not supported in Remote Client Mode");
+    #else
+      comfoMessage.requestBypassState();
+    #endif
+  }
+
+  void ComfoAir::requestEnergyYtd(bool avoided_heating) {
+    #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+      Serial.println("ComfoAir: requestEnergyYtd() not supported in Remote Client Mode");
+    #else
+      if (avoided_heating) comfoMessage.requestAvoidedHeatingYtd();
+      else comfoMessage.requestPowerConsumptionYtd();
+    #endif
+  }
+
   void ComfoAir::setup() {
 
     
@@ -692,7 +722,10 @@ namespace comfoair {
       static int can_rx_count = 0;
       
       // Request slow-changing data periodically (every 10 minutes)
-      // Filter days, target temp, bypass status, operating mode, temp profile, fan speed
+      // Filter days, target temp, bypass status, operating mode, temp profile, fan speed,
+      // bypass opening, power consumption and avoided heating this year (the
+      // last three are only sent by the unit on change). The first cycle starts
+      // ~8 s after boot, one request every 2 s.
       static unsigned long last_slow_data_request = 0;
       static bool slow_data_request_initialized = false;
       
@@ -714,9 +747,12 @@ namespace comfoair {
               case 3: requestOperatingMode(); break;
               case 4: requestTempProfile(); break;
               case 5: requestFanSpeed(); break;  // Self-heal: PDO 65 is only broadcast on change
+              case 6: requestBypassState(); break;
+              case 7: requestEnergyYtd(false); break;  // PDO 129
+              case 8: requestEnergyYtd(true); break;   // PDO 214
             }
             last_slow_data_step_time = now_ms;
-            if (slow_data_step >= 5) {
+            if (slow_data_step >= 8) {
               slow_data_step = 0;  // Cycle complete
               last_slow_data_request = now_ms;
               Serial.println("ComfoAir: Slow data request cycle complete");
@@ -843,8 +879,8 @@ namespace comfoair {
             }
 
             if (changed) {
-              sprintf(mqttTopicMsgBuf, "%s/%s", MQTT_PREFIX, decoded_name);
-              sprintf(mqttTopicValBuf, "%s", decoded_val);
+              snprintf(mqttTopicMsgBuf, sizeof(mqttTopicMsgBuf), "%s/%s", MQTT_PREFIX, decoded_name);
+              snprintf(mqttTopicValBuf, sizeof(mqttTopicValBuf), "%s", decoded_val);
               bool retain = (strcmp(decoded_name, "fan_speed") == 0 ||
                              strcmp(decoded_name, "extract_air_temp") == 0 ||
                              strcmp(decoded_name, "outdoor_air_temp") == 0 ||
@@ -853,6 +889,9 @@ namespace comfoair {
                              strcmp(decoded_name, "temp_profile") == 0 ||
                              strcmp(decoded_name, "operating_mode") == 0 ||
                              strcmp(decoded_name, "ventilation_mode") == 0 ||
+                             strcmp(decoded_name, "bypass_state") == 0 ||
+                             strcmp(decoded_name, "power_consumption_ytd") == 0 ||
+                             strcmp(decoded_name, "ah_ytd") == 0 ||
                              strcmp(decoded_name, "remaining_days_filter_replacement") == 0 ||
                              strcmp(decoded_name, "error_overheating") == 0 ||
                              strcmp(decoded_name, "alarm_filter") == 0);
@@ -887,6 +926,11 @@ namespace comfoair {
             // Serial.println("  sensorManager is NULL!"); // Note: sensorManager is NULL in bridge mode (headless) - this is expected
           }
           
+          // Fan, power, bypass and temperature values for the performance screen
+          if (fanDataManager) {
+            fanDataManager->onValue(decoded_name, decoded_val);
+          }
+
           // Route filter data
           if (filterManager) {
             if (strcmp(decoded_name, "remaining_days_filter_replacement") == 0) {

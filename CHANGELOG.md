@@ -5,6 +5,94 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.7.0] - 2026-12-19
+
+Two more screens on the touch display, PERFORMANCE (the fans' data and the
+energy figures) and SETTINGS (brightness slider and device information), and a
+Wi-Fi icon that shows the signal strength. See "Performance screen" and
+"Settings screen" in the README. For a screen in remote client mode, flash the
+bridge with this version as well to get the bypass opening and the energy
+figures right after boot.
+
+### Added
+- **Three pages: MAIN, PERFORMANCE, SETTINGS.** Swipe left for the next page,
+  swipe right for the previous one (no wrap-around). Three dots under the fan
+  (main screen) and at the top right (the other pages) show which page is
+  open.
+  - The page slides in 200 ms. On Rev 3 boards with dimming (software PWM) it
+    changes at once: the slide would make the backlight flicker there.
+  - The screen returns to the main page after 60 seconds without a touch, and
+    when night mode switches it off, so it always wakes up on the main page.
+  - A swipe that starts on minus, plus, BOOST, the mode button or the
+    temperature profile never presses it; neither does a slow horizontal
+    drag (one that takes longer than a swipe). A drag that starts on the
+    brightness panel never changes the page. A touch that wakes the screen
+    from night mode is never a swipe.
+- **Performance screen.**
+  - Two fan cards, SUPPLY (cyan) and EXHAUST (yellow): a gauge with the fan
+    duty, the air flow in m3/h, the duty in % and the fan speed in rpm.
+  - Nine tiles: power (W), specific power (Wh/m3: power divided by the mean of
+    supply and exhaust flow), flow balance (% more air supplied than
+    extracted, negative when more is extracted), bypass opening (% open), heat
+    recovery (%: how far the supply air is warmed from the outdoor towards the
+    extract air temperature), supply air temperature (after the post heater),
+    heat saved now (W), electricity used this year (kWh) and heat saved this
+    year (kWh).
+  - A value shows `--` until the unit has reported it. Specific power and flow
+    balance need a flow of at least 10 m3/h, heat recovery a difference of at
+    least 3 °C between extract and outdoor air; below that they show `--`.
+  - The values are updated at most once a second.
+  - It works on a screen wired to the unit (values from CAN) and on a screen
+    in remote client mode (values from the bridge's MQTT topics).
+- **Settings screen.**
+  - Brightness slider: the new brightness is applied while dragging and saved
+    when the finger is lifted, so it is kept across restarts. Once it has been
+    saved it takes precedence over `DIMMING_DEFAULT_BRIGHTNESS` in
+    `secrets.h`. With dimming switched off in `secrets.h` the panel shows OFF
+    instead of the slider.
+  - DEVICE panel (read only): firmware version and mode, IP address, Wi-Fi
+    signal strength (dBm) and MQTT connection, updated every 5 seconds.
+- Bridge: the bypass opening (`comfoair/bypass_state`, PDO 227), the
+  electricity used this year (`comfoair/power_consumption_ytd`, PDO 129) and
+  the heat saved this year (`comfoair/ah_ytd`, PDO 214) are now requested in
+  the 10-minute cycle, like the other slow values.
+- The swipe detection, the derived figures and the Wi-Fi signal level are in
+  `src/ui/swipe_detector.h`, `src/comfoair/fan_stats.h` and
+  `src/wifi/wifi_signal.h`, each with a host test run by the CI.
+
+### Changed
+- **The Wi-Fi icon shows the signal strength in four steps:** the dot and 1,
+  2 or 3 arcs are lit at -80, -70 and -60 dBm or better, read every 5 seconds
+  while connected, with 3 dB of hysteresis on the way down. Not connected:
+  dot and arcs dim (30 %, was the whole icon at 50 %). The icon is drawn in
+  code at the place and size of the former image, which is no longer linked
+  (about 39 KB less flash).
+- `comfoair/bypass_state`, `comfoair/power_consumption_ytd` and
+  `comfoair/ah_ytd` are retained topics, so a screen in remote client mode
+  shows them right after boot or a reconnect. With an older bridge the tiles
+  show `--` until the bridge next publishes the values.
+- LVGL theme transitions are off (`LV_THEME_DEFAULT_TRANSITION_TIME 0` in
+  `include/lv_conf.h`). Nothing in this firmware advances the LVGL tick
+  except the page slide, so the transition of a press never ran when it
+  happened: it stayed pending and played during the next slide (buttons
+  pulsed while the page slid). Now a button that is held while the screen is
+  redrawn shows the theme's pressed look (slightly darker and 2 px larger)
+  at once, and the page slide is the only animation.
+- The brightness is no longer written to the log at each change.
+
+### Fixed
+- Bridge: MQTT topics of 30 characters or more (for example
+  `comfoair/remaining_days_filter_replacement`) overflowed a 30-byte buffer
+  by up to 13 bytes and overwrote the variables next to it in memory (the
+  timer of the filter-days update and a log throttle). The published topics
+  and values were not affected. The topic and value buffers are now sized
+  for the longest decoded name and value, and filled with `snprintf`.
+- A vertical drag on the temperature profile no longer shifts its text by a
+  pixel (the button could scroll by 1 px).
+- Build: the display library (GFX Library for Arduino 1.3.7) is fetched by
+  its git tag `v1.3.7`, because the PlatformIO registry no longer offers
+  1.3.7 and the build stopped at installing it.
+
 ## [1.6.0] - 2026-12-15
 
 An AUTO / MANUAL button on the touch screen, and mode commands that are

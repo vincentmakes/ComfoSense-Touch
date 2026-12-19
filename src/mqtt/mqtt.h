@@ -13,6 +13,7 @@ namespace comfoair {
       void setup();
       void loop();
       void writeToTopic(const char* topic, const char* payload, bool retained = false);
+      bool isConnected() { return client.connected(); }  // socket state, sends nothing
 
     private:
       PubSubClient client;

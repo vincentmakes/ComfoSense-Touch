@@ -21,6 +21,7 @@
 #include "comfoair/filter_data.h"
 #include "comfoair/control_manager.h"
 #include "comfoair/error_data.h"
+#include "comfoair/fan_data.h"
 #include "screen/screen_manager.h"
 #include "mqtt/mqtt.h"
 #include "ota/ota.h"
@@ -28,6 +29,9 @@
 #include "time/time_manager.h"
 #include "lvgl.h"
 #include "ui/GUI.h"
+#include "ui/swipe_detector.h"
+#include "version.h"
+#include "ui/touch_point.h"
 
 
 // Add counter at top of main.cpp
@@ -73,6 +77,7 @@ comfoair::FilterDataManager *filterData = nullptr;
 comfoair::ControlManager *controlMgr = nullptr;
 comfoair::ErrorDataManager *errorData = nullptr;
 comfoair::ScreenManager *screenMgr = nullptr;
+comfoair::FanDataManager *fanData = nullptr;
 
 // Track current IO expander GPIO output state
 // V3: maps to TCA9554 output register 0x01 (default 0x0E = backlight+LCD+touch on)
@@ -99,6 +104,31 @@ extern "C" {
   
   void control_manager_set_temp_profile(uint8_t profile) {
     if (controlMgr) controlMgr->setTempProfile(profile);
+  }
+
+  // Backlight, for the brightness slider on the settings screen
+  uint8_t screen_get_brightness(void) {
+    return screenMgr ? screenMgr->getBrightness() : DIMMING_DEFAULT_BRIGHTNESS;
+  }
+
+  void screen_set_brightness(uint8_t brightness) {
+    if (screenMgr) screenMgr->setBrightness(brightness);
+  }
+
+  void screen_save_brightness(void) {
+    if (screenMgr) screenMgr->saveBrightness();
+  }
+
+  bool screen_dimming_available(void) {
+    return screenMgr && screenMgr->isDimmingAvailable();
+  }
+
+  bool screen_uses_software_pwm(void) {
+    return screenMgr && screenMgr->usesSoftwarePWM();
+  }
+
+  bool screen_is_on(void) {
+    return !screenMgr || screenMgr->isScreenOn();
   }
 }
 
@@ -220,7 +250,7 @@ static void lvgl_flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px
   lv_display_flush_ready(disp);
 }
 
-static void lvgl_touch_read_cb(lv_indev_t *indev, lv_indev_data_t *data) {
+static void touch_read_state(lv_indev_t *indev, lv_indev_data_t *data) {
   static int16_t last_x = 0;
   static int16_t last_y = 0;
   static bool touch_active = false;
@@ -239,8 +269,9 @@ static void lvgl_touch_read_cb(lv_indev_t *indev, lv_indev_data_t *data) {
   // Update last seen time whenever we detect touch
   if (finger_detected_now) {
     last_touch_seen = now;
-    // LVGL 9.1.0's lv_display_set_rotation rotates rendering output but does NOT
-    // auto-transform touch input coordinates. Manual flip needed for V4 (180°).
+    // Flip for V4 (180°). Note: LVGL 9.1.0 then transforms the returned point
+    // by the display rotation again (indev_pointer_proc()); taps work on the
+    // owner's board this way, so it stays. See ui/touch_point.h.
     if (getDisplayRotation() == 2) {
       last_x = (SCREEN_WIDTH - 1) - x[0];
       last_y = (SCREEN_HEIGHT - 1) - y[0];
@@ -306,6 +337,84 @@ static void lvgl_touch_read_cb(lv_indev_t *indev, lv_indev_data_t *data) {
   data->state = LV_INDEV_STATE_RELEASED;
   data->point.x = last_x;
   data->point.y = last_y;
+}
+
+// Swipe left = next page, swipe right = previous page (main, performance,
+// settings). Recognised here from the final coordinates rather than with
+// LVGL's gesture event, see swipe_detector.h. The page is loaded later from loop().
+static comfoair::SwipeDetector swipe_detector;
+static bool click_cancelled = false;  // lv_indev_wait_release() called for this press
+
+static void lvgl_touch_read_cb(lv_indev_t *indev, lv_indev_data_t *data) {
+  // Before touch_read_state(): a touch that wakes the screen turns it on there
+  bool screen_was_on = !screenMgr || screenMgr->isScreenOn();
+
+  touch_read_state(indev, data);
+
+  bool pressed = (data->state == LV_INDEV_STATE_PRESSED);
+  if (pressed) GUI_navigation_note_touch();
+
+  // LVGL takes the pressed look off a cancelled press (PRESS_LOST) after
+  // this callback, but nothing else redraws it: if a refresh drew the
+  // button pressed meanwhile, it would stay so until the next refresh
+  if (!pressed && click_cancelled) {
+    click_cancelled = false;
+    GUI_request_display_refresh();
+  }
+
+  // Swipe and hit test in the coordinates the widgets use (see touch_point.h)
+  lv_point_t pt = lvgl_widget_point(indev, data->point);
+  switch (swipe_detector.update(pressed, pt.x, pt.y, millis())) {
+    case comfoair::SwipeDetector::PRESS_STARTED:
+      // No swipe from a press that woke the screen or started on the brightness slider
+      if (!screen_was_on || GUI_swipe_blocked_at(pt.x, pt.y)) {
+        swipe_detector.blockPress();
+      }
+      return;
+    case comfoair::SwipeDetector::SWIPE_LEFT:
+      GUI_request_page_step(1);   // nothing after the last page
+      break;
+    case comfoair::SwipeDetector::SWIPE_RIGHT:
+      GUI_request_page_step(-1);  // nothing before the main page
+      break;
+    case comfoair::SwipeDetector::SLOW_DRAG:
+      break;                      // too slow to change page, but still not a tap
+    default:
+      return;
+  }
+
+  // Every swipe, also one towards a page that does not exist, and a slow
+  // drag: the finger is still down on whatever it started on (plus, minus,
+  // BOOST, mode, dropdown), and that must not get a click on release
+  lv_indev_wait_release(indev);
+  click_cancelled = true;
+}
+
+// Device panel on the settings screen: firmware, IP, Wi-Fi signal, MQTT.
+// Called from loop() with a display; reads only local state.
+static void updateDeviceInfo() {
+  static unsigned long last_update = 0;
+  static bool first = true;
+  unsigned long now = millis();
+  if (!first && now - last_update < 5000) return;
+  first = false;
+  last_update = now;
+
+  GUI_DeviceInfo_t info;
+  memset(&info, 0, sizeof(info));
+#if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+  snprintf(info.firmware, sizeof(info.firmware), "%s (remote client)", FIRMWARE_VERSION);
+#else
+  snprintf(info.firmware, sizeof(info.firmware), "%s (bridge)", FIRMWARE_VERSION);
+#endif
+  info.wifi_connected = wifi && wifi->isConnected();
+  if (info.wifi_connected) {
+    IPAddress ip = ::WiFi.localIP();
+    snprintf(info.ip, sizeof(info.ip), "%u.%u.%u.%u", ip[0], ip[1], ip[2], ip[3]);
+    info.rssi = wifi->getSignalStrength();
+  }
+  info.mqtt_connected = info.wifi_connected && mqtt && mqtt->isConnected();
+  GUI_update_device_info(&info);
 }
 
 // ============================================================================
@@ -708,6 +817,7 @@ void setup() {
   controlMgr = new comfoair::ControlManager();
   errorData = new comfoair::ErrorDataManager();
   screenMgr = new comfoair::ScreenManager();
+  fanData = new comfoair::FanDataManager();
   
   // Initialize MQTT if enabled
   #if MQTT_ENABLED
@@ -732,6 +842,7 @@ void setup() {
   comfo->setFilterDataManager(filterData);
   comfo->setErrorDataManager(errorData);
   comfo->setControlManager(controlMgr);
+  comfo->setFanDataManager(fanData);
 
   // Link ComfoAir to control manager (for sending commands)
   controlMgr->setComfoAir(comfo);
@@ -774,6 +885,7 @@ void setup() {
   // ========================================================================
   if (hasDisplay()) {
     screenMgr->begin(control_backlight, io_expander_write);
+    GUI_settings_init_brightness();  // slider shows the brightness read from NVS
   } else {
     // Still initialize screen manager but with null callbacks (no hardware control)
     screenMgr->begin(nullptr, nullptr);
@@ -816,6 +928,7 @@ void setup() {
             sensorData->updateInsideTemp(temp);
             Serial.printf("MQTT: Inside temp = %.1f°C\n", temp);
           }
+          if (fanData) fanData->onValue("extract_air_temp", (const char*)_2);
         });
         
         mqtt->subscribeTo(MQTT_PREFIX "/outdoor_air_temp", [](char const * _1, uint8_t const * _2, int _3) {
@@ -824,6 +937,7 @@ void setup() {
             sensorData->updateOutsideTemp(temp);
             Serial.printf("MQTT: Outside temp = %.1f°C\n", temp);
           }
+          if (fanData) fanData->onValue("outdoor_air_temp", (const char*)_2);
         });
         
         mqtt->subscribeTo(MQTT_PREFIX "/extract_air_humidity", [](char const * _1, uint8_t const * _2, int _3) {
@@ -889,6 +1003,34 @@ void setup() {
             Serial.printf("MQTT: Operating mode = %s\n", (char*)_2);
           }
         });
+
+        // Performance screen: fan, power, bypass, supply air and energy values, all
+        // through one callback that takes the value name from the topic
+        // (extract and outdoor temperature are forwarded by the callbacks above)
+        {
+          static const char* const fan_topics[] = {
+            MQTT_PREFIX "/supply_fan_duty",
+            MQTT_PREFIX "/exhaust_fan_duty",
+            MQTT_PREFIX "/supply_fan_flow",
+            MQTT_PREFIX "/exhaust_fan_flow",
+            MQTT_PREFIX "/supply_fan_speed",
+            MQTT_PREFIX "/exhaust_fan_speed",
+            MQTT_PREFIX "/power_consumption_current",
+            MQTT_PREFIX "/bypass_state",
+            MQTT_PREFIX "/post_heater_temp_after",
+            MQTT_PREFIX "/ah_actual",
+            MQTT_PREFIX "/power_consumption_ytd",
+            MQTT_PREFIX "/ah_ytd",
+          };
+          for (size_t i = 0; i < sizeof(fan_topics) / sizeof(fan_topics[0]); i++) {
+            mqtt->subscribeTo(fan_topics[i], [](char const * _1, uint8_t const * _2, int _3) {
+              if (!fanData || _3 <= 0) return;
+              const size_t prefix_len = sizeof(MQTT_PREFIX "/") - 1;
+              if (strncmp(_1, MQTT_PREFIX "/", prefix_len) != 0) return;
+              fanData->onValue(_1 + prefix_len, (const char*)_2);
+            });
+          }
+        }
 
         // Subscribe to error/alarm messages
         mqtt->subscribeTo(MQTT_PREFIX "/error_overheating", [](char const * _1, uint8_t const * _2, int _3) {
@@ -969,6 +1111,10 @@ void loop() {
   if (hasDisplay()) {
     // ✅ PRIORITY 1: LVGL timer handler (MUST be called frequently)
     lv_timer_handler();
+
+    // Page change asked for by a swipe, idle / night mode return to the main screen
+    GUI_process_navigation();
+    updateDeviceInfo();
     
     // ✅ PRIORITY 2: Process display refreshes (instant for button presses)
     GUI_process_display_refresh();
@@ -1016,6 +1162,7 @@ void loop() {
     if (sensorData) sensorData->loop();      // Batches display updates to 5 sec
     if (filterData) filterData->loop();
     if (errorData) errorData->loop();
+    if (fanData) fanData->loop();
   }
   if (controlMgr) controlMgr->loop();  // Works in both modes
   

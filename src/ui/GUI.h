@@ -17,7 +17,7 @@ LV_FONT_DECLARE( defaultsmall_1 );
 extern lv_obj_t*   GUI_Label__screen__date;
 extern lv_obj_t*   GUI_Label__screen__filter;
 extern lv_obj_t*   GUI_Image__screen__image;
-extern lv_obj_t*   GUI_Image__screen__wifi;  // WiFi icon - already declared
+extern lv_obj_t*   GUI_Image__screen__wifi;  // Wi-Fi icon, drawn in code (screen.c)
 extern lv_obj_t*  GUI_Panel__screen__panel_1;
 extern lv_obj_t*   GUI_Button__screen__BSpeedMinus;
 extern lv_obj_t*    GUI_Image__screen__minus;
@@ -41,11 +41,45 @@ extern lv_obj_t*  GUI_Dropdown__screen__modedropdown;
 extern lv_obj_t*  GUI_Button__screen__centerfan;
 extern lv_obj_t*  GUI_Label__screen__boosttimer;  // NEW: Label for boost timer display
 
+// Performance screen (swipe left from the main screen)
+extern lv_obj_t* GUI_Screen__advanced;
+
+// Settings screen (swipe left from the performance screen)
+extern lv_obj_t* GUI_Screen__settings;
+extern lv_obj_t*  GUI_Panel__settings__brightness;    // a drag starting here never changes page
+extern lv_obj_t*   GUI_Slider__settings__brightness;
+
 
 // Screen-specific function declarations
 void GUI_initScreen__screen ();
 void GUI_initScreenTexts__screen ();
 void GUI_initScreenStyles__screen ();
+void GUI_initScreen__advanced (void);
+void GUI_initScreen__settings (void);
+
+// Colours of the performance and settings screens
+#define GUI_COLOR_PANEL      lv_color_make(0, 33, 56)
+#define GUI_COLOR_TRACK      lv_color_make(10, 58, 92)
+#define GUI_COLOR_SUPPLY     lv_color_make(0, 199, 255)
+#define GUI_COLOR_EXHAUST    lv_color_make(255, 200, 2)
+#define GUI_COLOR_SECONDARY  lv_color_make(163, 224, 255)
+#define GUI_COLOR_WHITE      lv_color_make(255, 255, 255)
+
+// Building blocks (Content/screens/screen_widgets.c)
+// Plain rectangle: not clickable, not scrollable, no theme padding/border/shadow
+lv_obj_t* GUI_create_box(lv_obj_t* parent, int32_t x, int32_t y, int32_t w, int32_t h,
+                         int32_t radius, lv_color_t color, lv_opa_t opa);
+// Label with a static text
+lv_obj_t* GUI_create_label(lv_obj_t* parent, const lv_font_t* font, lv_color_t color, const char* text);
+// Transparent row that sizes to its children, laid out left to right
+lv_obj_t* GUI_create_row(lv_obj_t* parent, int32_t gap, lv_flex_align_t cross);
+// Header of the performance and settings screens: title at (20, 16), page dots
+void GUI_create_header(lv_obj_t* screen, const char* title, int page);
+
+// Page indicator: one 8 px dot per page, 16 px apart, the first one's left
+// edge at x; dot `active` (a GUI_Page_t) white, the others at 35 %
+#define GUI_PAGE_DOTS_WIDTH  (8 + 16 * (GUI_PAGE_COUNT - 1))
+void GUI_create_page_dots(lv_obj_t* parent, int32_t x, int32_t y, int active);
 
 extern lv_style_t GUI_Style__class_IjzeXjGNl2hqzr__;
 extern lv_style_t GUI_Style__class_YGYDXpOgt1PZ82__;
@@ -125,6 +159,97 @@ void GUI_init_dropdown_styling(void);
 // Display refresh functions (for Strategy 5 pattern)
 void GUI_request_display_refresh(void);
 void GUI_process_display_refresh(void);
+
+// Values for the performance screen, filled by FanDataManager (C++).
+// A value is only shown when its GUI_FAN_* bit is set in `valid`.
+enum {
+    GUI_FAN_SUPPLY_DUTY    = 1 << 0,
+    GUI_FAN_EXHAUST_DUTY   = 1 << 1,
+    GUI_FAN_SUPPLY_FLOW    = 1 << 2,
+    GUI_FAN_EXHAUST_FLOW   = 1 << 3,
+    GUI_FAN_SUPPLY_RPM     = 1 << 4,
+    GUI_FAN_EXHAUST_RPM    = 1 << 5,
+    GUI_FAN_POWER          = 1 << 6,
+    GUI_FAN_SPECIFIC_POWER = 1 << 7,
+    GUI_FAN_FLOW_BALANCE   = 1 << 8,
+    GUI_FAN_BYPASS         = 1 << 9,
+    GUI_FAN_HEAT_RECOVERY  = 1 << 10,
+    GUI_FAN_SUPPLY_TEMP    = 1 << 11,
+    GUI_FAN_HEAT_SAVED     = 1 << 12,
+    GUI_FAN_ENERGY_YTD     = 1 << 13,
+    GUI_FAN_HEAT_SAVED_YTD = 1 << 14
+};
+
+typedef struct {
+    uint32_t valid;            // GUI_FAN_* bits
+    int32_t  supply_duty;      // %
+    int32_t  exhaust_duty;     // %
+    int32_t  supply_flow;      // m3/h
+    int32_t  exhaust_flow;     // m3/h
+    int32_t  supply_rpm;
+    int32_t  exhaust_rpm;
+    int32_t  power;            // W
+    float    specific_power;   // Wh/m3
+    int32_t  flow_balance;     // %, negative when more air is extracted
+    int32_t  bypass_open;      // %
+    int32_t  heat_recovery;    // %
+    float    supply_air_temp;  // °C
+    int32_t  heat_saved;       // W, avoided heating now (PDO 213)
+    int32_t  energy_used_ytd;  // kWh, power consumption this year (PDO 129)
+    int32_t  heat_saved_ytd;   // kWh, avoided heating this year (PDO 214)
+} GUI_FanData_t;
+
+// Performance screen: shows the values (any time; redrawn only while shown)
+void GUI_update_fan_data(const GUI_FanData_t* data);
+// Brightness slider from the screen manager; call after ScreenManager::begin()
+void GUI_settings_init_brightness(void);
+
+// Device panel of the settings screen, filled from main.cpp (read-only)
+typedef struct {
+    char firmware[32];         // e.g. "1.7.0 (bridge)"
+    char ip[16];               // dotted quad; ignored while not connected
+    bool wifi_connected;
+    int  rssi;                 // dBm, while connected
+    bool mqtt_connected;
+} GUI_DeviceInfo_t;
+// Rewrites only the labels whose text changed; asks for a redraw only while
+// the settings screen is shown and something changed
+void GUI_update_device_info(const GUI_DeviceInfo_t* info);
+
+// Wi-Fi icon on the main screen (screen.c): -1 not connected (all dim), 0-3
+// arcs lit by signal strength. True if the level changed (icon invalidated).
+bool GUI_set_wifi_level(int level);
+void GUI_init_wifi_icon(lv_obj_t* obj);
+
+// Page navigation (Behaviour/GUI_Navigation.c). Pages in swipe order: swipe
+// left = next page, swipe right = previous page, no wrap-around.
+typedef enum {
+    GUI_PAGE_MAIN = 0,
+    GUI_PAGE_ADVANCED = 1,   // performance screen
+    GUI_PAGE_SETTINGS = 2,
+    GUI_PAGE_COUNT
+} GUI_Page_t;
+// Ask for a page. False if it is already shown or asked for, or while a slide
+// runs. The screen is loaded by GUI_process_navigation().
+bool GUI_request_page(GUI_Page_t page);
+// From the touch callback: the page `step` (+1 next, -1 previous) away from
+// the shown (or already asked for) page. False if there is none.
+bool GUI_request_page_step(int step);
+// From loop(), right after lv_timer_handler()
+void GUI_process_navigation(void);
+// A press at (x, y) on the active screen hits an object flagged
+// LV_OBJ_FLAG_USER_1 (brightness panel and slider): no swipe for that press
+bool GUI_swipe_blocked_at(int32_t x, int32_t y);
+// From the touch callback while a finger is down (idle return timer)
+void GUI_navigation_note_touch(void);
+
+// Screen backlight, provided by main.cpp (ScreenManager). Brightness 0-100.
+uint8_t screen_get_brightness(void);
+void screen_set_brightness(uint8_t brightness);   // applied, not saved
+void screen_save_brightness(void);                // stored in NVS if it changed
+bool screen_dimming_available(void);
+bool screen_uses_software_pwm(void);              // Rev 3: PWM driven from loop()
+bool screen_is_on(void);
 
 #ifdef __cplusplus
 } //extern "C"

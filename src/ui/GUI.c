@@ -63,6 +63,8 @@ void GUI_loadFirstScreen () {
 
 void GUI_initScreenContents () {
     GUI_initScreen__screen();
+    GUI_initScreen__advanced();
+    GUI_initScreen__settings();
 }
 
 
