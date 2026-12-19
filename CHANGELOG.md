@@ -5,6 +5,37 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.8.0] - 2026-12-19
+
+Night mode can be set on the touch screen: the SETTINGS page has an on/off
+switch and the hours the screen is off. See "Night Mode" and "Settings screen"
+in the README.
+
+### Added
+- **NIGHT MODE panel on the settings screen**, between BRIGHTNESS and DEVICE:
+  an on/off switch, SCREEN OFF FROM and UNTIL with a minus and a plus button
+  each. A tap steps one hour, 23 wraps to 0 and back; a step never makes both
+  hours equal (it skips that hour). With night mode off the hours are dimmed
+  and the buttons do nothing; with `NTM_PERMANENT true` in `secrets.h` the
+  hours do not apply and are dimmed as well, the switch still works.
+- Changes apply at once and are kept across restarts (NVS, saved 3 seconds
+  after the last change, written only when something changed). Once set on
+  the screen they take precedence over `NTM_ENABLED`, `NTM_START_HOUR` and
+  `NTM_END_HOUR` in `secrets.h`, as the brightness slider does over
+  `DIMMING_DEFAULT_BRIGHTNESS`. Each display keeps its own setting.
+
+### Changed
+- Switching night mode on, or moving the hours, while "now" is inside the
+  window no longer blanks the screen under the finger: it stays on for the
+  wake time (`NTM_WAKE_DURATION_SEC`) and then goes off. Switching night mode
+  off while the screen is off turns it on.
+- **The brightness slider goes from 5 % to 100 %.** A slider pulled to 0 by
+  mistake left a screen too dark to find it again. A brightness below 5 %
+  stored by an earlier version is raised to 5 % at start-up.
+  `DIMMING_DEFAULT_BRIGHTNESS` from `secrets.h` is still used as written
+  (also below 5 %) until the slider is used; the slider then shows that value
+  with the knob at the left end.
+
 ## [1.7.0] - 2026-12-19
 
 Two more screens on the touch display, PERFORMANCE (the fans' data and the
