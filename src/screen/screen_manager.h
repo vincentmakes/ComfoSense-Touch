@@ -25,7 +25,8 @@ public:
     void setScreenOn(bool on);
     bool isScreenOn() const { return screen_is_on; }
     
-    // Brightness control (0-100)
+    // Brightness control (BRIGHTNESS_MIN_PERCENT-100; DIMMING_DEFAULT_BRIGHTNESS
+    // from secrets.h may be lower and applies until a value is stored)
     // V3: Adjusts software PWM duty cycle (only works if dimming enabled + R36/R40 soldered)
     // V4: Writes directly to CH32V003 hardware PWM register 0x05 (always works)
     // Called for every step of the brightness slider: no serial output.

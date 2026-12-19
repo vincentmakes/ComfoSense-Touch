@@ -2,6 +2,7 @@
 #include "../board_config.h"
 #include "../secrets.h"
 #include "night_window.h"
+#include "brightness_limits.h"
 #include <time.h>
 #include <Preferences.h>
 
@@ -365,6 +366,7 @@ void ScreenManager::setScreenOn(bool on) {
 
 void ScreenManager::setBrightness(uint8_t brightness) {
     if (brightness > 100) brightness = 100;
+    if (brightness < BRIGHTNESS_MIN_PERCENT) brightness = BRIGHTNESS_MIN_PERCENT;
     
     if (current_brightness != brightness) {
         current_brightness = brightness;
@@ -390,6 +392,9 @@ void ScreenManager::loadBrightness() {
         prefs.end();
     }
     if (value > 100) value = 100;
+    // A value stored before the minimum existed (slider at 0): raised to it.
+    // DIMMING_DEFAULT_BRIGHTNESS is used as written (owner's configuration).
+    if (stored && value < BRIGHTNESS_MIN_PERCENT) value = BRIGHTNESS_MIN_PERCENT;
     current_brightness = value;
     saved_brightness = value;
     Serial.printf("Brightness: %d%% (%s)\n", value, stored ? "saved" : "default");
@@ -397,6 +402,8 @@ void ScreenManager::loadBrightness() {
 
 void ScreenManager::saveBrightness() {
     if (current_brightness == saved_brightness) return;
+    // Below the minimum only as the untouched secrets.h default: not stored
+    if (current_brightness < BRIGHTNESS_MIN_PERCENT) return;
 
     Preferences prefs;
     if (!prefs.begin(PREFS_NAMESPACE, false)) {

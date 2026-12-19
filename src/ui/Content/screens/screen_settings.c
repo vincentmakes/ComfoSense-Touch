@@ -1,5 +1,6 @@
 #include "../../GUI.h"
 #include "../../../screen/night_window.h"
+#include "../../../screen/brightness_limits.h"
 
 #include <Arduino.h>
 #include <stdio.h>
@@ -184,7 +185,8 @@ static void create_brightness_panel(lv_obj_t* screen) {
     GUI_Slider__settings__brightness = slider;
     lv_obj_set_pos(slider, 54, 57);
     lv_obj_set_size(slider, 346, 12);
-    lv_slider_set_range(slider, 0, 100);
+    // Never below the minimum: a dark screen by mistake is hard to undo
+    lv_slider_set_range(slider, BRIGHTNESS_MIN_PERCENT, 100);
     lv_obj_add_flag(slider, LV_OBJ_FLAG_USER_1);
     lv_obj_set_ext_click_area(slider, 20);
 
@@ -222,8 +224,10 @@ void GUI_settings_init_brightness(void) {
     if (GUI_Screen__settings == NULL) return;
 
     if (screen_dimming_available()) {
+        // A DIMMING_DEFAULT_BRIGHTNESS below the minimum (nothing stored yet)
+        // is shown as it is, the knob at the minimum until it is touched
         lv_slider_set_value(GUI_Slider__settings__brightness, screen_get_brightness(), LV_ANIM_OFF);
-        show_brightness_value(lv_slider_get_value(GUI_Slider__settings__brightness));
+        show_brightness_value(screen_get_brightness());
         lv_obj_set_style_text_opa(brightness_value, LV_OPA_COVER, LV_PART_MAIN | LV_STATE_DEFAULT);
         lv_obj_remove_flag(GUI_Slider__settings__brightness, LV_OBJ_FLAG_HIDDEN);
         lv_obj_remove_flag(brightness_track, LV_OBJ_FLAG_HIDDEN);
