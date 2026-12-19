@@ -5,6 +5,41 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.8.0] - 2026-12-19
+
+Night mode can be set on the touch screen: the SETTINGS page has an on/off
+switch and the times the screen is off, in steps of 30 minutes. See "Night Mode" and "Settings screen"
+in the README.
+
+### Added
+- **NIGHT MODE panel on the settings screen**, between BRIGHTNESS and DEVICE:
+  an on/off switch, SCREEN OFF FROM and UNTIL with a minus and a plus button
+  each. A tap steps 30 minutes, 23:30 wraps to 00:00 and back; a step never
+  makes both times equal (it skips that time). With night mode off the times
+  are dimmed and the buttons do nothing; with `NTM_PERMANENT true` in
+  `secrets.h` the times do not apply and are dimmed as well, the switch still
+  works.
+- The night window now starts and ends at the half hour too (22:30 until
+  06:30 = off from 22:30 to 06:29). A window on whole hours works as before.
+- Changes apply at once and are kept across restarts (NVS, saved 3 seconds
+  after the last change, written only when something changed). Once set on
+  the screen they take precedence over `NTM_ENABLED`, `NTM_START_HOUR` and
+  `NTM_END_HOUR` in `secrets.h`, as the brightness slider does over
+  `DIMMING_DEFAULT_BRIGHTNESS`. The `secrets.h` values stay whole hours and
+  are the starting values. Each display keeps its own setting.
+
+### Changed
+- Switching night mode on, or moving the times, while "now" is inside the
+  window no longer blanks the screen under the finger: it stays on for the
+  wake time (`NTM_WAKE_DURATION_SEC`) and then goes off. Switching night mode
+  off while the screen is off turns it on.
+- **The brightness slider goes from 5 % to 100 %.** A slider pulled to 0 by
+  mistake left a screen too dark to find it again. A brightness below 5 %
+  stored by an earlier version is raised to 5 % at start-up.
+  `DIMMING_DEFAULT_BRIGHTNESS` from `secrets.h` is still used as written
+  (also below 5 %) until the slider is used; the slider then shows that value
+  with the knob at the left end.
+
 ## [1.7.0] - 2026-12-19
 
 Two more screens on the touch display, PERFORMANCE (the fans' data and the

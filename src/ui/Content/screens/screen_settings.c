@@ -1,4 +1,6 @@
 #include "../../GUI.h"
+#include "../../../screen/night_window.h"
+#include "../../../screen/brightness_limits.h"
 
 #include <Arduino.h>
 #include <stdio.h>
@@ -7,9 +9,9 @@
 // ============================================================================
 // SETTINGS SCREEN - reached by swiping left on the performance screen
 //
-// The brightness slider at the top, a read-only device panel at the bottom,
-// room between them (y 151-311) for more settings. Built once at start-up
-// and never deleted.
+// From the top: the brightness slider, the night mode panel (switch and the
+// times the screen is off, in 30-minute steps) and a read-only device panel. Built once at
+// start-up and never deleted.
 // ============================================================================
 
 #define OPA_BRIGHTNESS_OFF    178   // 70 %
@@ -23,6 +25,26 @@ static lv_obj_t* sun_small;
 static lv_obj_t* sun_large;
 static char brightness_text[8];
 static unsigned long brightness_applied_ms;
+
+// Night mode panel
+#define NIGHT_PANEL_Y         164
+#define NIGHT_PANEL_H         134
+#define NIGHT_STEPPER_Y       70
+#define NIGHT_BUTTON_SIZE     48
+#define NIGHT_HOUR_W          80    // time text between the two buttons ("00:00" is 70 px)
+#define NIGHT_GROUP_W         (2 * NIGHT_BUTTON_SIZE + NIGHT_HOUR_W)
+#define NIGHT_START_X         20    // first stepper group, inside the panel ...
+#define NIGHT_END_X           (462 - 20 - NIGHT_GROUP_W)   // ... second one ends 20 px from the right
+#define OPA_NIGHT_DISABLED    102   // 40 %
+#define NIGHT_DEBOUNCE_MS     50    // as the main screen's buttons (GUI_Events.c)
+
+enum { NIGHT_START_MINUS, NIGHT_START_PLUS, NIGHT_END_MINUS, NIGHT_END_PLUS, NIGHT_BUTTONS };
+static lv_obj_t* night_switch;
+static lv_obj_t* night_buttons[NIGHT_BUTTONS];
+static lv_obj_t* night_captions[2];
+static lv_obj_t* night_hours[2];
+static char night_hour_texts[2][12];   // "HH:MM"; room for any int pair
+static unsigned long night_last_step_ms;
 
 // Device panel: one row per value
 enum { DEVICE_FIRMWARE, DEVICE_IP, DEVICE_WIFI, DEVICE_MQTT, DEVICE_ROWS };
@@ -115,6 +137,9 @@ static void brightness_slider_event_cb(lv_event_t* e) {
         }
         GUI_request_display_refresh();
     } else if (code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST) {
+        // Also after a tap that did not move the knob (no VALUE_CHANGED): a
+        // secrets.h default below the minimum shown so far becomes the minimum
+        show_brightness_value(value);
         screen_set_brightness((uint8_t)value);
         screen_save_brightness();
         GUI_request_display_refresh();
@@ -163,7 +188,8 @@ static void create_brightness_panel(lv_obj_t* screen) {
     GUI_Slider__settings__brightness = slider;
     lv_obj_set_pos(slider, 54, 57);
     lv_obj_set_size(slider, 346, 12);
-    lv_slider_set_range(slider, 0, 100);
+    // Never below the minimum: a dark screen by mistake is hard to undo
+    lv_slider_set_range(slider, BRIGHTNESS_MIN_PERCENT, 100);
     lv_obj_add_flag(slider, LV_OBJ_FLAG_USER_1);
     lv_obj_set_ext_click_area(slider, 20);
 
@@ -201,8 +227,10 @@ void GUI_settings_init_brightness(void) {
     if (GUI_Screen__settings == NULL) return;
 
     if (screen_dimming_available()) {
+        // A DIMMING_DEFAULT_BRIGHTNESS below the minimum (nothing stored yet)
+        // is shown as it is, the knob at the minimum until it is touched
         lv_slider_set_value(GUI_Slider__settings__brightness, screen_get_brightness(), LV_ANIM_OFF);
-        show_brightness_value(lv_slider_get_value(GUI_Slider__settings__brightness));
+        show_brightness_value(screen_get_brightness());
         lv_obj_set_style_text_opa(brightness_value, LV_OPA_COVER, LV_PART_MAIN | LV_STATE_DEFAULT);
         lv_obj_remove_flag(GUI_Slider__settings__brightness, LV_OBJ_FLAG_HIDDEN);
         lv_obj_remove_flag(brightness_track, LV_OBJ_FLAG_HIDDEN);
@@ -220,6 +248,147 @@ void GUI_settings_init_brightness(void) {
         lv_obj_add_flag(sun_large, LV_OBJ_FLAG_HIDDEN);
         lv_obj_remove_flag(brightness_off_text, LV_OBJ_FLAG_HIDDEN);
     }
+}
+
+// ----------------------------------------------------------------------------
+// Night mode: on/off switch, start and end time (minutes of the day, shown
+// as HH:MM, stepped by NIGHT_STEP_MINUTES)
+// ----------------------------------------------------------------------------
+
+static void show_night_hours(void) {
+    int start = screen_night_start_minute();
+    int end = screen_night_end_minute();
+    snprintf(night_hour_texts[0], sizeof(night_hour_texts[0]), "%02d:%02d", start / 60, start % 60);
+    snprintf(night_hour_texts[1], sizeof(night_hour_texts[1]), "%02d:%02d", end / 60, end % 60);
+    lv_label_set_text_static(night_hours[0], night_hour_texts[0]);
+    lv_label_set_text_static(night_hours[1], night_hour_texts[1]);
+}
+
+// Switch off: captions, times and steppers dimmed, steppers disabled.
+// NTM_PERMANENT: the times do not apply, same look, the switch still works.
+static void show_night_enabled(void) {
+    bool on = screen_night_mode_enabled();
+    bool hours_apply = on && !screen_night_mode_permanent();
+    lv_opa_t opa = hours_apply ? LV_OPA_COVER : OPA_NIGHT_DISABLED;
+
+    if (on) lv_obj_add_state(night_switch, LV_STATE_CHECKED);
+    else lv_obj_remove_state(night_switch, LV_STATE_CHECKED);
+
+    for (int i = 0; i < 2; i++) {
+        lv_obj_set_style_opa(night_captions[i], opa, LV_PART_MAIN | LV_STATE_DEFAULT);
+        lv_obj_set_style_opa(night_hours[i], opa, LV_PART_MAIN | LV_STATE_DEFAULT);
+    }
+    for (int i = 0; i < NIGHT_BUTTONS; i++) {
+        if (hours_apply) lv_obj_remove_state(night_buttons[i], LV_STATE_DISABLED);
+        else lv_obj_add_state(night_buttons[i], LV_STATE_DISABLED);
+    }
+}
+
+// The switch toggles itself on release (LVGL); a press that became a swipe
+// gets no release (lv_indev_wait_release() in the touch callback)
+static void night_switch_event_cb(lv_event_t* e) {
+    (void)e;
+    bool on = lv_obj_has_state(night_switch, LV_STATE_CHECKED);
+    screen_set_night_mode_enabled(on);
+    show_night_enabled();   // also back to the screen manager's state
+    GUI_request_display_refresh();
+}
+
+static void night_step_event_cb(lv_event_t* e) {
+    lv_obj_t* button = lv_event_get_target_obj(e);
+    if (lv_obj_has_state(button, LV_STATE_DISABLED)) return;
+    unsigned long now = millis();
+    if (now - night_last_step_ms < NIGHT_DEBOUNCE_MS) return;
+    night_last_step_ms = now;
+
+    int which = (int)(intptr_t)lv_event_get_user_data(e);
+    int delta = (which == NIGHT_START_PLUS || which == NIGHT_END_PLUS) ? 1 : -1;
+    int start = screen_night_start_minute();
+    int end = screen_night_end_minute();
+    // One tap = NIGHT_STEP_MINUTES; a step never makes start equal to end
+    // (an empty window)
+    if (which == NIGHT_START_MINUS || which == NIGHT_START_PLUS) start = night_step_time(start, delta, end);
+    else end = night_step_time(end, delta, start);
+
+    screen_set_night_window((uint16_t)start, (uint16_t)end);
+    show_night_hours();
+    GUI_request_display_refresh();
+}
+
+// Minus or plus sign drawn with boxes, 18 x 4 px (font-independent)
+static lv_obj_t* create_night_button(lv_obj_t* panel, int32_t x, int which) {
+    lv_obj_t* button = lv_button_create(panel);
+    lv_obj_remove_flag(button, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_pos(button, x, NIGHT_STEPPER_Y);
+    lv_obj_set_size(button, NIGHT_BUTTON_SIZE, NIGHT_BUTTON_SIZE);
+    lv_obj_set_style_radius(button, 12, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_color(button, GUI_COLOR_TRACK, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_opa(button, LV_OPA_COVER, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_shadow_width(button, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_pad_all(button, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_transform_width(button, 0, LV_PART_MAIN | LV_STATE_PRESSED);
+    lv_obj_set_style_transform_height(button, 0, LV_PART_MAIN | LV_STATE_PRESSED);
+    // Disabled: 40 % opacity instead of the theme's grey filter
+    lv_obj_set_style_color_filter_opa(button, LV_OPA_TRANSP, LV_PART_MAIN | LV_STATE_DISABLED);
+    lv_obj_set_style_opa(button, OPA_NIGHT_DISABLED, LV_PART_MAIN | LV_STATE_DISABLED);
+    lv_obj_add_event_cb(button, night_step_event_cb, LV_EVENT_CLICKED, (void*)(intptr_t)which);
+
+    lv_obj_t* bar = GUI_create_box(button, 0, 0, 18, 4, 2, GUI_COLOR_WHITE, LV_OPA_COVER);
+    lv_obj_align(bar, LV_ALIGN_CENTER, 0, 0);
+    if (which == NIGHT_START_PLUS || which == NIGHT_END_PLUS) {
+        bar = GUI_create_box(button, 0, 0, 4, 18, 2, GUI_COLOR_WHITE, LV_OPA_COVER);
+        lv_obj_align(bar, LV_ALIGN_CENTER, 0, 0);
+    }
+    return button;
+}
+
+static void create_night_stepper(lv_obj_t* panel, int32_t x, int index, const char* caption) {
+    night_captions[index] = GUI_create_label(panel, &lv_font_montserrat_14, GUI_COLOR_SECONDARY, caption);
+    lv_obj_set_pos(night_captions[index], x, 48);
+
+    night_buttons[index * 2] = create_night_button(panel, x, index * 2);
+
+    strcpy(night_hour_texts[index], "--:--");
+    night_hours[index] = GUI_create_label(panel, &font_1, GUI_COLOR_WHITE, night_hour_texts[index]);
+    lv_obj_set_width(night_hours[index], NIGHT_HOUR_W);
+    lv_obj_set_style_text_align(night_hours[index], LV_TEXT_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
+    // font_1 line height 26: centred on the 48 px buttons
+    lv_obj_set_pos(night_hours[index], x + NIGHT_BUTTON_SIZE, NIGHT_STEPPER_Y + (NIGHT_BUTTON_SIZE - 26) / 2);
+
+    night_buttons[index * 2 + 1] = create_night_button(panel, x + NIGHT_BUTTON_SIZE + NIGHT_HOUR_W, index * 2 + 1);
+}
+
+// Not clickable and without LV_OBJ_FLAG_USER_1: a swipe may start anywhere
+// here; the touch callback's click-cancel keeps it from toggling or stepping
+static void create_night_panel(lv_obj_t* screen) {
+    lv_obj_t* panel = GUI_create_box(screen, 9, NIGHT_PANEL_Y, 462, NIGHT_PANEL_H, 20, GUI_COLOR_PANEL, LV_OPA_COVER);
+
+    lv_obj_t* label = GUI_create_label(panel, &defaultsmall_1, GUI_COLOR_WHITE, "NIGHT MODE");
+    lv_obj_set_pos(label, 20, 14);
+
+    night_switch = lv_switch_create(panel);
+    lv_obj_set_size(night_switch, 56, 30);
+    lv_obj_set_pos(night_switch, 462 - 20 - 56, 9);
+    // The theme gives the switch a 120 ms knob animation: nothing drives the
+    // LVGL tick here, so it would only play during the next page slide
+    lv_obj_set_style_anim_duration(night_switch, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_color(night_switch, GUI_COLOR_TRACK, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_opa(night_switch, LV_OPA_COVER, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_color(night_switch, GUI_COLOR_TRACK, LV_PART_INDICATOR | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_color(night_switch, GUI_COLOR_SUPPLY, LV_PART_INDICATOR | LV_STATE_CHECKED);
+    lv_obj_set_style_bg_opa(night_switch, LV_OPA_COVER, LV_PART_INDICATOR | LV_STATE_CHECKED);
+    lv_obj_set_style_bg_color(night_switch, GUI_COLOR_WHITE, LV_PART_KNOB | LV_STATE_DEFAULT);
+    lv_obj_set_style_outline_width(night_switch, 0, LV_PART_MAIN | LV_STATE_FOCUS_KEY);
+    lv_obj_add_event_cb(night_switch, night_switch_event_cb, LV_EVENT_VALUE_CHANGED, NULL);
+
+    create_night_stepper(panel, NIGHT_START_X, 0, "SCREEN OFF FROM");
+    create_night_stepper(panel, NIGHT_END_X, 1, "UNTIL");
+}
+
+void GUI_settings_init_night_mode(void) {
+    if (GUI_Screen__settings == NULL) return;
+    show_night_hours();
+    show_night_enabled();
 }
 
 // ----------------------------------------------------------------------------
@@ -283,5 +452,6 @@ void GUI_initScreen__settings(void) {
 
     GUI_create_header(GUI_Screen__settings, "SETTINGS", GUI_PAGE_SETTINGS);
     create_brightness_panel(GUI_Screen__settings);
+    create_night_panel(GUI_Screen__settings);
     create_device_panel(GUI_Screen__settings);
 }

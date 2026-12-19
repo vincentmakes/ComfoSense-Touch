@@ -89,6 +89,8 @@
 
 // Enable/disable Night Time Mode entirely
 // When disabled, screen stays on 24/7
+// NTM_ENABLED, NTM_START_HOUR and NTM_END_HOUR apply until night mode is set on
+// the settings screen; the values set there are kept and take precedence
 #define NTM_ENABLED false
 
 // Permanent Night Mode - screen is always in NTM (ignores time window)
@@ -97,9 +99,11 @@
 // When false: NTM only active during NTM_START_HOUR to NTM_END_HOUR window
 #define NTM_PERMANENT false
 
-// Night Time Mode window (24-hour format, 0-23)
+// Night Time Mode window (24-hour format, whole hours 0-23)
 // Screen turns off during this time window
 // Example: 22 to 6 means screen off from 22:00 (10 PM) to 06:00 (6 AM)
+// These hours are the starting values: on the settings screen the times step
+// by 30 minutes (e.g. 22:30 to 06:30)
 #define NTM_START_HOUR 22
 #define NTM_END_HOUR 6
 
@@ -122,5 +126,6 @@
 // Default brightness level (0-100) 
 // 0 = darkest, 100 = brightest (relatively speaking - please don't expect full range of brightness)
 // Recommended: 0 for comfortable viewing
+// Used until the slider on the settings screen is used (slider range 5-100)
 #define DIMMING_DEFAULT_BRIGHTNESS 0
 

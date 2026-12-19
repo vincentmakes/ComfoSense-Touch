@@ -1,8 +1,8 @@
 # Zehnder Comfoair Q350 MQTT bridge + Touch Screen
 [![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/vincentmakes)  
 
-## Latest update - v1.7.0
-The touch screen has three pages: swipe left from the main screen to **PERFORMANCE**, then to **SETTINGS**; swipe right to go back. PERFORMANCE shows both fans (flow, duty and rpm), power, specific power, flow balance, bypass opening, heat recovery, supply air temperature and the energy figures. SETTINGS has the brightness slider (remembered across restarts) and the device information. The Wi-Fi icon now shows the signal strength. In remote client mode, flash the bridge with v1.7.0 too to get the bypass opening and the energy figures right after boot. See [Performance screen](#performance-screen), [Settings screen](#settings-screen) and the [changelog](CHANGELOG.md).
+## Latest update - v1.8.0
+Night mode can now be set on the touch screen: the SETTINGS page has an on/off switch and the times the screen is off (in 30-minute steps), kept across restarts. The brightness slider no longer goes below 5 %, so the screen cannot be made too dark to find it again by mistake. See [Night Mode](#night-mode), [Settings screen](#settings-screen) and the [changelog](CHANGELOG.md).
 
 <table>
   <tr>
@@ -11,6 +11,9 @@ The touch screen has three pages: swipe left from the main screen to **PERFORMAN
     <td align="center"><img src="docs/images/screen-settings.png" width="260" alt="Settings screen"><br>Settings</td>
   </tr>
 </table>
+
+### v1.7.0
+The touch screen has three pages: swipe left from the main screen to **PERFORMANCE**, then to **SETTINGS**; swipe right to go back. PERFORMANCE shows both fans (flow, duty and rpm), power, specific power, flow balance, bypass opening, heat recovery, supply air temperature and the energy figures. SETTINGS has the brightness slider (remembered across restarts) and the device information. The Wi-Fi icon now shows the signal strength. In remote client mode, flash the bridge with v1.7.0 too to get the bypass opening and the energy figures right after boot. See [Performance screen](#performance-screen), [Settings screen](#settings-screen) and the [changelog](CHANGELOG.md).
 
 ### v1.6.0
 The touch screen has an **AUTO / MANUAL** button (top left) that switches the unit between its two modes, like the ComfoSense C. The bridge now checks that the unit really changed mode and sends the command again if it did not. It works on a screen wired to the unit and on a screen in remote client mode; in remote client mode the bridge needs v1.6.0 too. See [Auto and manual mode](#auto-and-manual-mode) and the [changelog](CHANGELOG.md).
@@ -100,7 +103,7 @@ pio device monitor -b 115200
 ```
 ### Continuous integration
 Every pull request and every push to `main` runs [GitHub Actions](.github/workflows/ci.yml):
-* the host tests in `test/host/` (fan speed arbitration, auto / manual mode commands, swipe detection, performance screen figures, Wi-Fi signal level; they run on a PC, no hardware);
+* the host tests in `test/host/` (fan speed arbitration, auto / manual mode commands, swipe detection, performance screen figures, Wi-Fi signal level, night mode window; they run on a PC, no hardware);
 * a firmware build in both modes (bridge and remote client), using the placeholder values of `src/secrets_template.h`. RAM and flash usage are shown in the run summary;
 * repository checks (`scripts/ci/repo_checks.sh`): the version in `src/version.h` matches the top entry of `CHANGELOG.md`, no `secrets.h` is committed, and the Home Assistant files in `docs/haconfig` are valid YAML.
 
@@ -218,7 +221,8 @@ The pages are MAIN → PERFORMANCE → SETTINGS: swipe left for the next page, s
 ### Settings screen
 The third page, swipe left from PERFORMANCE.
 
-* **Brightness slider** (only with dimming enabled, see [Dimming the screen](#dimming-the-screen)): applied while dragging, saved when the finger is lifted and kept across restarts. With dimming switched off the panel shows OFF.
+* **Brightness slider** (only with dimming enabled, see [Dimming the screen](#dimming-the-screen)): 5 % to 100 %, applied while dragging, saved when the finger is lifted and kept across restarts. With dimming switched off the panel shows OFF.
+* **NIGHT MODE panel** (see [Night Mode](#night-mode)): an on/off switch and the times the screen is off, SCREEN OFF FROM and UNTIL, each with a minus and a plus button. A tap steps 30 minutes (23:30 wraps to 00:00 and back); a step skips the time that would make both equal. With night mode off, or with `NTM_PERMANENT true` in `secrets.h` (the times do not apply), the times are dimmed and their buttons do nothing. Changes apply at once and are saved 3 seconds after the last tap.
 * **DEVICE panel** (read only): firmware version and mode (bridge or remote client), IP address, Wi-Fi signal strength in dBm, and whether MQTT is connected. Updated every 5 seconds.
 
 ### Auto and manual mode
@@ -332,11 +336,11 @@ g++ -std=c++11 -Wall -Wextra -o /tmp/arbiter_test test/host/fan_speed_arbiter_te
 
 Dimming allows you to reduce the screen brightness to a comfortable level. It can be enabled in `secrets.h` by switching the DIMMING flag to true: `#define DIMMING true`
 
-The brightness at boot is `DIMMING_DEFAULT_BRIGHTNESS` in `secrets.h` until the slider on the [settings screen](#settings-screen) has been used: from then on the value saved by the slider takes precedence.
+The brightness at boot is `DIMMING_DEFAULT_BRIGHTNESS` in `secrets.h` until the slider on the [settings screen](#settings-screen) has been used: from then on the value saved by the slider takes precedence. The slider goes from 5 % to 100 %, so the screen cannot be made too dark to find it again by mistake; a lower value saved by an earlier version is raised to 5 % at boot. `DIMMING_DEFAULT_BRIGHTNESS` is used as written, also below 5 % (the template has 0, the darkest setting, still lit): the slider then shows that value with the knob at the left end until it is touched.
 
 #### Rev 4 — No hardware modification needed
 > [!NOTE]
-> Rev 4 boards include a CH32V003 RISC-V microcontroller that provides native hardware PWM for backlight control. Simply enable the dimming flag in `secrets.h` and the firmware handles everything automatically. The brightness range is smooth and flicker-free across the full 0–100% range.
+> Rev 4 boards include a CH32V003 RISC-V microcontroller that provides native hardware PWM for backlight control. Simply enable the dimming flag in `secrets.h` and the firmware handles everything automatically. The brightness range is smooth and flicker-free across the whole range.
 
 #### Rev 3 — Hardware modification required
 > [!IMPORTANT] 
@@ -369,9 +373,13 @@ The brightness at boot is `DIMMING_DEFAULT_BRIGHTNESS` in `secrets.h` until the 
 
 ### Night Mode
 
-There's a feature to shutdown the screen during the night (or any given window) which can be set in secrets.h
-During that window, the screen can come back to life with a simple tap and will remain on for 30s.
+There's a feature to shutdown the screen during the night (or any given window).
+During that window, the screen can come back to life with a simple tap and will remain on for 30s (`NTM_WAKE_DURATION_SEC`).
 This mode is not linked to the dimming feature and can be used without hardware modification on both Rev 3 and Rev 4.
+
+* **On the screen:** the NIGHT MODE panel on the [settings screen](#settings-screen) switches it on and off and sets the start and end time, in steps of 30 minutes. The window runs from the start time to the end time (22:00 until 06:00 = off from 22:00 to 05:59; 22:30 until 06:30 = off from 22:30 to 06:29). Changes apply at once; switching it on, or moving the times, while the current time is inside the window does not blank the screen under your finger: it stays on for the wake time and then goes off.
+* **In `secrets.h`:** `NTM_ENABLED`, `NTM_START_HOUR` and `NTM_END_HOUR` (whole hours) are the values used until the panel has been used. From then on the values set on the screen (kept across restarts) take precedence. `NTM_PERMANENT` (screen always off, a tap wakes it) and `NTM_WAKE_DURATION_SEC` are set in `secrets.h` only.
+* Each display keeps its own setting (a screen wired to the unit and a remote client alike).
 
 ### Remote Client Mode
 

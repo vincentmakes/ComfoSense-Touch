@@ -25,7 +25,8 @@ public:
     void setScreenOn(bool on);
     bool isScreenOn() const { return screen_is_on; }
     
-    // Brightness control (0-100)
+    // Brightness control (BRIGHTNESS_MIN_PERCENT-100; DIMMING_DEFAULT_BRIGHTNESS
+    // from secrets.h may be lower and applies until a value is stored)
     // V3: Adjusts software PWM duty cycle (only works if dimming enabled + R36/R40 soldered)
     // V4: Writes directly to CH32V003 hardware PWM register 0x05 (always works)
     // Called for every step of the brightness slider: no serial output.
@@ -39,11 +40,20 @@ public:
     // V3: brightness is software PWM driven from loop()
     bool usesSoftwarePWM() const { return dimming_enabled && !use_hardware_pwm; }
     
-    // NTM configuration (call these in setup if needed to override secrets.h)
+    // NTM configuration. begin() reads on/off and the window from NVS (the
+    // settings screen), falling back to secrets.h. The two setters below apply
+    // at once and save to NVS 3 s after the last change (from loop()); if "now"
+    // is inside the window they do not blank the screen but start the wake
+    // timer, so it goes off after the wake duration.
     void setNightTimeModeEnabled(bool enabled);
     void setPermanentNightMode(bool permanent);
-    void setNightTimeWindow(uint8_t start_hour, uint8_t end_hour);
+    // Window times in minutes of the day (0-1439, 22:30 = 1350)
+    void setNightTimeWindow(uint16_t start_min, uint16_t end_min);
     void setWakeDuration(uint32_t duration_ms);
+    bool isNightTimeModeEnabled() const { return ntm_enabled; }
+    bool isPermanentNightMode() const { return permanent_ntm; }
+    uint16_t getNightStartMinute() const { return ntm_start_min; }
+    uint16_t getNightEndMinute() const { return ntm_end_min; }
     
     // Get current IO expander output state (for main.cpp to track)
     uint8_t getIOOutputState() const { return io_output_state; }
@@ -71,9 +81,18 @@ private:
     // NTM configuration
     bool ntm_enabled;
     bool permanent_ntm;
-    uint8_t ntm_start_hour;
-    uint8_t ntm_end_hour;
+    uint16_t ntm_start_min;      // minutes of the day, 0-1439
+    uint16_t ntm_end_min;
     uint32_t wake_duration_ms;
+
+    // Night mode as begin() reads it back from NVS (stored value, else the
+    // secrets.h fallback): the deferred save writes only what differs
+    bool ntm_saved_enabled;
+    uint16_t ntm_saved_start;
+    uint16_t ntm_saved_end;
+    bool ntm_rewrite_window;     // stored window was invalid: write both times
+    bool ntm_save_pending;
+    unsigned long ntm_changed_ms;
     
     // Runtime state
     bool screen_is_on;
@@ -84,6 +103,7 @@ private:
     // Helper functions
     bool isInNightTimeWindow();
     void updateNightTimeState();
+    void resyncNightTimeState();   // after a setter: window state without the edges
     void turnScreenOn();
     void turnScreenOff();
     void updatePWM();              // V3 software PWM update via I2C
@@ -91,6 +111,9 @@ private:
     void setPWMPin(bool state);    // V3: Set EXIO5 high or low via I2C
     void setHardwareBrightness(uint8_t percent, bool verbose = true);  // V4: Write to CH32V003 PWM register
     void loadBrightness();         // from NVS, DIMMING_DEFAULT_BRIGHTNESS if none stored
+    void loadNightMode();          // from NVS, secrets.h values for missing/invalid keys
+    void saveNightModeIfDue();     // deferred save, called at the top of loop()
+    void noteNightModeChange();
 };
 
 } // namespace comfoair

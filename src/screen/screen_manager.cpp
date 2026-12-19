@@ -1,6 +1,8 @@
 #include "screen_manager.h"
 #include "../board_config.h"
 #include "../secrets.h"
+#include "night_window.h"
+#include "brightness_limits.h"
 #include <time.h>
 #include <Preferences.h>
 
@@ -14,6 +16,15 @@
 // Brightness set on the performance screen, kept across reboots
 static const char* PREFS_NAMESPACE = "comfosense";
 static const char* PREFS_KEY_BRIGHTNESS = "brightness";
+// Night mode set on the settings screen, same namespace
+static const char* PREFS_KEY_NTM_ON = "ntm_on";
+// Window in minutes of the day (UShort). The keys "ntm_start" / "ntm_end" of
+// early 1.8.0 builds held hours: they are no longer read or written, so an
+// hour can never be taken for minutes.
+static const char* PREFS_KEY_NTM_START = "ntm_start_m";
+static const char* PREFS_KEY_NTM_END = "ntm_end_m";
+// A run of stepper taps is one NVS write: saved this long after the last change
+static const unsigned long NTM_SAVE_DELAY_MS = 3000;
 
 namespace comfoair {
 
@@ -34,9 +45,15 @@ ScreenManager::ScreenManager()
                              // Flicker-free with R40=0Ω (no filtering), range is limited by R36
       ntm_enabled(NTM_ENABLED),
       permanent_ntm(NTM_PERMANENT),
-      ntm_start_hour(NTM_START_HOUR),
-      ntm_end_hour(NTM_END_HOUR),
+      ntm_start_min(NTM_START_HOUR * 60),
+      ntm_end_min(NTM_END_HOUR * 60),
       wake_duration_ms(NTM_WAKE_DURATION_SEC * 1000UL),
+      ntm_saved_enabled(NTM_ENABLED),
+      ntm_saved_start(NTM_START_HOUR * 60),
+      ntm_saved_end(NTM_END_HOUR * 60),
+      ntm_rewrite_window(false),
+      ntm_save_pending(false),
+      ntm_changed_ms(0),
       screen_is_on(true),
       in_night_time_window(false),
       last_touch_time(0),
@@ -58,6 +75,7 @@ void ScreenManager::begin(void (*backlightControlFn)(bool on),
     Serial.printf("IO Output State: 0x%02X\n", io_output_state);
 
     loadBrightness();
+    loadNightMode();
     
     // ================================================================
     // DIMMING CONFIGURATION — version-aware
@@ -121,7 +139,8 @@ void ScreenManager::begin(void (*backlightControlFn)(bool on),
         if (permanent_ntm) {
             Serial.println("NTM Mode: PERMANENT (always active)");
         } else {
-            Serial.printf("NTM Window: %02d:00 to %02d:00\n", ntm_start_hour, ntm_end_hour);
+            Serial.printf("NTM Window: %02d:%02d to %02d:%02d\n", ntm_start_min / 60, ntm_start_min % 60,
+                          ntm_end_min / 60, ntm_end_min % 60);
         }
         Serial.printf("Wake Duration: %lu seconds\n", wake_duration_ms / 1000);
     }
@@ -131,6 +150,9 @@ void ScreenManager::begin(void (*backlightControlFn)(bool on),
 }
 
 void ScreenManager::loop() {
+    // Before everything else: the NTM part below returns early in several places
+    saveNightModeIfDue();
+
     // ================================================================
     // V3 SOFTWARE PWM — must be called every loop iteration
     // V4: No processing needed — CH32V003 handles PWM in hardware
@@ -348,6 +370,7 @@ void ScreenManager::setScreenOn(bool on) {
 
 void ScreenManager::setBrightness(uint8_t brightness) {
     if (brightness > 100) brightness = 100;
+    if (brightness < BRIGHTNESS_MIN_PERCENT) brightness = BRIGHTNESS_MIN_PERCENT;
     
     if (current_brightness != brightness) {
         current_brightness = brightness;
@@ -373,6 +396,9 @@ void ScreenManager::loadBrightness() {
         prefs.end();
     }
     if (value > 100) value = 100;
+    // A value stored before the minimum existed (slider at 0): raised to it.
+    // DIMMING_DEFAULT_BRIGHTNESS is used as written (owner's configuration).
+    if (stored && value < BRIGHTNESS_MIN_PERCENT) value = BRIGHTNESS_MIN_PERCENT;
     current_brightness = value;
     saved_brightness = value;
     Serial.printf("Brightness: %d%% (%s)\n", value, stored ? "saved" : "default");
@@ -380,6 +406,8 @@ void ScreenManager::loadBrightness() {
 
 void ScreenManager::saveBrightness() {
     if (current_brightness == saved_brightness) return;
+    // Below the minimum only as the untouched secrets.h default: not stored
+    if (current_brightness < BRIGHTNESS_MIN_PERCENT) return;
 
     Preferences prefs;
     if (!prefs.begin(PREFS_NAMESPACE, false)) {
@@ -398,8 +426,18 @@ void ScreenManager::saveBrightness() {
 }
 
 void ScreenManager::setNightTimeModeEnabled(bool enabled) {
+    if (enabled == ntm_enabled) return;
     ntm_enabled = enabled;
     Serial.printf("[NTM] Mode %s\n", enabled ? "ENABLED" : "DISABLED");
+
+    if (enabled) {
+        // in_night_time_window may be stale from before it was switched off
+        resyncNightTimeState();
+    } else if (!screen_is_on) {
+        // loop() leaves the screen alone while NTM is off: never leave it dark
+        turnScreenOn();
+    }
+    noteNightModeChange();
 }
 
 void ScreenManager::setPermanentNightMode(bool permanent) {
@@ -407,11 +445,16 @@ void ScreenManager::setPermanentNightMode(bool permanent) {
     Serial.printf("[NTM] Permanent mode: %s\n", permanent ? "YES" : "NO");
 }
 
-void ScreenManager::setNightTimeWindow(uint8_t start_hour, uint8_t end_hour) {
-    ntm_start_hour = start_hour % 24;
-    ntm_end_hour = end_hour % 24;
-    Serial.printf("[NTM] Night window updated: %02d:00 to %02d:00\n", 
-                  ntm_start_hour, ntm_end_hour);
+void ScreenManager::setNightTimeWindow(uint16_t start_min, uint16_t end_min) {
+    start_min %= NIGHT_MINUTES_PER_DAY;
+    end_min %= NIGHT_MINUTES_PER_DAY;
+    if (start_min == ntm_start_min && end_min == ntm_end_min) return;
+    ntm_start_min = start_min;
+    ntm_end_min = end_min;
+    Serial.printf("[NTM] Night window updated: %02d:%02d to %02d:%02d\n",
+                  ntm_start_min / 60, ntm_start_min % 60, ntm_end_min / 60, ntm_end_min % 60);
+    if (ntm_enabled) resyncNightTimeState();
+    noteNightModeChange();
 }
 
 void ScreenManager::setWakeDuration(uint32_t duration_ms) {
@@ -430,17 +473,9 @@ bool ScreenManager::isInNightTimeWindow() {
     time(&now);
     localtime_r(&now, &timeinfo);
     
-    uint8_t current_hour = timeinfo.tm_hour;
-    
-    // Handle time windows that cross midnight
-    if (ntm_start_hour <= ntm_end_hour) {
-        // Normal window: e.g., 22:00 to 06:00 same day
-        // This is actually unusual - typically crosses midnight
-        return (current_hour >= ntm_start_hour && current_hour < ntm_end_hour);
-    } else {
-        // Window crosses midnight: e.g., 22:00 to 06:00 (next day)
-        return (current_hour >= ntm_start_hour || current_hour < ntm_end_hour);
-    }
+    // Minutes of the day. Crossing midnight (22:30 -> 06:30) or not
+    // (01:00 -> 05:00); start == end is empty
+    return night_in_window(timeinfo.tm_hour * 60 + timeinfo.tm_min, ntm_start_min, ntm_end_min) != 0;
 }
 
 void ScreenManager::updateNightTimeState() {
@@ -462,6 +497,99 @@ void ScreenManager::updateNightTimeState() {
             Serial.println("[NTM] Turning screen on (day time)");
             turnScreenOn();
         }
+    }
+}
+
+// A setter changed the window or switched NTM on: take the window state as it
+// is now WITHOUT the edges of updateNightTimeState(). Entering the window that
+// way must not blank the screen under the finger that just changed the
+// setting: the wake timer starts instead and loop() switches the screen off
+// after wake_duration_ms. Leaving it is handled by loop() (screen on outside
+// the window).
+void ScreenManager::resyncNightTimeState() {
+    in_night_time_window = isInNightTimeWindow();
+    if ((in_night_time_window || permanent_ntm) && screen_is_on) {
+        last_touch_time = millis();
+        if (last_touch_time == 0) last_touch_time = 1;  // 0 = "no wake timer"
+    }
+}
+
+void ScreenManager::noteNightModeChange() {
+    ntm_save_pending = true;
+    ntm_changed_ms = millis();
+}
+
+void ScreenManager::loadNightMode() {
+    Preferences prefs;
+    bool enabled = NTM_ENABLED;
+    // secrets.h holds whole hours; the window is kept in minutes of the day
+    const uint16_t default_start = NTM_START_HOUR * 60;
+    const uint16_t default_end = NTM_END_HOUR * 60;
+    uint16_t start = default_start;
+    uint16_t end = default_end;
+    bool stored = false;
+    if (prefs.begin(PREFS_NAMESPACE, false)) {
+        if (prefs.isKey(PREFS_KEY_NTM_ON)) { enabled = prefs.getBool(PREFS_KEY_NTM_ON, NTM_ENABLED); stored = true; }
+        if (prefs.isKey(PREFS_KEY_NTM_START)) { start = prefs.getUShort(PREFS_KEY_NTM_START, default_start); stored = true; }
+        if (prefs.isKey(PREFS_KEY_NTM_END)) { end = prefs.getUShort(PREFS_KEY_NTM_END, default_end); stored = true; }
+        prefs.end();
+    }
+    // The secrets.h window is always accepted (start == end there is an empty
+    // window, as before); anything else must be a valid window
+    if ((start != default_start || end != default_end) && !night_window_valid(start, end)) {
+        Serial.printf("[NTM] Stored window %u to %u (minutes) invalid - using secrets.h\n",
+                      (unsigned)start, (unsigned)end);
+        start = default_start;
+        end = default_end;
+        ntm_rewrite_window = true;   // what is stored is not what is used
+    }
+    ntm_enabled = enabled;
+    ntm_start_min = start;
+    ntm_end_min = end;
+    ntm_saved_enabled = enabled;
+    ntm_saved_start = start;
+    ntm_saved_end = end;
+    Serial.printf("NTM settings: %s, %02d:%02d to %02d:%02d (%s)\n", enabled ? "on" : "off",
+                  start / 60, start % 60, end / 60, end % 60, stored ? "saved" : "secrets.h");
+}
+
+void ScreenManager::saveNightModeIfDue() {
+    if (!ntm_save_pending || millis() - ntm_changed_ms < NTM_SAVE_DELAY_MS) return;
+    ntm_save_pending = false;
+
+    // A key is written only if begin() would read back something else.
+    // Changed and changed back = nothing to write.
+    bool write_on = ntm_enabled != ntm_saved_enabled;
+    bool write_start = ntm_rewrite_window || ntm_start_min != ntm_saved_start;
+    bool write_end = ntm_rewrite_window || ntm_end_min != ntm_saved_end;
+    if (!write_on && !write_start && !write_end) return;
+
+    Preferences prefs;
+    if (!prefs.begin(PREFS_NAMESPACE, false)) {
+        Serial.println("[NTM] Could not open NVS - night mode not saved");
+        return;
+    }
+    bool ok = true;
+    if (write_on) {
+        if (prefs.putBool(PREFS_KEY_NTM_ON, ntm_enabled) == 1) ntm_saved_enabled = ntm_enabled;
+        else ok = false;
+    }
+    if (write_start) {
+        if (prefs.putUShort(PREFS_KEY_NTM_START, ntm_start_min) == 2) ntm_saved_start = ntm_start_min;
+        else ok = false;
+    }
+    if (write_end) {
+        if (prefs.putUShort(PREFS_KEY_NTM_END, ntm_end_min) == 2) ntm_saved_end = ntm_end_min;
+        else ok = false;
+    }
+    prefs.end();
+
+    if (ok) {
+        ntm_rewrite_window = false;
+        Serial.printf("[NTM] Saved: %s, %02d:%02d to %02d:%02d\n", ntm_enabled ? "on" : "off",
+                      ntm_start_min / 60, ntm_start_min % 60, ntm_end_min / 60, ntm_end_min % 60);
+    } else {
+        Serial.println("[NTM] Writing NVS failed - night mode not saved");
     }
 }
 
