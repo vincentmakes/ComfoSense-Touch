@@ -10,8 +10,11 @@
 // after any rotation, pressed or not). Reports LEFT or RIGHT at most once per
 // press, as soon as the finger has moved at least MIN_DX horizontally from
 // where it went down, at least twice as far horizontally as vertically, within
-// MAX_MS of the press. A press can be blocked (it started on the brightness
-// slider, or while the screen was off): it then never reports a swipe.
+// MAX_MS of the press. The same movement made after MAX_MS is reported once as
+// SLOW_DRAG: it changes no page, but the caller must still cancel the click,
+// or a drag that started on a button would press it. A press can be blocked
+// (it started on the brightness slider, or while the screen was off): it then
+// reports nothing at all. At most one of LEFT / RIGHT / SLOW_DRAG per press.
 //
 // LVGL's own gesture detection (LV_EVENT_GESTURE) is not used: it restarts its
 // sum whenever one read moves less than 3 px, and lvgl_touch_read_cb is polled
@@ -33,7 +36,8 @@ class SwipeDetector {
     NONE,
     PRESS_STARTED,  // a new press began at this sample: decide on blockPress()
     SWIPE_LEFT,     // finger moved right to left
-    SWIPE_RIGHT     // finger moved left to right
+    SWIPE_RIGHT,    // finger moved left to right
+    SLOW_DRAG       // horizontal drag slower than MAX_MS: no page, but no click
   };
 
   SwipeDetector() : active_(false), done_(false), start_x_(0), start_y_(0), start_ms_(0) {}
@@ -56,11 +60,6 @@ class SwipeDetector {
 
     if (done_) return NONE;
 
-    if (now_ms - start_ms_ > MAX_MS) {
-      done_ = true;  // too slow: the rest of this press is not a swipe
-      return NONE;
-    }
-
     int32_t dx = (int32_t)x - start_x_;
     int32_t dy = (int32_t)y - start_y_;
     int32_t adx = dx < 0 ? -dx : dx;
@@ -68,6 +67,7 @@ class SwipeDetector {
 
     if (adx >= MIN_DX && adx >= 2 * ady) {
       done_ = true;
+      if (now_ms - start_ms_ > MAX_MS) return SLOW_DRAG;
       return dx < 0 ? SWIPE_LEFT : SWIPE_RIGHT;
     }
     return NONE;
@@ -80,7 +80,7 @@ class SwipeDetector {
 
  private:
   bool active_;            // finger down
-  bool done_;              // this press reported a swipe, timed out or was blocked
+  bool done_;              // this press reported a swipe or slow drag, or was blocked
   int16_t start_x_;
   int16_t start_y_;
   unsigned long start_ms_;

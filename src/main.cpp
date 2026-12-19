@@ -364,15 +364,19 @@ static void lvgl_touch_read_cb(lv_indev_t *indev, lv_indev_data_t *data) {
     case comfoair::SwipeDetector::SWIPE_RIGHT:
       page = GUI_PAGE_MAIN;
       break;
+    case comfoair::SwipeDetector::SLOW_DRAG:
+      // Too slow to change page, but still a drag, not a tap
+      lv_indev_wait_release(indev);
+      return;
     default:
       return;
   }
 
-  if (GUI_request_page(page)) {
-    // The finger is still down on whatever the swipe started on (plus,
-    // minus, BOOST, mode, dropdown): no click for it on release
-    lv_indev_wait_release(indev);
-  }
+  // Every swipe, also one towards a page that does not exist: the finger is
+  // still down on whatever it started on (plus, minus, BOOST, mode,
+  // dropdown), and that must not get a click on release
+  GUI_request_page(page);
+  lv_indev_wait_release(indev);
 }
 
 // ============================================================================

@@ -21,8 +21,8 @@ static int checks = 0;
 
 // Moves the finger in a straight line from (x0,y0) to (x1,y1) over
 // [t0, t1], one sample every 5 ms, each sample read twice (as the firmware
-// polls faster than the GT911 delivers). Returns the first swipe reported,
-// NONE if there was none; fails if more than one was reported.
+// polls faster than the GT911 delivers). Returns the first swipe or slow drag
+// reported, NONE if there was none; fails if more than one was reported.
 static S::Result drag(S &s, int x0, int y0, int x1, int y1, unsigned long t0, unsigned long t1) {
   S::Result seen = S::NONE;
   unsigned long steps = (t1 - t0) / 5;
@@ -33,7 +33,7 @@ static S::Result drag(S &s, int x0, int y0, int x1, int y1, unsigned long t0, un
     unsigned long t = t0 + i * 5;
     for (int rep = 0; rep < 2; rep++) {
       S::Result r = s.update(true, x, y, t);
-      if (r == S::SWIPE_LEFT || r == S::SWIPE_RIGHT) {
+      if (r == S::SWIPE_LEFT || r == S::SWIPE_RIGHT || r == S::SLOW_DRAG) {
         CHECK(seen == S::NONE);
         seen = r;
       }
@@ -98,15 +98,51 @@ int main() {
     CHECK(t.update(true, 172, 135, 105) == S::SWIPE_RIGHT);  // dx 72 >= 2 * 35
   }
 
-  TEST("too slow: no swipe, also not later in the same press");
+  TEST("too slow: reported once as a slow drag, nothing else in that press");
   {
     S s = pressedAt(400, 240, 0);
     CHECK(s.update(true, 380, 240, 650) == S::NONE);
-    CHECK(s.update(true, 330, 240, 701) == S::NONE);   // 70 px, but after 700 ms
+    CHECK(s.update(true, 330, 240, 701) == S::SLOW_DRAG);  // 70 px, but after 700 ms
+    CHECK(s.update(true, 330, 240, 702) == S::NONE);       // same sample read again
     CHECK(s.update(true, 100, 240, 900) == S::NONE);
-    CHECK(s.update(false, 100, 240, 905) == S::NONE);
+    CHECK(s.update(true, 500, 240, 950) == S::NONE);       // and back: still nothing
+    CHECK(s.update(false, 500, 240, 955) == S::NONE);
     CHECK(s.update(true, 400, 240, 1000) == S::PRESS_STARTED);
     CHECK(s.update(true, 300, 240, 1100) == S::SWIPE_LEFT);
+  }
+
+  TEST("slow drag in either direction, reached only after the time limit");
+  {
+    S s = pressedAt(100, 240, 0);
+    CHECK(drag(s, 100, 240, 170, 240, 0, 1000) == S::SLOW_DRAG);  // 70 px in 1 s: 60 px at 857 ms
+    S t = pressedAt(400, 240, 0);
+    CHECK(drag(t, 400, 240, 330, 245, 0, 1000) == S::SLOW_DRAG);  // the same to the left
+  }
+
+  TEST("held still, then a quick horizontal move: slow drag");
+  {
+    S s = pressedAt(275, 432, 0);
+    CHECK(s.update(true, 275, 432, 800) == S::NONE);
+    CHECK(s.update(true, 200, 432, 850) == S::SLOW_DRAG);
+  }
+
+  TEST("slow vertical or diagonal drag, slow short drag, long still press: nothing");
+  {
+    S s = pressedAt(240, 50, 0);
+    CHECK(drag(s, 240, 50, 260, 400, 0, 1500) == S::NONE);       // dropdown list scrolling
+    S t = pressedAt(100, 100, 0);
+    CHECK(drag(t, 100, 100, 300, 300, 0, 1500) == S::NONE);
+    S u = pressedAt(300, 240, 0);
+    CHECK(drag(u, 300, 240, 245, 250, 0, 1500) == S::NONE);       // 55 px: a sloppy tap
+    S v = pressedAt(300, 240, 0);
+    CHECK(drag(v, 300, 240, 302, 241, 0, 3000) == S::NONE);       // long press
+  }
+
+  TEST("blocked press: no slow drag either");
+  {
+    S s = pressedAt(100, 100, 0);
+    s.blockPress();
+    CHECK(drag(s, 100, 100, 400, 100, 0, 1500) == S::NONE);
   }
 
   TEST("exactly at the time limit still counts");
