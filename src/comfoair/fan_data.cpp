@@ -109,6 +109,8 @@ void FanDataManager::updateDisplay() {
         d.heat_recovery = roundClamped(v, 0, 100);
         d.valid |= GUI_FAN_HEAT_RECOVERY;
     }
+
+    GUI_update_fan_data(&d);
 }
 
 } // namespace comfoair

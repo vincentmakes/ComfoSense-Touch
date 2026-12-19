@@ -175,6 +175,8 @@ void GUI_initScreen__screen () {
       lv_obj_set_style_text_font( GUI_Label__screen__boosttimer, &defaultsmall_1, LV_PART_MAIN );
       lv_obj_add_flag( GUI_Label__screen__boosttimer, LV_OBJ_FLAG_HIDDEN );  // Hidden by default
 
+     // Page dots between the fan and the bottom panel: this is page 1 of 2
+     GUI_create_page_dots( GUI_Screen__screen, 224, 374, 0 );
 
     GUI_initScreenStyles__screen();
     GUI_initScreenTexts__screen();

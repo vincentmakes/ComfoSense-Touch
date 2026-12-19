@@ -41,11 +41,20 @@ extern lv_obj_t*  GUI_Dropdown__screen__modedropdown;
 extern lv_obj_t*  GUI_Button__screen__centerfan;
 extern lv_obj_t*  GUI_Label__screen__boosttimer;  // NEW: Label for boost timer display
 
+// Performance screen (swipe left from the main screen)
+extern lv_obj_t* GUI_Screen__advanced;
+extern lv_obj_t*  GUI_Panel__advanced__brightness;    // a drag starting here never changes page
+extern lv_obj_t*   GUI_Slider__advanced__brightness;
+
 
 // Screen-specific function declarations
 void GUI_initScreen__screen ();
 void GUI_initScreenTexts__screen ();
 void GUI_initScreenStyles__screen ();
+void GUI_initScreen__advanced (void);
+
+// Page indicator: two 8 px dots at (x, y), dot `active` (0 or 1) at full opacity
+void GUI_create_page_dots(lv_obj_t* parent, int32_t x, int32_t y, int active);
 
 extern lv_style_t GUI_Style__class_IjzeXjGNl2hqzr__;
 extern lv_style_t GUI_Style__class_YGYDXpOgt1PZ82__;
@@ -158,6 +167,27 @@ typedef struct {
     int32_t  heat_recovery;    // %
     float    supply_air_temp;  // °C
 } GUI_FanData_t;
+
+// Performance screen: shows the values (any time; redrawn only while shown)
+void GUI_update_fan_data(const GUI_FanData_t* data);
+// Brightness slider from the screen manager; call after ScreenManager::begin()
+void GUI_advanced_init_brightness(void);
+
+// Page navigation (Behaviour/GUI_Navigation.c)
+typedef enum {
+    GUI_PAGE_MAIN = 0,
+    GUI_PAGE_ADVANCED = 1
+} GUI_Page_t;
+// From the touch callback: ask for a page. False if it is already shown or
+// asked for. The screen is loaded by GUI_process_navigation().
+bool GUI_request_page(GUI_Page_t page);
+// From loop(), right after lv_timer_handler()
+void GUI_process_navigation(void);
+// A press at (x, y) on the active screen hits an object flagged
+// LV_OBJ_FLAG_USER_1 (brightness panel and slider): no swipe for that press
+bool GUI_swipe_blocked_at(int32_t x, int32_t y);
+// From the touch callback while a finger is down (idle return timer)
+void GUI_navigation_note_touch(void);
 
 // Screen backlight, provided by main.cpp (ScreenManager). Brightness 0-100.
 uint8_t screen_get_brightness(void);

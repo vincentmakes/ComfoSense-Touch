@@ -29,6 +29,7 @@
 #include "time/time_manager.h"
 #include "lvgl.h"
 #include "ui/GUI.h"
+#include "ui/swipe_detector.h"
 
 
 // Add counter at top of main.cpp
@@ -247,7 +248,7 @@ static void lvgl_flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px
   lv_display_flush_ready(disp);
 }
 
-static void lvgl_touch_read_cb(lv_indev_t *indev, lv_indev_data_t *data) {
+static void touch_read_state(lv_indev_t *indev, lv_indev_data_t *data) {
   static int16_t last_x = 0;
   static int16_t last_y = 0;
   static bool touch_active = false;
@@ -333,6 +334,45 @@ static void lvgl_touch_read_cb(lv_indev_t *indev, lv_indev_data_t *data) {
   data->state = LV_INDEV_STATE_RELEASED;
   data->point.x = last_x;
   data->point.y = last_y;
+}
+
+// Swipe left / right changes page (main screen <-> performance screen).
+// Recognised here from the final coordinates rather than with LVGL's gesture
+// event, see swipe_detector.h. The page is loaded later from loop().
+static comfoair::SwipeDetector swipe_detector;
+
+static void lvgl_touch_read_cb(lv_indev_t *indev, lv_indev_data_t *data) {
+  // Before touch_read_state(): a touch that wakes the screen turns it on there
+  bool screen_was_on = !screenMgr || screenMgr->isScreenOn();
+
+  touch_read_state(indev, data);
+
+  bool pressed = (data->state == LV_INDEV_STATE_PRESSED);
+  if (pressed) GUI_navigation_note_touch();
+
+  GUI_Page_t page = GUI_PAGE_MAIN;
+  switch (swipe_detector.update(pressed, data->point.x, data->point.y, millis())) {
+    case comfoair::SwipeDetector::PRESS_STARTED:
+      // No swipe from a press that woke the screen or started on the brightness slider
+      if (!screen_was_on || GUI_swipe_blocked_at(data->point.x, data->point.y)) {
+        swipe_detector.blockPress();
+      }
+      return;
+    case comfoair::SwipeDetector::SWIPE_LEFT:
+      page = GUI_PAGE_ADVANCED;
+      break;
+    case comfoair::SwipeDetector::SWIPE_RIGHT:
+      page = GUI_PAGE_MAIN;
+      break;
+    default:
+      return;
+  }
+
+  if (GUI_request_page(page)) {
+    // The finger is still down on whatever the swipe started on (plus,
+    // minus, BOOST, mode, dropdown): no click for it on release
+    lv_indev_wait_release(indev);
+  }
 }
 
 // ============================================================================
@@ -803,6 +843,7 @@ void setup() {
   // ========================================================================
   if (hasDisplay()) {
     screenMgr->begin(control_backlight, io_expander_write);
+    GUI_advanced_init_brightness();  // slider shows the brightness read from NVS
   } else {
     // Still initialize screen manager but with null callbacks (no hardware control)
     screenMgr->begin(nullptr, nullptr);
@@ -1025,6 +1066,9 @@ void loop() {
   if (hasDisplay()) {
     // ✅ PRIORITY 1: LVGL timer handler (MUST be called frequently)
     lv_timer_handler();
+
+    // Page change asked for by a swipe, idle / night mode return to the main screen
+    GUI_process_navigation();
     
     // ✅ PRIORITY 2: Process display refreshes (instant for button presses)
     GUI_process_display_refresh();
