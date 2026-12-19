@@ -42,6 +42,7 @@ namespace comfoair {
       void requestTempProfile();       // PDOID 67  - Temperature profile
       void requestFanSpeed();          // PDOID 65  - Fan speed (preset 0-3)
       void requestBypassState();       // PDOID 227 - Bypass opening (%)
+      void requestEnergyYtd(bool avoided_heating);  // PDOID 214 (true) or 129 (false)
       
     private:
       CAN_FRAME canMessage;

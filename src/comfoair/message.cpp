@@ -719,6 +719,33 @@ namespace comfoair {
   }
 
 
+  // ============================================================================
+  // Request the yearly energy counters for the performance screen. Both are
+  // only sent by the unit on change (a few times an hour at most).
+  // ============================================================================
+  static bool requestPdo(uint32_t id, const char* what) {
+    CAN_FRAME rtr_message;
+    rtr_message.id = id;
+    rtr_message.extended = true;
+    rtr_message.rtr = true;
+    rtr_message.length = 0;
+    memset(rtr_message.data.byte, 0, 8);
+
+    bool success = CAN0.sendFrame(rtr_message);
+    Serial.printf("ComfoMessage: %s request %s (RTR to 0x%08X)\n", what,
+                  success ? "sent" : "failed, not queued", (unsigned int)id);
+    return success;
+  }
+
+  bool ComfoMessage::requestPowerConsumptionYtd() {
+    return requestPdo(0x00204041, "Power consumption YTD");  // (129 << 14) | 0x41
+  }
+
+  bool ComfoMessage::requestAvoidedHeatingYtd() {
+    return requestPdo(0x00358041, "Avoided heating YTD");    // (214 << 14) | 0x41
+  }
+
+
   bool ComfoMessage::setTime(uint32_t secondsSince2000) {
     Serial.printf("ComfoMessage: Setting device time to %u seconds since 2000-01-01\n", secondsSince2000);
     

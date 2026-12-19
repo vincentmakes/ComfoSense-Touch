@@ -61,6 +61,9 @@ int FanDataManager::fieldFor(const char* name) {
         { "post_heater_temp_after",    SUPPLY_TEMP },  // supply air, after the post heater
         { "extract_air_temp",          EXTRACT_TEMP },
         { "outdoor_air_temp",          OUTDOOR_TEMP },
+        { "ah_actual",                 HEAT_SAVED },      // PDO 213, W (decoded /100)
+        { "power_consumption_ytd",     ENERGY_YTD },      // PDO 129, kWh
+        { "ah_ytd",                    HEAT_SAVED_YTD },  // PDO 214, kWh
     };
     for (size_t i = 0; i < sizeof(NAMES) / sizeof(NAMES[0]); i++) {
         if (strcmp(name, NAMES[i].name) == 0) return NAMES[i].field;
@@ -92,6 +95,9 @@ void FanDataManager::updateDisplay() {
     if (has(POWER))        { d.power        = roundClamped(values[POWER], 0, 9999);        d.valid |= GUI_FAN_POWER; }
     if (has(BYPASS))       { d.bypass_open  = roundClamped(values[BYPASS], 0, 100);        d.valid |= GUI_FAN_BYPASS; }
     if (has(SUPPLY_TEMP))  { d.supply_air_temp = values[SUPPLY_TEMP];                      d.valid |= GUI_FAN_SUPPLY_TEMP; }
+    if (has(HEAT_SAVED))   { d.heat_saved   = roundClamped(values[HEAT_SAVED], 0, 99999);  d.valid |= GUI_FAN_HEAT_SAVED; }
+    if (has(ENERGY_YTD))   { d.energy_used_ytd = roundClamped(values[ENERGY_YTD], 0, 99999);   d.valid |= GUI_FAN_ENERGY_YTD; }
+    if (has(HEAT_SAVED_YTD)) { d.heat_saved_ytd = roundClamped(values[HEAT_SAVED_YTD], 0, 99999); d.valid |= GUI_FAN_HEAT_SAVED_YTD; }
 
     float v;
     if (has(POWER) && has(SUPPLY_FLOW) && has(EXHAUST_FLOW) &&

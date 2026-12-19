@@ -7,7 +7,8 @@
 // PERFORMANCE SCREEN - reached by swiping left on the main screen
 //
 // Two fan cards (duty arc, flow, rpm) and a grid of tiles (power, specific
-// power, flow balance, bypass, heat recovery, supply air). Built once at
+// power, flow balance, bypass, heat recovery, supply air; heat saved now,
+// energy used and heat saved this year). Built once at
 // start-up and never deleted. Values show "--" until reported;
 // GUI_update_fan_data() sets them, whether or not this screen is shown.
 //
@@ -22,25 +23,26 @@
 // Fan cards, side by side below the header
 #define CARD_Y          52
 #define CARD_W          225
-#define CARD_H          188
+#define CARD_H          196
 #define CARD_RADIUS     20
 static const int32_t card_x[2] = { 9, 246 };   // supply, exhaust
 // Inside a card: offsets from its top
-#define CARD_ARC_Y      26
-#define CARD_FLOW_Y     64
-#define CARD_UNIT_Y     104
-#define CARD_DUTY_Y     134
-#define CARD_RPM_Y      164
+#define CARD_ARC_Y      30
+#define CARD_FLOW_Y     68
+#define CARD_UNIT_Y     108
+#define CARD_DUTY_Y     138
+#define CARD_RPM_Y      170
 
 // Tiles, TILE_ROWS rows of three below the cards
-#define TILE_ROWS       2
+#define TILE_ROWS       3
 #define TILE_W          148
-#define TILE_H          54
+#define TILE_H          66
 #define TILE_RADIUS     14
-#define TILE_Y0         248     // top of the first row
-#define TILE_PITCH_Y    62      // row to row
-#define TILE_LABEL_Y    6       // inside a tile
-#define TILE_VALUE_Y    23
+#define TILE_Y0         256     // top of the first row (rows at 256, 330, 404)
+#define TILE_PITCH_Y    74      // row to row
+#define TILE_LABEL_Y    8       // inside a tile
+#define TILE_VALUE_Y    30
+#define TILE_INNER_W    (TILE_W - 2 * 10)   // value + unit clip here (unit first)
 static const int32_t tile_x[3] = { 9, 166, 323 };
 
 static const char* const NO_VALUE = "--";
@@ -68,6 +70,9 @@ enum {
     TILE_BYPASS,
     TILE_HEAT_RECOVERY,
     TILE_SUPPLY_AIR,
+    TILE_HEAT_SAVED,
+    TILE_ENERGY_YTD,
+    TILE_HEAT_SAVED_YTD,
     TILE_COUNT
 };
 
@@ -83,6 +88,10 @@ static const tile_def_t tile_defs[TILE_COUNT] = {
     [TILE_BYPASS]         = { "BYPASS",         "% open" },
     [TILE_HEAT_RECOVERY]  = { "HEAT RECOVERY",  "%" },
     [TILE_SUPPLY_AIR]     = { "SUPPLY AIR",     NULL },
+    // "SAVED THIS YEAR" is 128 px in montserrat 14, the tile's whole inner width
+    [TILE_HEAT_SAVED]     = { "HEAT SAVED",     "W" },
+    [TILE_ENERGY_YTD]     = { "USED / YEAR",    "kWh" },
+    [TILE_HEAT_SAVED_YTD] = { "SAVED / YEAR",   "kWh" },
 };
 
 _Static_assert(TILE_COUNT == 3 * TILE_ROWS, "tile_defs[] must fill TILE_ROWS rows of three");
@@ -150,8 +159,11 @@ static void create_tile(tile_t* tile, int32_t x, int32_t y, const tile_def_t* de
 
     // Bottoms aligned; the unit's 2 px bottom padding puts both on one
     // baseline (font_1: 5 px below the baseline, defaultsmall_1: 3 px)
+    // Never wider than the tile's inner width: a long value pushes the unit
+    // out, where the row clips it; the number comes first and stays whole
     lv_obj_t* row = GUI_create_row(panel, 5, LV_FLEX_ALIGN_END);
     lv_obj_set_pos(row, 10, TILE_VALUE_Y);
+    lv_obj_set_style_max_width(row, TILE_INNER_W, LV_PART_MAIN | LV_STATE_DEFAULT);
     strcpy(tile->text, NO_VALUE);
     tile->value = GUI_create_label(row, &font_1, GUI_COLOR_WHITE, tile->text);
     if (def->unit != NULL) {
@@ -254,6 +266,15 @@ void GUI_update_fan_data(const GUI_FanData_t* d) {
     if (temp > -0.05f && temp < 0.05f) temp = 0.0f;  // no "-0.0"
     snprintf(text, sizeof(text), "%.1f°C", (double)temp);
     changed |= update_tile(TILE_SUPPLY_AIR, (d->valid & GUI_FAN_SUPPLY_TEMP) != 0, text);
+
+    snprintf(text, sizeof(text), "%d", (int)d->heat_saved);
+    changed |= update_tile(TILE_HEAT_SAVED, (d->valid & GUI_FAN_HEAT_SAVED) != 0, text);
+
+    snprintf(text, sizeof(text), "%d", (int)d->energy_used_ytd);
+    changed |= update_tile(TILE_ENERGY_YTD, (d->valid & GUI_FAN_ENERGY_YTD) != 0, text);
+
+    snprintf(text, sizeof(text), "%d", (int)d->heat_saved_ytd);
+    changed |= update_tile(TILE_HEAT_SAVED_YTD, (d->valid & GUI_FAN_HEAT_SAVED_YTD) != 0, text);
 
     // Widgets of a hidden screen are drawn when it is loaded
     if (changed && lv_screen_active() == GUI_Screen__advanced) {

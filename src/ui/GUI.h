@@ -174,7 +174,10 @@ enum {
     GUI_FAN_FLOW_BALANCE   = 1 << 8,
     GUI_FAN_BYPASS         = 1 << 9,
     GUI_FAN_HEAT_RECOVERY  = 1 << 10,
-    GUI_FAN_SUPPLY_TEMP    = 1 << 11
+    GUI_FAN_SUPPLY_TEMP    = 1 << 11,
+    GUI_FAN_HEAT_SAVED     = 1 << 12,
+    GUI_FAN_ENERGY_YTD     = 1 << 13,
+    GUI_FAN_HEAT_SAVED_YTD = 1 << 14
 };
 
 typedef struct {
@@ -191,6 +194,9 @@ typedef struct {
     int32_t  bypass_open;      // %
     int32_t  heat_recovery;    // %
     float    supply_air_temp;  // °C
+    int32_t  heat_saved;       // W, avoided heating now (PDO 213)
+    int32_t  energy_used_ytd;  // kWh, power consumption this year (PDO 129)
+    int32_t  heat_saved_ytd;   // kWh, avoided heating this year (PDO 214)
 } GUI_FanData_t;
 
 // Performance screen: shows the values (any time; redrawn only while shown)

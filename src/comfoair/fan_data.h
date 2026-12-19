@@ -5,7 +5,7 @@
 
 namespace comfoair {
 
-// Fan, power, bypass and temperature values for the performance screen.
+// Fan, power, bypass, temperature and energy values for the performance screen.
 // Fed with every decoded value: from CAN on a wired screen (ComfoAir::loop),
 // from the bridge's MQTT topics in client mode. Keeps the last value of each
 // and whether it was ever reported; derived figures come from FanStats.
@@ -34,8 +34,13 @@ private:
         SUPPLY_TEMP,
         EXTRACT_TEMP,
         OUTDOOR_TEMP,
+        HEAT_SAVED,        // avoided heating now, W
+        ENERGY_YTD,        // power consumption this year, kWh
+        HEAT_SAVED_YTD,    // avoided heating this year, kWh
         FIELD_COUNT
     };
+
+    static_assert(FIELD_COUNT <= 16, "seen has one bit per field");
 
     static const unsigned long DISPLAY_UPDATE_INTERVAL_MS = 1000;
 

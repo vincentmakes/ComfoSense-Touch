@@ -972,7 +972,7 @@ void setup() {
           }
         });
 
-        // Performance screen: fan, power, bypass and supply air values, all
+        // Performance screen: fan, power, bypass, supply air and energy values, all
         // through one callback that takes the value name from the topic
         // (extract and outdoor temperature are forwarded by the callbacks above)
         {
@@ -986,6 +986,9 @@ void setup() {
             MQTT_PREFIX "/power_consumption_current",
             MQTT_PREFIX "/bypass_state",
             MQTT_PREFIX "/post_heater_temp_after",
+            MQTT_PREFIX "/ah_actual",
+            MQTT_PREFIX "/power_consumption_ytd",
+            MQTT_PREFIX "/ah_ytd",
           };
           for (size_t i = 0; i < sizeof(fan_topics) / sizeof(fan_topics[0]); i++) {
             mqtt->subscribeTo(fan_topics[i], [](char const * _1, uint8_t const * _2, int _3) {
