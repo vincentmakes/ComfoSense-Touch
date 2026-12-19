@@ -1,0 +1,54 @@
+#ifndef FAN_DATA_H
+#define FAN_DATA_H
+
+#include <Arduino.h>
+
+namespace comfoair {
+
+// Fan, power, bypass and temperature values for the performance screen.
+// Fed with every decoded value: from CAN on a wired screen (ComfoAir::loop),
+// from the bridge's MQTT topics in client mode. Keeps the last value of each
+// and whether it was ever reported; derived figures come from FanStats.
+// The display is updated at most once a second, only when something changed,
+// and never without a display (headless bridge).
+class FanDataManager {
+public:
+    FanDataManager();
+
+    // name: decoded name (e.g. "supply_fan_flow"), value: its text.
+    // Names this screen does not show are ignored.
+    void onValue(const char* name, const char* value);
+
+    void loop();
+
+private:
+    enum Field {
+        SUPPLY_DUTY,
+        EXHAUST_DUTY,
+        SUPPLY_FLOW,
+        EXHAUST_FLOW,
+        SUPPLY_RPM,
+        EXHAUST_RPM,
+        POWER,
+        BYPASS,
+        SUPPLY_TEMP,
+        EXTRACT_TEMP,
+        OUTDOOR_TEMP,
+        FIELD_COUNT
+    };
+
+    static const unsigned long DISPLAY_UPDATE_INTERVAL_MS = 1000;
+
+    float values[FIELD_COUNT];
+    uint16_t seen;               // bit per Field: reported at least once
+    bool changed;                // something new since the last display update
+    unsigned long last_display_update;
+
+    static int fieldFor(const char* name);  // Field, or -1
+    bool has(Field f) const { return (seen & (1u << f)) != 0; }
+    void updateDisplay();
+};
+
+} // namespace comfoair
+
+#endif

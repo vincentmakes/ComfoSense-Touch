@@ -28,8 +28,16 @@ public:
     // Brightness control (0-100)
     // V3: Adjusts software PWM duty cycle (only works if dimming enabled + R36/R40 soldered)
     // V4: Writes directly to CH32V003 hardware PWM register 0x05 (always works)
+    // Called for every step of the brightness slider: no serial output.
     void setBrightness(uint8_t brightness);
     uint8_t getBrightness() const { return current_brightness; }
+    // Store the current brightness in NVS (read back by begin()); only
+    // written when it differs from the stored value.
+    void saveBrightness();
+    // Dimming works on this board with this configuration
+    bool isDimmingAvailable() const { return dimming_enabled; }
+    // V3: brightness is software PWM driven from loop()
+    bool usesSoftwarePWM() const { return dimming_enabled && !use_hardware_pwm; }
     
     // NTM configuration (call these in setup if needed to override secrets.h)
     void setNightTimeModeEnabled(bool enabled);
@@ -52,6 +60,7 @@ private:
     bool use_hardware_pwm;       // true for V4 (CH32V003), false for V3 (TCA9554)
     uint8_t exio_pwm_pin;        // EXIO pin for software PWM — V3 only (5 = EXIO5)
     uint8_t current_brightness;  // 0-100
+    uint8_t saved_brightness;    // value stored in NVS
     
     // PWM state for V3 software PWM (unused on V4)
     unsigned long last_pwm_update;
@@ -78,9 +87,10 @@ private:
     void turnScreenOn();
     void turnScreenOff();
     void updatePWM();              // V3 software PWM update via I2C
-    void calculatePWMTiming();     // V3: Calculate ON/OFF times based on brightness
+    void calculatePWMTiming(bool verbose = true);  // V3: Calculate ON/OFF times based on brightness
     void setPWMPin(bool state);    // V3: Set EXIO5 high or low via I2C
-    void setHardwareBrightness(uint8_t percent);  // V4: Write to CH32V003 PWM register
+    void setHardwareBrightness(uint8_t percent, bool verbose = true);  // V4: Write to CH32V003 PWM register
+    void loadBrightness();         // from NVS, DIMMING_DEFAULT_BRIGHTNESS if none stored
 };
 
 } // namespace comfoair

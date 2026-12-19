@@ -2,6 +2,7 @@
 #include "../board_config.h"
 #include "../secrets.h"
 #include <time.h>
+#include <Preferences.h>
 
 #include "../serial_logger.h"
 #define Serial LogSerial 
@@ -9,6 +10,10 @@
 
 // EXIO pin definitions for V3 software PWM (1-based, subtract 1 for bit position)
 #define EXIO_PWM 5  // EXIO5 connected to AP3032 FB pin (V3 only)
+
+// Brightness set on the performance screen, kept across reboots
+static const char* PREFS_NAMESPACE = "comfosense";
+static const char* PREFS_KEY_BRIGHTNESS = "brightness";
 
 namespace comfoair {
 
@@ -21,6 +26,7 @@ ScreenManager::ScreenManager()
       use_hardware_pwm(false),
       exio_pwm_pin(EXIO_PWM),
       current_brightness(DIMMING_DEFAULT_BRIGHTNESS),
+      saved_brightness(DIMMING_DEFAULT_BRIGHTNESS),
       last_pwm_update(0),
       pwm_state(false),
       pwm_on_time_us(0),
@@ -50,6 +56,8 @@ void ScreenManager::begin(void (*backlightControlFn)(bool on),
         io_output_state = 0xBF;  // V4: CH32V003 all high EXCEPT BEE_EN (bit 6)
     }
     Serial.printf("IO Output State: 0x%02X\n", io_output_state);
+
+    loadBrightness();
     
     // ================================================================
     // DIMMING CONFIGURATION — version-aware
@@ -268,7 +276,7 @@ void ScreenManager::setPWMPin(bool state) {
     io_write(TCA9554_REG_OUTPUT, io_output_state);
 }
 
-void ScreenManager::calculatePWMTiming() {
+void ScreenManager::calculatePWMTiming(bool verbose) {
     // V3 only: Invert brightness for intuitive control
     // AP3032 FB works opposite: HIGH = darker, LOW = brighter
     // So we invert: user 100 → 0% duty (brightest), user 0 → 100% duty (darkest)
@@ -276,6 +284,7 @@ void ScreenManager::calculatePWMTiming() {
     uint8_t inverted_brightness = 100 - current_brightness;
     pwm_on_time_us = (uint16_t)((inverted_brightness * pwm_period_us) / 100);
     
+    if (!verbose) return;
     Serial.printf("[Dimming V3] Brightness: %d%% -> Inverted: %d%% -> ON time: %dus/%dus (%.1f%% duty)\n",
                   current_brightness, inverted_brightness, pwm_on_time_us, pwm_period_us,
                   (pwm_on_time_us * 100.0f) / pwm_period_us);
@@ -286,7 +295,7 @@ void ScreenManager::calculatePWMTiming() {
 // Single I2C write to CH32V003 register 0x05 — flicker-free, instant
 // ============================================================================
 
-void ScreenManager::setHardwareBrightness(uint8_t percent) {
+void ScreenManager::setHardwareBrightness(uint8_t percent, bool verbose) {
     if (!io_write || !use_hardware_pwm) return;
     
     // V4 CH32V003 PWM → R40 → AP3032 FB pin
@@ -302,6 +311,7 @@ void ScreenManager::setHardwareBrightness(uint8_t percent) {
     uint8_t duty = DUTY_DIM - (uint8_t)(((uint16_t)percent * (DUTY_DIM - DUTY_BRIGHT)) / 100);
     io_write(CH32V003_REG_PWM, duty);
     
+    if (!verbose) return;
     Serial.printf("[Dimming V4] Brightness: %d%% → PWM duty: %d (range %d–%d)\n", 
                   percent, duty, DUTY_BRIGHT, DUTY_DIM);
 }
@@ -342,15 +352,48 @@ void ScreenManager::setBrightness(uint8_t brightness) {
     if (current_brightness != brightness) {
         current_brightness = brightness;
         
+        // While the screen is off the new value is applied by turnScreenOn()
         if (use_hardware_pwm) {
             // V4: One I2C write, done
-            setHardwareBrightness(brightness);
+            if (screen_is_on) setHardwareBrightness(brightness, false);
         } else if (dimming_enabled) {
             // V3: Recalculate software PWM timing
-            calculatePWMTiming();
+            calculatePWMTiming(false);
         }
-        
-        Serial.printf("[Dimming] Brightness changed to %d%%\n", brightness);
+    }
+}
+
+void ScreenManager::loadBrightness() {
+    Preferences prefs;
+    uint8_t value = DIMMING_DEFAULT_BRIGHTNESS;
+    bool stored = false;
+    if (prefs.begin(PREFS_NAMESPACE, false)) {
+        stored = prefs.isKey(PREFS_KEY_BRIGHTNESS);
+        if (stored) value = prefs.getUChar(PREFS_KEY_BRIGHTNESS, DIMMING_DEFAULT_BRIGHTNESS);
+        prefs.end();
+    }
+    if (value > 100) value = 100;
+    current_brightness = value;
+    saved_brightness = value;
+    Serial.printf("Brightness: %d%% (%s)\n", value, stored ? "saved" : "default");
+}
+
+void ScreenManager::saveBrightness() {
+    if (current_brightness == saved_brightness) return;
+
+    Preferences prefs;
+    if (!prefs.begin(PREFS_NAMESPACE, false)) {
+        Serial.println("[Dimming] Could not open NVS - brightness not saved");
+        return;
+    }
+    bool ok = prefs.putUChar(PREFS_KEY_BRIGHTNESS, current_brightness) == 1;
+    prefs.end();
+
+    if (ok) {
+        saved_brightness = current_brightness;
+        Serial.printf("[Dimming] Brightness saved: %d%%\n", current_brightness);
+    } else {
+        Serial.println("[Dimming] Writing NVS failed - brightness not saved");
     }
 }
 

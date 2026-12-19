@@ -21,6 +21,7 @@
 #include "comfoair/filter_data.h"
 #include "comfoair/control_manager.h"
 #include "comfoair/error_data.h"
+#include "comfoair/fan_data.h"
 #include "screen/screen_manager.h"
 #include "mqtt/mqtt.h"
 #include "ota/ota.h"
@@ -73,6 +74,7 @@ comfoair::FilterDataManager *filterData = nullptr;
 comfoair::ControlManager *controlMgr = nullptr;
 comfoair::ErrorDataManager *errorData = nullptr;
 comfoair::ScreenManager *screenMgr = nullptr;
+comfoair::FanDataManager *fanData = nullptr;
 
 // Track current IO expander GPIO output state
 // V3: maps to TCA9554 output register 0x01 (default 0x0E = backlight+LCD+touch on)
@@ -99,6 +101,31 @@ extern "C" {
   
   void control_manager_set_temp_profile(uint8_t profile) {
     if (controlMgr) controlMgr->setTempProfile(profile);
+  }
+
+  // Backlight, for the brightness slider on the performance screen
+  uint8_t screen_get_brightness(void) {
+    return screenMgr ? screenMgr->getBrightness() : DIMMING_DEFAULT_BRIGHTNESS;
+  }
+
+  void screen_set_brightness(uint8_t brightness) {
+    if (screenMgr) screenMgr->setBrightness(brightness);
+  }
+
+  void screen_save_brightness(void) {
+    if (screenMgr) screenMgr->saveBrightness();
+  }
+
+  bool screen_dimming_available(void) {
+    return screenMgr && screenMgr->isDimmingAvailable();
+  }
+
+  bool screen_uses_software_pwm(void) {
+    return screenMgr && screenMgr->usesSoftwarePWM();
+  }
+
+  bool screen_is_on(void) {
+    return !screenMgr || screenMgr->isScreenOn();
   }
 }
 
@@ -708,6 +735,7 @@ void setup() {
   controlMgr = new comfoair::ControlManager();
   errorData = new comfoair::ErrorDataManager();
   screenMgr = new comfoair::ScreenManager();
+  fanData = new comfoair::FanDataManager();
   
   // Initialize MQTT if enabled
   #if MQTT_ENABLED
@@ -732,6 +760,7 @@ void setup() {
   comfo->setFilterDataManager(filterData);
   comfo->setErrorDataManager(errorData);
   comfo->setControlManager(controlMgr);
+  comfo->setFanDataManager(fanData);
 
   // Link ComfoAir to control manager (for sending commands)
   controlMgr->setComfoAir(comfo);
@@ -816,6 +845,7 @@ void setup() {
             sensorData->updateInsideTemp(temp);
             Serial.printf("MQTT: Inside temp = %.1f°C\n", temp);
           }
+          if (fanData) fanData->onValue("extract_air_temp", (const char*)_2);
         });
         
         mqtt->subscribeTo(MQTT_PREFIX "/outdoor_air_temp", [](char const * _1, uint8_t const * _2, int _3) {
@@ -824,6 +854,7 @@ void setup() {
             sensorData->updateOutsideTemp(temp);
             Serial.printf("MQTT: Outside temp = %.1f°C\n", temp);
           }
+          if (fanData) fanData->onValue("outdoor_air_temp", (const char*)_2);
         });
         
         mqtt->subscribeTo(MQTT_PREFIX "/extract_air_humidity", [](char const * _1, uint8_t const * _2, int _3) {
@@ -889,6 +920,31 @@ void setup() {
             Serial.printf("MQTT: Operating mode = %s\n", (char*)_2);
           }
         });
+
+        // Performance screen: fan, power, bypass and supply air values, all
+        // through one callback that takes the value name from the topic
+        // (extract and outdoor temperature are forwarded by the callbacks above)
+        {
+          static const char* const fan_topics[] = {
+            MQTT_PREFIX "/supply_fan_duty",
+            MQTT_PREFIX "/exhaust_fan_duty",
+            MQTT_PREFIX "/supply_fan_flow",
+            MQTT_PREFIX "/exhaust_fan_flow",
+            MQTT_PREFIX "/supply_fan_speed",
+            MQTT_PREFIX "/exhaust_fan_speed",
+            MQTT_PREFIX "/power_consumption_current",
+            MQTT_PREFIX "/bypass_state",
+            MQTT_PREFIX "/post_heater_temp_after",
+          };
+          for (size_t i = 0; i < sizeof(fan_topics) / sizeof(fan_topics[0]); i++) {
+            mqtt->subscribeTo(fan_topics[i], [](char const * _1, uint8_t const * _2, int _3) {
+              if (!fanData || _3 <= 0) return;
+              const size_t prefix_len = sizeof(MQTT_PREFIX "/") - 1;
+              if (strncmp(_1, MQTT_PREFIX "/", prefix_len) != 0) return;
+              fanData->onValue(_1 + prefix_len, (const char*)_2);
+            });
+          }
+        }
 
         // Subscribe to error/alarm messages
         mqtt->subscribeTo(MQTT_PREFIX "/error_overheating", [](char const * _1, uint8_t const * _2, int _3) {
@@ -1016,6 +1072,7 @@ void loop() {
     if (sensorData) sensorData->loop();      // Batches display updates to 5 sec
     if (filterData) filterData->loop();
     if (errorData) errorData->loop();
+    if (fanData) fanData->loop();
   }
   if (controlMgr) controlMgr->loop();  // Works in both modes
   

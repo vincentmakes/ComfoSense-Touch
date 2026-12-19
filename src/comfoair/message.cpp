@@ -698,6 +698,26 @@ namespace comfoair {
     return success;
   }
 
+  // ============================================================================
+  // Request Bypass State (PDOID 227): how far the bypass is open (%)
+  // ============================================================================
+  bool ComfoMessage::requestBypassState() {
+    CAN_FRAME rtr_message;
+    rtr_message.id = 0x0038C041;  // (227 << 14) | 0x41
+    rtr_message.extended = true;
+    rtr_message.rtr = true;
+    rtr_message.length = 0;
+    memset(rtr_message.data.byte, 0, 8);
+
+    bool success = CAN0.sendFrame(rtr_message);
+    if (success) {
+      Serial.println("ComfoMessage: Bypass state request sent (RTR to 0x0038C041)");
+    } else {
+      Serial.println("ComfoMessage: Bypass state request failed (RTR to 0x0038C041 not queued)");
+    }
+    return success;
+  }
+
 
   bool ComfoMessage::setTime(uint32_t secondsSince2000) {
     Serial.printf("ComfoMessage: Setting device time to %u seconds since 2000-01-01\n", secondsSince2000);

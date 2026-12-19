@@ -126,6 +126,47 @@ void GUI_init_dropdown_styling(void);
 void GUI_request_display_refresh(void);
 void GUI_process_display_refresh(void);
 
+// Values for the performance screen, filled by FanDataManager (C++).
+// A value is only shown when its GUI_FAN_* bit is set in `valid`.
+enum {
+    GUI_FAN_SUPPLY_DUTY    = 1 << 0,
+    GUI_FAN_EXHAUST_DUTY   = 1 << 1,
+    GUI_FAN_SUPPLY_FLOW    = 1 << 2,
+    GUI_FAN_EXHAUST_FLOW   = 1 << 3,
+    GUI_FAN_SUPPLY_RPM     = 1 << 4,
+    GUI_FAN_EXHAUST_RPM    = 1 << 5,
+    GUI_FAN_POWER          = 1 << 6,
+    GUI_FAN_SPECIFIC_POWER = 1 << 7,
+    GUI_FAN_FLOW_BALANCE   = 1 << 8,
+    GUI_FAN_BYPASS         = 1 << 9,
+    GUI_FAN_HEAT_RECOVERY  = 1 << 10,
+    GUI_FAN_SUPPLY_TEMP    = 1 << 11
+};
+
+typedef struct {
+    uint32_t valid;            // GUI_FAN_* bits
+    int32_t  supply_duty;      // %
+    int32_t  exhaust_duty;     // %
+    int32_t  supply_flow;      // m3/h
+    int32_t  exhaust_flow;     // m3/h
+    int32_t  supply_rpm;
+    int32_t  exhaust_rpm;
+    int32_t  power;            // W
+    float    specific_power;   // Wh/m3
+    int32_t  flow_balance;     // %, negative when more air is extracted
+    int32_t  bypass_open;      // %
+    int32_t  heat_recovery;    // %
+    float    supply_air_temp;  // °C
+} GUI_FanData_t;
+
+// Screen backlight, provided by main.cpp (ScreenManager). Brightness 0-100.
+uint8_t screen_get_brightness(void);
+void screen_set_brightness(uint8_t brightness);   // applied, not saved
+void screen_save_brightness(void);                // stored in NVS if it changed
+bool screen_dimming_available(void);
+bool screen_uses_software_pwm(void);              // Rev 3: PWM driven from loop()
+bool screen_is_on(void);
+
 #ifdef __cplusplus
 } //extern "C"
 #endif

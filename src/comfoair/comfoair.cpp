@@ -4,6 +4,7 @@
 #include "filter_data.h"
 #include "control_manager.h"
 #include "error_data.h" 
+#include "fan_data.h"
 #include "../time/time_manager.h"
 #include "../mqtt/mqtt.h"
 #include "../secrets.h"
@@ -74,7 +75,8 @@ namespace comfoair {
     filterManager(nullptr), 
     controlManager(nullptr),
     timeManager(nullptr),
-    errorManager(nullptr) {}
+    errorManager(nullptr),
+    fanDataManager(nullptr) {}
 
   void ComfoAir::setSensorDataManager(SensorDataManager* manager) {
     sensorManager = manager;
@@ -102,6 +104,11 @@ namespace comfoair {
   void ComfoAir::setErrorDataManager(ErrorDataManager* manager) {
     errorManager = manager;
     Serial.println("ComfoAir: ErrorDataManager linked ");
+  }
+
+  void ComfoAir::setFanDataManager(FanDataManager* manager) {
+    fanDataManager = manager;
+    Serial.println("ComfoAir: FanDataManager linked ");
   }
   // ============================================================================
 
@@ -584,6 +591,14 @@ namespace comfoair {
     #endif
   }
 
+  void ComfoAir::requestBypassState() {
+    #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+      Serial.println("ComfoAir: requestBypassState() not supported in Remote Client Mode");
+    #else
+      comfoMessage.requestBypassState();
+    #endif
+  }
+
   void ComfoAir::setup() {
 
     
@@ -692,7 +707,8 @@ namespace comfoair {
       static int can_rx_count = 0;
       
       // Request slow-changing data periodically (every 10 minutes)
-      // Filter days, target temp, bypass status, operating mode, temp profile, fan speed
+      // Filter days, target temp, bypass status, operating mode, temp profile, fan speed,
+      // bypass opening
       static unsigned long last_slow_data_request = 0;
       static bool slow_data_request_initialized = false;
       
@@ -714,9 +730,10 @@ namespace comfoair {
               case 3: requestOperatingMode(); break;
               case 4: requestTempProfile(); break;
               case 5: requestFanSpeed(); break;  // Self-heal: PDO 65 is only broadcast on change
+              case 6: requestBypassState(); break;
             }
             last_slow_data_step_time = now_ms;
-            if (slow_data_step >= 5) {
+            if (slow_data_step >= 6) {
               slow_data_step = 0;  // Cycle complete
               last_slow_data_request = now_ms;
               Serial.println("ComfoAir: Slow data request cycle complete");
@@ -853,6 +870,7 @@ namespace comfoair {
                              strcmp(decoded_name, "temp_profile") == 0 ||
                              strcmp(decoded_name, "operating_mode") == 0 ||
                              strcmp(decoded_name, "ventilation_mode") == 0 ||
+                             strcmp(decoded_name, "bypass_state") == 0 ||
                              strcmp(decoded_name, "remaining_days_filter_replacement") == 0 ||
                              strcmp(decoded_name, "error_overheating") == 0 ||
                              strcmp(decoded_name, "alarm_filter") == 0);
@@ -887,6 +905,11 @@ namespace comfoair {
             // Serial.println("  sensorManager is NULL!"); // Note: sensorManager is NULL in bridge mode (headless) - this is expected
           }
           
+          // Fan, power, bypass and temperature values for the performance screen
+          if (fanDataManager) {
+            fanDataManager->onValue(decoded_name, decoded_val);
+          }
+
           // Route filter data
           if (filterManager) {
             if (strcmp(decoded_name, "remaining_days_filter_replacement") == 0) {
