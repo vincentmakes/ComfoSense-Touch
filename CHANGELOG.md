@@ -89,6 +89,9 @@ figures right after boot.
   for the longest decoded name and value, and filled with `snprintf`.
 - A vertical drag on the temperature profile no longer shifts its text by a
   pixel (the button could scroll by 1 px).
+- Build: the display library (GFX Library for Arduino 1.3.7) is fetched by
+  its git tag `v1.3.7`, because the PlatformIO registry no longer offers
+  1.3.7 and the build stopped at installing it.
 
 ## [1.6.0] - 2026-12-15
 
