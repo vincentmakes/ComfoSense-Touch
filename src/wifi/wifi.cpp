@@ -1,6 +1,7 @@
 #include "../secrets.h"
 #include <WiFi.h>
 #include "wifi.h"
+#include "wifi_signal.h"
 #include "../ui/GUI.h"
 #include "../board_config.h"  // For hasDisplay()
 
@@ -11,7 +12,9 @@ namespace comfoair {
                  last_reconnect_attempt(0),
                  connection_lost_time(0),
                  reconnect_attempts(0),
-                 wifi_event_registered(false) {
+                 wifi_event_registered(false),
+                 signal_level(WIFI_LEVEL_NONE),
+                 last_signal_check(0) {
   }
   
   void WiFi::setup() {
@@ -142,6 +145,13 @@ namespace comfoair {
   void WiFi::loop() {
     unsigned long now = millis();
     
+    // Signal strength on the icon (the level only changes the display when
+    // it crosses a threshold, see wifi_signal.h)
+    if (connected && now - last_signal_check >= SIGNAL_CHECK_INTERVAL) {
+      last_signal_check = now;
+      updateWiFiIcon();
+    }
+    
     // Periodically check WiFi status (less frequently now, as events handle most state changes)
     if (now - last_status_check >= STATUS_CHECK_INTERVAL) {
       wl_status_t status = ::WiFi.status();
@@ -269,18 +279,11 @@ namespace comfoair {
       return;
     }
     
-    // Set opacity based on connection status
-    lv_opa_t opacity = connected ? LV_OPA_COVER : LV_OPA_50;
-    
-    // Strategy 5 pattern (from PROJECT_MEMORY_UPDATED.md):
-    // 1. Set the style property
-    lv_obj_set_style_opa(GUI_Image__screen__wifi, opacity, 0);
-    
-    // 2. Request display refresh BEFORE invalidate (CRITICAL ORDER)
-    GUI_request_display_refresh();
-    
-    // 3. Invalidate the object
-    lv_obj_invalidate(GUI_Image__screen__wifi);
+    // Dot and 0-3 arcs lit from the RSSI, all dim while not connected
+    signal_level = wifiIconLevel(connected, connected ? ::WiFi.RSSI() : 0, signal_level);
+    if (GUI_set_wifi_level(signal_level)) {
+      GUI_request_display_refresh();
+    }
   }
   
 }

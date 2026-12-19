@@ -35,6 +35,8 @@ jobs:
           ./swipe_test
           g++ -std=c++11 -Wall -Wextra -Werror -o fan_stats_test test/host/fan_stats_test.cpp
           ./fan_stats_test
+          g++ -std=c++11 -Wall -Wextra -Werror -o wifi_signal_test test/host/wifi_signal_test.cpp
+          ./wifi_signal_test
 
   repo-checks:
     name: Repository checks

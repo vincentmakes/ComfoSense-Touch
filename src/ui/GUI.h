@@ -17,7 +17,7 @@ LV_FONT_DECLARE( defaultsmall_1 );
 extern lv_obj_t*   GUI_Label__screen__date;
 extern lv_obj_t*   GUI_Label__screen__filter;
 extern lv_obj_t*   GUI_Image__screen__image;
-extern lv_obj_t*   GUI_Image__screen__wifi;  // WiFi icon - already declared
+extern lv_obj_t*   GUI_Image__screen__wifi;  // Wi-Fi icon, drawn in code (screen.c)
 extern lv_obj_t*  GUI_Panel__screen__panel_1;
 extern lv_obj_t*   GUI_Button__screen__BSpeedMinus;
 extern lv_obj_t*    GUI_Image__screen__minus;
@@ -215,6 +215,11 @@ typedef struct {
 // Rewrites only the labels whose text changed; asks for a redraw only while
 // the settings screen is shown and something changed
 void GUI_update_device_info(const GUI_DeviceInfo_t* info);
+
+// Wi-Fi icon on the main screen (screen.c): -1 not connected (all dim), 0-3
+// arcs lit by signal strength. True if the level changed (icon invalidated).
+bool GUI_set_wifi_level(int level);
+void GUI_init_wifi_icon(lv_obj_t* obj);
 
 // Page navigation (Behaviour/GUI_Navigation.c). Pages in swipe order: swipe
 // left = next page, swipe right = previous page, no wrap-around.
