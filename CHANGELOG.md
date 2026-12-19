@@ -8,24 +8,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [1.8.0] - 2026-12-19
 
 Night mode can be set on the touch screen: the SETTINGS page has an on/off
-switch and the hours the screen is off. See "Night Mode" and "Settings screen"
+switch and the times the screen is off, in steps of 30 minutes. See "Night Mode" and "Settings screen"
 in the README.
 
 ### Added
 - **NIGHT MODE panel on the settings screen**, between BRIGHTNESS and DEVICE:
   an on/off switch, SCREEN OFF FROM and UNTIL with a minus and a plus button
-  each. A tap steps one hour, 23 wraps to 0 and back; a step never makes both
-  hours equal (it skips that hour). With night mode off the hours are dimmed
-  and the buttons do nothing; with `NTM_PERMANENT true` in `secrets.h` the
-  hours do not apply and are dimmed as well, the switch still works.
+  each. A tap steps 30 minutes, 23:30 wraps to 00:00 and back; a step never
+  makes both times equal (it skips that time). With night mode off the times
+  are dimmed and the buttons do nothing; with `NTM_PERMANENT true` in
+  `secrets.h` the times do not apply and are dimmed as well, the switch still
+  works.
+- The night window now starts and ends at the half hour too (22:30 until
+  06:30 = off from 22:30 to 06:29). A window on whole hours works as before.
 - Changes apply at once and are kept across restarts (NVS, saved 3 seconds
   after the last change, written only when something changed). Once set on
   the screen they take precedence over `NTM_ENABLED`, `NTM_START_HOUR` and
   `NTM_END_HOUR` in `secrets.h`, as the brightness slider does over
-  `DIMMING_DEFAULT_BRIGHTNESS`. Each display keeps its own setting.
+  `DIMMING_DEFAULT_BRIGHTNESS`. The `secrets.h` values stay whole hours and
+  are the starting values. Each display keeps its own setting.
 
 ### Changed
-- Switching night mode on, or moving the hours, while "now" is inside the
+- Switching night mode on, or moving the times, while "now" is inside the
   window no longer blanks the screen under the finger: it stays on for the
   wake time (`NTM_WAKE_DURATION_SEC`) and then goes off. Switching night mode
   off while the screen is off turns it on.
