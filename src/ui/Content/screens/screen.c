@@ -1,5 +1,8 @@
 #include "../../GUI.h"
 
+#include <stdio.h>
+#include <string.h>
+
 // ============================================================================
 // Wi-Fi icon: a dot and three arcs around a common centre, drawn with the
 // geometry of the former 100 x 100 image shown at scale 150/256 (same place
@@ -257,17 +260,79 @@ void GUI_initScreen__screen () {
 }
 
 
+// ============================================================================
+// Texts in the current language made from values: filter line, date,
+// temperature profile options. Kept here so GUI_apply_language() can redo
+// them (static buffers, nothing from the LVGL pool).
+// ============================================================================
+
+static int filter_days = 45;       // shown until FilterDataManager reports
+static char filter_text[GUI_FILTER_LINE_MAX];
+static int date_day = 2, date_month = 9, date_year = 2025;   // until the clock is set
+static char date_text[GUI_DATE_MAX];
+static char profile_options[3 * 24];   // "NORMAL\nCOOL\nWARM", any language
+
+static void show_filter_line( void ) {
+    GUI_format_filter_line( filter_text, sizeof( filter_text ), filter_days );
+    lv_label_set_text_static( GUI_Label__screen__filter, filter_text );
+}
+
+static void show_date( void ) {
+    char text[GUI_DATE_MAX];
+    GUI_format_date( text, sizeof( text ), date_day, date_month, date_year );
+    if ( strcmp( text, date_text ) == 0 && lv_label_get_text( GUI_Label__screen__date ) == date_text ) return;
+    strcpy( date_text, text );
+    lv_label_set_text_static( GUI_Label__screen__date, date_text );
+}
+
+void GUI_set_filter_days( int days ) {
+    if ( GUI_Label__screen__filter == NULL ) return;
+    filter_days = days;
+    show_filter_line();
+}
+
+void GUI_set_date( int day, int month_1_12, int year ) {
+    if ( GUI_Label__screen__date == NULL ) return;
+    date_day = day;
+    date_month = month_1_12;
+    date_year = year;
+    show_date();
+}
+
+// Options in the order of the unit's profiles: 0 normal, 1 cool, 2 warm.
+// The selected one stays; an open list is closed first (it lives on the top
+// layer and would keep the old texts).
+static void show_profile_options( void ) {
+    lv_obj_t* dropdown = GUI_Dropdown__screen__modedropdown;
+    if ( lv_dropdown_is_open( dropdown ) ) lv_dropdown_close( dropdown );
+    uint32_t selected = lv_dropdown_get_selected( dropdown );
+    snprintf( profile_options, sizeof( profile_options ), "%s\n%s\n%s",
+              GUI_tr( GUI_STR_PROFILE_NORMAL ), GUI_tr( GUI_STR_PROFILE_COOL ), GUI_tr( GUI_STR_PROFILE_WARM ) );
+    lv_dropdown_set_options_static( dropdown, profile_options );
+    lv_dropdown_set_selected( dropdown, selected );
+}
+
+void GUI_apply_language__screen( void ) {
+    if ( GUI_Screen__screen == NULL ) return;
+    show_filter_line();
+    show_date();
+    show_profile_options();
+}
+
+
 void GUI_initScreenTexts__screen () {
       lv_label_set_text( GUI_Label__screen__time, "14:15" );
-      lv_label_set_text( GUI_Label__screen__date, "2 Sept. 2025" );
-      lv_label_set_text( GUI_Label__screen__filter, "Filter Change\n in 45 days" );
-       lv_label_set_text( GUI_Label__screen__labelboost, "BOOST" );
+      show_date();
+      show_filter_line();
+       GUI_bind_text( GUI_Label__screen__labelboost, GUI_STR_BOOST );
      lv_label_set_text( GUI_Label__screen__insideTemp, "22°C" );
      lv_label_set_text( GUI_Label__screen__outsideTemp, "16°C" );
      lv_label_set_text( GUI_Label__screen__insideHum, "45%" );
      lv_label_set_text( GUI_Label__screen__outsideHum, "85%" );
-      lv_label_set_text_static( GUI_Label__screen__autolabel, "MODE" );  // until the unit reports its mode
-     lv_dropdown_set_options( GUI_Dropdown__screen__modedropdown, "NORMAL\nCOOLING\nHEATING" );
+      // MODE until the unit reports its mode; the mode button's text belongs to
+      // the control manager (GUI_update_mode_button_from_cpp)
+      lv_label_set_text_static( GUI_Label__screen__autolabel, GUI_tr( GUI_STR_MODE ) );
+     show_profile_options();
 }
 
 

@@ -76,6 +76,15 @@
 #define TIMEZONE "CET-1CEST,M3.5.0,M10.5.0/3"
 
 // ============================================================================
+// Screen language
+// ============================================================================
+
+// Language of the touch screen: "en", "de", "fr", "it", "nl" or "es"
+// (an unknown code gives English). The button on the settings screen changes
+// it; its choice is kept and takes precedence over this value from then on.
+#define UI_LANGUAGE "en"
+
+// ============================================================================
 // Night Time Mode (NTM) Configuration
 // ============================================================================
 

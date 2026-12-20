@@ -89,18 +89,13 @@ void FilterDataManager::updateDisplay() {
         return;
     }
     
-    char filter_text[32];
-    
-    // Format: "Filter Change\nin XX days"
-    snprintf(filter_text, sizeof(filter_text), "Filter Change\nin %d days", filter_days_remaining);
-    
     Serial.printf("FilterDataManager: Updating display - %d days remaining %s\n",
                   filter_days_remaining,
                   has_data ? "(CAN)" : "(DUMMY)");
     
     // **Use Strategy 5 pattern:**
-    // 1. Set the text
-    lv_label_set_text(GUI_Label__screen__filter, filter_text);
+    // 1. Set the text ("Filter change\nin XX days", in the screen's language)
+    GUI_set_filter_days(filter_days_remaining);
     
     // 2. Request display refresh (CRITICAL ORDER - before invalidate)
     GUI_request_display_refresh();

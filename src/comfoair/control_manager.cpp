@@ -652,13 +652,24 @@ void GUI_update_temp_profile_display_from_cpp(uint8_t profile) {
     if (!hasDisplay()) return;
     Serial.printf("GUI: Update temp profile display to %d\n", profile);
 
-    // profile: 0=NORMAL, 1=COOLING, 2=HEATING
-    // dropdown options: "NORMAL\nCOOLING\nHEATING" (indices 0, 1, 2)
+    // profile: 0=NORMAL, 1=COOL, 2=WARM
+    // dropdown options in that order (indices 0, 1, 2), see screen.c
     if (profile > 2) return;
 
     lv_dropdown_set_selected(GUI_Dropdown__screen__modedropdown, profile);
     GUI_request_display_refresh();
     lv_obj_invalidate(GUI_Dropdown__screen__modedropdown);
+}
+
+// What the mode button shows: -1 MODE (no report yet), 0 AUTO, 1 MANUAL
+static int mode_button_shown = -1;
+
+// Text in the current language. Static strings: no allocation from the
+// fixed LVGL pool.
+static void show_mode_button_text() {
+    GUI_StringId id = mode_button_shown < 0 ? GUI_STR_MODE
+                    : mode_button_shown ? GUI_STR_MANUAL : GUI_STR_AUTO;
+    lv_label_set_text_static(GUI_Label__screen__autolabel, GUI_tr(id));
 }
 
 // Mode button. AUTO: yellow with black text (like the selected dropdown
@@ -667,8 +678,8 @@ void GUI_update_mode_button_from_cpp(bool is_manual) {
     if (!hasDisplay()) return;
     Serial.printf("GUI: Mode button -> %s\n", is_manual ? "MANUAL" : "AUTO");
 
-    // Static strings: no allocation from the fixed LVGL pool
-    lv_label_set_text_static(GUI_Label__screen__autolabel, is_manual ? "MANUAL" : "AUTO");
+    mode_button_shown = is_manual ? 1 : 0;
+    show_mode_button_text();
     lv_obj_set_style_bg_color(GUI_Button__screen__autobutton,
                               is_manual ? lv_color_make(0, 33, 56) : lv_color_make(255, 200, 2),
                               LV_PART_MAIN | LV_STATE_DEFAULT);
@@ -677,6 +688,13 @@ void GUI_update_mode_button_from_cpp(bool is_manual) {
                                 LV_PART_MAIN | LV_STATE_DEFAULT);
 
     GUI_request_display_refresh();
+    lv_obj_invalidate(GUI_Button__screen__autobutton);
+}
+
+// Change of language: the same state, new text (GUI_apply_language)
+void GUI_apply_language__mode_button(void) {
+    if (!hasDisplay() || GUI_Label__screen__autolabel == nullptr) return;
+    show_mode_button_text();
     lv_obj_invalidate(GUI_Button__screen__autobutton);
 }
 

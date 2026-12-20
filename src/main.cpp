@@ -14,6 +14,12 @@
 // Configuration
 #include "secrets.h"  // CRITICAL: Must include for MQTT_ENABLED and NTM_* defines
 
+// Screen language before one is chosen on the settings screen (older
+// secrets.h files have no UI_LANGUAGE line)
+#ifndef UI_LANGUAGE
+#define UI_LANGUAGE "en"
+#endif
+
 // Your app modules
 #include "wifi/wifi.h"
 #include "comfoair/comfoair.h"
@@ -27,6 +33,7 @@
 #include "ota/ota.h"
 
 #include "time/time_manager.h"
+#include <Preferences.h>
 #include "lvgl.h"
 #include "ui/GUI.h"
 #include "ui/swipe_detector.h"
@@ -156,6 +163,63 @@ extern "C" {
   bool screen_night_mode_permanent(void) {
     return screenMgr ? screenMgr->isPermanentNightMode() : NTM_PERMANENT;
   }
+}
+
+// ============================================================================
+// SCREEN LANGUAGE - NVS namespace "comfosense", key "lang" (code: en, de, ...).
+// Read at boot, UI_LANGUAGE from secrets.h until one is stored. A change on
+// the settings screen is applied at once and stored 3 s after the last tap,
+// only if it differs from what loadLanguage() would read back (flash wear).
+// ============================================================================
+static const char* LANG_PREFS_NAMESPACE = "comfosense";
+static const char* LANG_PREFS_KEY = "lang";
+static const unsigned long LANG_SAVE_DELAY_MS = 3000;
+static GUI_Lang lang_saved = GUI_LANG_EN;   // what loadLanguage() reads back
+static bool lang_save_pending = false;
+static unsigned long lang_changed_ms = 0;
+
+static void loadLanguage() {
+  GUI_Lang lang = GUI_lang_from_code(UI_LANGUAGE);
+  Preferences prefs;
+  if (prefs.begin(LANG_PREFS_NAMESPACE, false)) {
+    if (prefs.isKey(LANG_PREFS_KEY)) {
+      String code = prefs.getString(LANG_PREFS_KEY, "");
+      GUI_Lang stored = GUI_lang_from_code(code.c_str());
+      if (code == GUI_lang_code(stored)) {
+        lang = stored;
+      } else {
+        Serial.printf("[LANG] Stored language '%s' unknown - using secrets.h\n", code.c_str());
+      }
+    }
+    prefs.end();
+  }
+  lang_saved = lang;
+  GUI_set_lang(lang);
+  Serial.printf("[LANG] Screen language: %s\n", GUI_lang_code(lang));
+}
+
+static void saveLanguageIfDue() {
+  if (!lang_save_pending || millis() - lang_changed_ms < LANG_SAVE_DELAY_MS) return;
+  lang_save_pending = false;
+
+  GUI_Lang lang = GUI_get_lang();
+  if (lang == lang_saved) return;   // changed and changed back: nothing to write
+
+  Preferences prefs;
+  if (!prefs.begin(LANG_PREFS_NAMESPACE, false)) {
+    Serial.println("[LANG] Could not open NVS - language not saved");
+    return;
+  }
+  const char* code = GUI_lang_code(lang);
+  bool ok = prefs.putString(LANG_PREFS_KEY, code) == strlen(code);
+  prefs.end();
+  if (ok) lang_saved = lang;
+  Serial.printf("[LANG] Language %s %s\n", code, ok ? "saved" : "NOT saved");
+}
+
+extern "C" void screen_language_changed(void) {
+  lang_save_pending = true;
+  lang_changed_ms = millis();
 }
 
 // Global touch input device for manual polling
@@ -811,6 +875,9 @@ void setup() {
     
     // Initialize GUI
     GUI_init();
+    // Texts in the stored language before the first frame (loop())
+    loadLanguage();
+    GUI_apply_language();
     Serial.println("✅ GUI loaded");
     
   } else {
@@ -1127,6 +1194,9 @@ void setup() {
 
 void loop() {
   static unsigned long last_touch_read = 0;
+
+  // Language chosen on the settings screen: to NVS 3 s after the last tap
+  saveLanguageIfDue();
 
   // Early MQTT drain — process pending messages BEFORE LVGL blocks (10-50ms redraws)
   // Only needed with display; headless loop is fast enough with the single mqtt->loop() below
