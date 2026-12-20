@@ -10,7 +10,8 @@
 // SETTINGS SCREEN - reached by swiping left on the performance screen
 //
 // From the top: the brightness slider, the night mode panel (switch and the
-// times the screen is off, in 30-minute steps) and a read-only device panel. Built once at
+// times the screen is off, in 30-minute steps) and the device panel (read-only
+// values, the language button in its title line). Built once at
 // start-up and never deleted.
 // ============================================================================
 
@@ -55,6 +56,14 @@ static lv_obj_t* device_values[DEVICE_ROWS];
 static char device_texts[DEVICE_ROWS][32];
 static GUI_DeviceInfo_t device_info;   // last values, for a change of language
 static bool device_info_known = false;
+
+// Language button in the title line of the device panel: shows the current
+// language's own name, a tap goes to the next one
+#define LANG_BUTTON_W         150   // NEDERLANDS is 108 px in defaultsmall_1
+#define LANG_BUTTON_H         32
+#define LANG_BUTTON_Y         7     // centred on the panel title (y 14, 17 px high)
+static lv_obj_t* lang_button_label;
+static unsigned long lang_last_tap_ms;
 
 // ----------------------------------------------------------------------------
 // Sun icon drawn with lines and an arc (no image asset): a ring and 8 rays
@@ -406,12 +415,47 @@ void GUI_settings_init_night_mode(void) {
 #define DEVICE_ROW_PITCH    26
 #define DEVICE_VALUE_X      150
 
+// A tap: next language on all three screens at once, stored later by main.cpp.
+// A press that became a swipe gets no click (click-cancel in the touch callback).
+static void lang_button_event_cb(lv_event_t* e) {
+    (void)e;
+    unsigned long now = millis();
+    if (now - lang_last_tap_ms < NIGHT_DEBOUNCE_MS) return;
+    lang_last_tap_ms = now;
+
+    GUI_set_lang(GUI_lang_next(GUI_get_lang()));
+    GUI_apply_language();   // also this button's text, see GUI_apply_language__settings()
+    GUI_request_display_refresh();
+    screen_language_changed();
+}
+
+// Pill in the track colour, white name, no shadow and no pressed zoom. No
+// LV_OBJ_FLAG_USER_1: a swipe may start on it.
+static void create_lang_button(lv_obj_t* panel) {
+    lv_obj_t* button = lv_button_create(panel);
+    lv_obj_remove_flag(button, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_size(button, LANG_BUTTON_W, LANG_BUTTON_H);
+    lv_obj_set_pos(button, 462 - 20 - LANG_BUTTON_W, LANG_BUTTON_Y);
+    lv_obj_set_style_radius(button, LANG_BUTTON_H / 2, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_color(button, GUI_COLOR_TRACK, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_opa(button, LV_OPA_COVER, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_shadow_width(button, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_pad_all(button, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_transform_width(button, 0, LV_PART_MAIN | LV_STATE_PRESSED);
+    lv_obj_set_style_transform_height(button, 0, LV_PART_MAIN | LV_STATE_PRESSED);
+    lv_obj_add_event_cb(button, lang_button_event_cb, LV_EVENT_CLICKED, NULL);
+
+    lang_button_label = GUI_create_label(button, &defaultsmall_1, GUI_COLOR_WHITE, GUI_lang_name(GUI_get_lang()));
+    lv_obj_align(lang_button_label, LV_ALIGN_CENTER, 0, 0);
+}
+
 // Not clickable and without LV_OBJ_FLAG_USER_1: a swipe may start here
 static void create_device_panel(lv_obj_t* screen) {
     lv_obj_t* panel = GUI_create_box(screen, 9, DEVICE_PANEL_Y, 462, DEVICE_PANEL_H, 20, GUI_COLOR_PANEL, LV_OPA_COVER);
 
     lv_obj_t* label = GUI_create_label_tr(panel, &defaultsmall_1, GUI_COLOR_WHITE, GUI_STR_DEVICE);
     lv_obj_set_pos(label, 20, 14);
+    create_lang_button(panel);
 
     for (int i = 0; i < DEVICE_ROWS; i++) {
         int32_t y = DEVICE_ROW_Y + i * DEVICE_ROW_PITCH;
@@ -460,6 +504,7 @@ void GUI_update_device_info(const GUI_DeviceInfo_t* info) {
 // Texts made from values; the fixed ones are bound (GUI_bind_text)
 void GUI_apply_language__settings(void) {
     if (GUI_Screen__settings == NULL) return;
+    lv_label_set_text_static(lang_button_label, GUI_lang_name(GUI_get_lang()));
     if (brightness_off_shown) lv_label_set_text_static(brightness_value, GUI_tr(GUI_STR_OFF));
     if (device_info_known) show_device_info(&device_info);
 }
