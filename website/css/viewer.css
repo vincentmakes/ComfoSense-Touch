@@ -35,6 +35,15 @@
 .viewer-still { object-fit: contain; transform-origin: 50% 50%; }
 .viewer.is-live .viewer-still-clip { visibility: hidden; }
 .viewer.is-live .viewer-still { visibility: hidden; }
+.viewer.is-lost .viewer-canvas { visibility: hidden; }   /* WebGL context lost: the still shows */
+/* keyboard focus on the live model (arrow keys turn it): ring drawn inside
+   the box, so it never widens the page */
+.viewer-canvas:focus { outline: none; }
+.viewer-canvas:focus-visible {
+  outline: 3px solid var(--viewer-focus);
+  outline-offset: -3px;
+  border-radius: 12px;
+}
 
 .viewer-markers {
   position: absolute;

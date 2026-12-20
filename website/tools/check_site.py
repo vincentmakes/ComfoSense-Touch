@@ -12,6 +12,11 @@ Fails (exit 1) when a local file is referenced but missing:
     name, which the code joins to a folder held in a variable, must exist
     somewhere in the site;
 and when a JSON file under assets/models/ does not parse.
+The screen pictures are loaded by a computed path ('screens/' + page + '-'
++ lang + '.png'): the PAGES and LANGS arrays are read from js/devices.js
+and every assets/screens/<page>-<lang>.png must exist. An og:image or
+twitter:image address on the page's own canonical host must point to a
+file in the site.
 Also fails when the page would load something from another host: a script,
 stylesheet, preload, preconnect, image or frame with an absolute address in
 index.html, or a url() / @import to another host in the CSS (links to other
@@ -62,8 +67,15 @@ class RefParser(HTMLParser):
         self.refs = []
         self.inline_css = []
         self.external = []
+        self.canonical = None
+        self.meta_images = []
 
     def handle_starttag(self, tag, attrs):
+        a0 = dict(attrs)
+        if tag == 'link' and (a0.get('rel') or '').lower() == 'canonical' and a0.get('href'):
+            self.canonical = a0['href'].strip()
+        if tag == 'meta' and (a0.get('property') or a0.get('name')) in ('og:image', 'twitter:image') and a0.get('content'):
+            self.meta_images.append((self.getpos()[0], a0.get('property') or a0.get('name'), a0['content'].strip()))
         # resources the browser fetches by itself (not <a> links, not meta)
         if tag in ('script', 'img', 'source', 'iframe', 'video', 'audio', 'link'):
             a = dict(attrs)
@@ -132,6 +144,18 @@ def main(argv):
     for line, ref in parser.external:
         problems.append(f'index.html:{line}: loads {ref} from another host')
 
+    # og:image / twitter:image on the canonical host must exist in the site
+    canon_host = urlsplit(parser.canonical).netloc if parser.canonical else None
+    for line, key, ref in parser.meta_images:
+        parts = urlsplit(ref)
+        if parts.netloc and parts.netloc != canon_host:
+            continue
+        checked += 1
+        target = os.path.normpath(os.path.join(site, unquote(parts.path).lstrip('/')))
+        if not os.path.isfile(target):
+            problems.append(f'index.html:{line}: {key} {ref} has no file in the site '
+                            f'({os.path.relpath(target, site)})')
+
     # CSS files
     css_dir = os.path.join(site, 'css')
     for dirpath, _, files in os.walk(css_dir):
@@ -191,6 +215,29 @@ def main(argv):
             checked += 1
             if ref not in names:
                 problems.append(f'{rel}:{n}: missing {ref} (no file of that name in the site)')
+
+    # Screen pictures: one per page and language, as named in js/devices.js
+    devices = os.path.join(site, 'js', 'devices.js')
+    arrays = {}
+    try:
+        with open(devices, encoding='utf-8') as fh:
+            text = fh.read()
+    except OSError:
+        text = ''
+        problems.append('js/devices.js: missing (needed for the screen picture check)')
+    for name in ('PAGES', 'LANGS'):
+        m = re.search(r'export\s+const\s+%s\s*=\s*\[([^\]]*)\]' % name, text)
+        values = re.findall(r"""['"]([^'"]+)['"]""", m.group(1)) if m else []
+        if text and not values:
+            problems.append(f'js/devices.js: "export const {name} = [...]" not found or empty '
+                            '(needed for the screen picture check)')
+        arrays[name] = values
+    for page in arrays.get('PAGES', []):
+        for lang in arrays.get('LANGS', []):
+            checked += 1
+            rel = f'assets/screens/{page}-{lang}.png'
+            if not os.path.isfile(os.path.join(site, rel)):
+                problems.append(f'js/devices.js: missing {rel} (page {page}, language {lang})')
 
     # Model files must parse
     models = 0

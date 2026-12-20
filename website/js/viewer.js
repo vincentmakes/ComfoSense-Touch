@@ -28,6 +28,11 @@ function loadModel(file) {
       const parts = {};
       for (const p of data.parts) parts[p.name] = p;
       return parts;
+    }).catch((e) => {
+      // not cached: the next viewer that needs it tries again
+      modelCache.delete(file);
+      console.warn('viewer: model ' + file + ' not loaded (' + e.message + ')');
+      throw e;
     }));
   }
   return modelCache.get(file);
@@ -42,6 +47,11 @@ function loadScreen(page, lang) {
       img.onload = () => resolve(img);
       img.onerror = () => reject(new Error('screen ' + key));
       img.src = asset('screens/' + key + '.png');
+    }).catch((e) => {
+      // not cached: the next page or language change tries again
+      imageCache.delete(key);
+      console.warn('viewer: screen picture ' + key + ' not loaded');
+      throw e;
     }));
   }
   return imageCache.get(key);
@@ -151,7 +161,6 @@ function shadowTexture() {
 async function buildLive(v) {
   const canvas = document.createElement('canvas');
   canvas.className = 'viewer-canvas';
-  canvas.setAttribute('aria-hidden', 'true');
   let renderer;
   try {
     renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'low-power' });
@@ -165,14 +174,18 @@ async function buildLive(v) {
   renderer.toneMappingExposure = 1.0;
   v.canvas = canvas;
   v.el.insertBefore(canvas, v.markerLayer);
+  v.makeEnv = () => {
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const room = new RoomEnvironment();
+    const tex = pmrem.fromScene(room, 0.04).texture;
+    room.dispose?.();
+    pmrem.dispose();
+    return tex;
+  };
 
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  const room = new RoomEnvironment();
-  v.envTex = pmrem.fromScene(room, 0.04).texture;
+  v.envTex = v.makeEnv();
   v.scene.environment = v.envTex;
   v.scene.environmentIntensity = ENV_INTENSITY;
-  room.dispose?.();
-  pmrem.dispose();
   const key = new THREE.DirectionalLight(0xffffff, 1.1);
   key.position.set(-120, 220, 260);
   v.scene.add(key);
@@ -218,11 +231,38 @@ async function buildLive(v) {
   canvas.addEventListener('webglcontextlost', (e) => {
     e.preventDefault();
     v.contextLost = true;
+    // the still shows the start pose: put the model and the markers there
+    if (v.cancelDrag) v.cancelDrag();
+    v.slide = null;
+    v.yaw = v.dev.startYaw; v.pitch = v.dev.startPitch;
+    applyPose(v);
     v.el.classList.remove('is-live');
+    v.el.classList.add('is-lost');   // the lost canvas is hidden (the browser paints an icon in it)
+    if (document.activeElement === canvas) canvas.blur();
+    updateStill(v);
+    placeMarkers(v);
+    canvas.tabIndex = -1;
   });
   canvas.addEventListener('webglcontextrestored', () => {
     v.contextLost = false;
+    // render targets lose their content: make the environment map again,
+    // and upload every texture again
+    const env = v.makeEnv();
+    v.scene.environment = env;
+    v.scene.traverse((o) => {
+      const m = o.material;
+      if (!m) return;
+      if (m.envMap === v.envTex) m.envMap = env;
+      for (const k of ['map', 'emissiveMap', 'normalMap', 'roughnessMap']) if (m[k] && m[k] !== env) m[k].needsUpdate = true;
+      m.needsUpdate = true;
+    });
+    v.envTex.dispose();
+    v.envTex = env;
+    if (v.screenImg) drawScreen(v, v.screenImg, null, 0, 0);
     if (v.screenTex) v.screenTex.needsUpdate = true;
+    canvas.tabIndex = 0;
+    v.el.classList.remove('is-lost');
+    v.el.classList.add('is-live');
     invalidate(v);
   });
   return true;
@@ -365,12 +405,12 @@ function placeMarkers(v) {
       // keep the pill text inside the viewer box: wrap it when the side is short
       const r = v.compact ? 11 : 13;
       const room = side === 'left' ? l.x - r - 6 - 4 : v.w - l.x - r - 6 - 4;
-      const mw = Math.round(room);
-      if (mw !== m.maxW) {
-        m.maxW = mw;
-        m.btn.style.setProperty('--viewer-pill-max', Math.max(mw, 0) + 'px');
+      const pillW = Math.round(room);
+      if (pillW !== m.maxW) {
+        m.maxW = pillW;
+        m.btn.style.setProperty('--viewer-pill-max', Math.max(pillW, 0) + 'px');
         // no room for the text inside the box: number only (the name stays in aria-label)
-        m.btn.classList.toggle('is-bare', mw < 56 || m.dup);
+        m.btn.classList.toggle('is-bare', pillW < 56 || m.dup);
       }
     }
     m.btn.style.transform = `translate(${l.x.toFixed(1)}px, ${l.y.toFixed(1)}px)`;
@@ -404,7 +444,14 @@ function swayOn(v) {
 function stopSway(v) { v.swayStopped = true; }
 function tick(v, now) {
   v.raf = 0;
-  if (v.visible === false || v.contextLost) { v.lastTick = null; return; }
+  if (v.contextLost) {
+    // no drawing until the context is back; frame() callers still get an answer
+    v.lastTick = null;
+    placeMarkers(v);
+    const w = v.frameWaiters; v.frameWaiters = []; w.forEach((r) => r());
+    return;
+  }
+  if (v.visible === false) { v.lastTick = null; return; }
   let more = false;
   if (swayOn(v)) {
     const dt = v.lastTick != null ? Math.min(now - v.lastTick, 50) : 0;
@@ -414,7 +461,7 @@ function tick(v, now) {
   }
   if (v.slide) {
     const s = v.slide;
-    const t = Math.min(1, (now - s.start) / SLIDE_MS);
+    const t = Math.max(0, Math.min(1, (now - s.start) / SLIDE_MS));
     const e = 1 - Math.pow(1 - t, 3);
     drawScreen(v, s.from, s.to, e * 480, s.dir);
     if (t >= 1) { v.slide = null; drawScreen(v, s.to, null, 0, 0); } else more = true;
@@ -539,13 +586,20 @@ async function mount(v) {
     return;
   }
   bindDrag(v);
+  bindKeys(v);
   invalidate(v);
 }
 
 function bindDrag(v) {
   let drag = null;
+  v.cancelDrag = () => {
+    if (!drag) return;
+    try { v.el.releasePointerCapture(drag.id); } catch (e) { /* already released */ }
+    drag = null;
+    v.el.classList.remove('is-dragging');
+  };
   v.el.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0 || e.target.closest('.viewer-marker')) return;
+    if (e.button !== 0 || v.contextLost || e.target.closest('.viewer-marker')) return;
     stopSway(v);
     drag = { id: e.pointerId, x: e.clientX, y: e.clientY, yaw: v.yaw, pitch: v.pitch };
     v.el.setPointerCapture(e.pointerId);
@@ -566,6 +620,33 @@ function bindDrag(v) {
   };
   v.el.addEventListener('pointerup', end);
   v.el.addEventListener('pointercancel', end);
+}
+
+// keyboard on the live canvas: Left / Right turn by 15 deg, Up / Down tilt
+// by 10 deg (same +-30 deg limit as a drag), Home back to the start pose
+function bindKeys(v) {
+  const c = v.canvas;
+  const alt = (v.el.querySelector('.viewer-still') || {}).alt || v.dev.title;
+  c.tabIndex = 0;
+  c.setAttribute('role', 'img');
+  c.setAttribute('aria-label', alt.replace(/\.?\s*$/, '') + '. Arrow keys turn the model.');
+  c.addEventListener('keydown', (e) => {
+    if (v.contextLost || e.altKey || e.ctrlKey || e.metaKey) return;
+    let yaw = v.yaw, pitch = v.pitch;
+    switch (e.key) {
+      case 'ArrowLeft': yaw -= 15; break;
+      case 'ArrowRight': yaw += 15; break;
+      case 'ArrowUp': pitch -= 10; break;
+      case 'ArrowDown': pitch += 10; break;
+      case 'Home': yaw = v.dev.startYaw; pitch = v.dev.startPitch; break;
+      default: return;
+    }
+    e.preventDefault();
+    stopSway(v);
+    v.yaw = yaw;
+    v.pitch = Math.max(-30, Math.min(30, pitch));
+    invalidate(v);
+  });
 }
 
 // ---------------------------------------------------------------- init
@@ -640,7 +721,11 @@ document.addEventListener('click', (e) => {
   if (b.dataset.setPage && PAGES.includes(b.dataset.setPage)) el.dataset.page = b.dataset.setPage;
   if (b.dataset.setLang && LANGS.includes(b.dataset.setLang)) el.dataset.lang = b.dataset.setLang;
 });
-reduced.addEventListener?.('change', () => viewers.forEach((v) => { if (reduced.matches) v.slide = null; if (v.mounted && v.live) invalidate(v); }));
+reduced.addEventListener?.('change', () => viewers.forEach((v) => {
+  // a slide stopped half way: show its final picture
+  if (reduced.matches && v.slide) { const to = v.slide.to; v.slide = null; if (v.screenCtx) drawScreen(v, to, null, 0, 0); }
+  if (v.mounted && v.live) invalidate(v);
+}));
 
 function scan() { document.querySelectorAll('[data-viewer]').forEach(init); }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', scan);

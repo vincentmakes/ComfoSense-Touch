@@ -9,7 +9,7 @@ Files to regenerate the site's generated assets and to check the build. None of 
   `node tools/render_stills.js`
 - `render_og.js` with `og.html`: renders `assets/og.png` (1200 × 630, the `og:image`) from the wall still, then reduces it to 256 colours when Pillow is there. Needs Inter installed locally (the page itself uses `assets/fonts/`). Run it after `render_stills.js`.
   `node tools/render_og.js`
-- `check_site.py`: checks the built site: every local file the page, the CSS and the JS refer to exists, the model JSON files parse, and nothing (script, stylesheet, font, image, preconnect) is loaded from another host.
+- `check_site.py`: checks the built site: every local file the page, the CSS and the JS refer to exists, every screen picture `assets/screens/<page>-<lang>.png` for the `PAGES` and `LANGS` of `js/devices.js` exists, the `og:image` / `twitter:image` file exists, the model JSON files parse, and nothing (script, stylesheet, font, image, preconnect) is loaded from another host.
   `bash build.sh && python3 tools/check_site.py _site`
 
 The two Node scripts need Playwright with Chromium (`npm i playwright`, `npx playwright install chromium`).
