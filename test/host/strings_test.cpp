@@ -275,7 +275,7 @@ int main() {
     CHECK_STR(GUI_tr_lang(GUI_LANG_EN, GUI_STR_PROFILE_COOL), "COOL");
     CHECK_STR(GUI_tr_lang(GUI_LANG_EN, GUI_STR_PROFILE_WARM), "WARM");
     CHECK_STR(GUI_tr_lang(GUI_LANG_EN, GUI_STR_FAN_EXTRACT), "EXTRACT");
-    CHECK_STR(GUI_tr_lang(GUI_LANG_EN, GUI_STR_AVOIDED_HEATING), "AVOIDED HEATING");
+    CHECK_STR(GUI_tr_lang(GUI_LANG_EN, GUI_STR_AVOIDED_HEATING), "AVOIDED HEAT.");
   }
 
   printf("\n%d checks, %d failures\n", checks, failures);

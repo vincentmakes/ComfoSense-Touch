@@ -231,6 +231,9 @@ void GUI_initScreen__screen () {
      // text stayed shifted). The option list is a separate object and scrolls.
      lv_obj_remove_flag( GUI_Dropdown__screen__modedropdown, LV_OBJ_FLAG_SCROLLABLE );
      lv_dropdown_set_selected_highlight( GUI_Dropdown__screen__modedropdown, true );
+     // No down symbol (it was never visible): LVGL then centres the text in
+     // the whole button, which leaves room for NORMALE / NORMAAL (102 px)
+     lv_dropdown_set_symbol( GUI_Dropdown__screen__modedropdown, NULL );
      lv_obj_set_align( GUI_Dropdown__screen__modedropdown, LV_ALIGN_CENTER );
      lv_obj_set_pos( GUI_Dropdown__screen__modedropdown, 159, -131 );
      lv_obj_set_size( GUI_Dropdown__screen__modedropdown, 110, 39 );

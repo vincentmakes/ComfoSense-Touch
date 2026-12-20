@@ -24,7 +24,7 @@ public:
     void decreaseFanSpeed();
     void activateBoost();  // Activate or extend boost by 20 minutes
     void toggleMode();     // AUTO / MANUAL button: switch the unit to the other mode
-    void setTempProfile(uint8_t profile); // 0=NORMAL, 1=HEATING, 2=COOLING
+    void setTempProfile(uint8_t profile); // 0 = normal, 1 = cool, 2 = warm (order of the profile button)
     
     // CAN feedback handlers (called when CAN messages received)
     void updateFanSpeedFromCAN(uint8_t speed);
@@ -46,7 +46,7 @@ private:
     // Current state
     uint8_t current_fan_speed;     // 0-3 (actual fan speed)
     uint8_t speed_before_boost;    // Speed to return to after boost ends
-    uint8_t current_temp_profile;  // 0=NORMAL, 1=HEATING, 2=COOLING
+    uint8_t current_temp_profile;  // 0 = normal, 1 = cool, 2 = warm (order of the profile button)
 
     // Operating mode, as on the ComfoSense C: AUTO (the unit follows its
     // schedule; a speed set by hand is temporary and the unit ends it by itself)

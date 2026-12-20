@@ -43,6 +43,7 @@ static const int32_t card_x[2] = { 9, 246 };   // supply, exhaust
 #define TILE_LABEL_Y    8       // inside a tile
 #define TILE_VALUE_Y    30
 #define TILE_INNER_W    (TILE_W - 2 * 10)   // value + unit clip here (unit first)
+#define TILE_CAPTION_W  (TILE_W - 10 - 4)   // caption: 10 px from the left, may end 4 px before the right edge (134 px)
 static const int32_t tile_x[3] = { 9, 166, 323 };
 
 static const char* const NO_VALUE = "--";
@@ -157,6 +158,10 @@ static void create_tile(tile_t* tile, int32_t x, int32_t y, const tile_def_t* de
 
     lv_obj_t* label = GUI_create_label_tr(panel, &GUI_font_montserrat_14, GUI_COLOR_SECONDARY, def->caption);
     lv_obj_set_pos(label, 10, TILE_LABEL_Y);
+    // Fixed slot: one line, a text longer than the slot is cut at its end and
+    // never draws outside the tile (the renderer's fit check keeps them shorter)
+    lv_label_set_long_mode(label, LV_LABEL_LONG_CLIP);
+    lv_obj_set_width(label, TILE_CAPTION_W);
 
     // Bottoms aligned; the unit's 2 px bottom padding puts both on one
     // baseline (font_1: 5 px below the baseline, defaultsmall_1: 3 px)
