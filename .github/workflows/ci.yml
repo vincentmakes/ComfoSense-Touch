@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   host-test:
-    name: Host tests (fan speed arbiter, mode command, swipe, fan stats, Wi-Fi signal, night window)
+    name: Host tests (fan speed arbiter, mode command, swipe, fan stats, Wi-Fi signal, night window, screen texts)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -39,6 +39,9 @@ jobs:
           ./wifi_signal_test
           g++ -std=c++11 -Wall -Wextra -Werror -o night_window_test test/host/night_window_test.cpp
           ./night_window_test
+          gcc -std=c11 -Wall -Wextra -Werror -c -o strings.o src/ui/i18n/strings.c
+          g++ -std=c++11 -Wall -Wextra -Werror -o strings_test test/host/strings_test.cpp strings.o
+          ./strings_test
 
   repo-checks:
     name: Repository checks
