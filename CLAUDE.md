@@ -15,7 +15,7 @@ pio device monitor         # Serial monitor
 - `firmware`: `pio run -e esp32s3` in bridge and client mode, with `src/secrets_template.h` copied to `src/secrets.h` (client mode sets `REMOTE_CLIENT_MODE true` via `sed`; keep that `#define` line format in the template).
 - `repo-checks`: `bash scripts/ci/repo_checks.sh` — `FIRMWARE_VERSION` in `src/version.h` must equal the top `## [x.y.z]` of `CHANGELOG.md` (a top `## [Unreleased]` skips it), no `secrets.h` tracked, `docs/haconfig/*.yaml` parse. Bump both together.
 - `docs`: `pip install -r docs/requirements.txt`, `mkdocs build --strict` (any warning fails: broken link or anchor, missing image or snippet file, page missing from `nav`).
-- `website`: `bash website/build.sh`, then `python3 website/tools/check_site.py website/_site` (fails on a missing local file, a missing screen picture for the `PAGES` × `LANGS` of `website/js/devices.js`, a missing `og:image` file, a model JSON that does not parse, or anything loaded from another host).
+- `website`: `bash website/build.sh`, then `python3 website/tools/check_site.py website/_site` (fails on a missing local file, a missing screen picture for the `PAGES` × `LANGS` of `website/js/devices.js`, a missing `og:image` file, a model JSON that does not parse, or anything loaded from another host; for the device demo: `assets/sim/sim.json` missing or not parsing, an atlas it names missing or not a PNG, its `langs` not equal to `LANGS`, a piece rectangle `[sx, sy, w, h, dx, dy]` outside its atlas picture (size from the PNG header, standard library only) or outside the 480 × 480 screen, `hit` without a page of `PAGES`), then `node website/tools/test_sim.mjs` (the rules of the device demo, plain node, no npm).
 - The firmware built for a pull request can be downloaded from the run's artifacts (`firmware-bridge-placeholder-secrets` / `firmware-client-placeholder-secrets`, `firmware.bin`, kept 14 days); it has the placeholder Wi-Fi and MQTT settings of `src/secrets_template.h`, so it does not connect as-is. RAM and flash usage are in the run summary (step "Size summary").
 - The LilyGo T5 client is maintained in another repository and is not built here.
 - CI is documented here only, not on the documentation site (owner's wish).
@@ -40,6 +40,20 @@ pio device monitor         # Serial monitor
 - Viewer (`js/viewer.js`): `<div class="viewer" data-viewer data-device="wall|desktop|bridge" data-page="main|performance|settings" data-lang="en…es" data-markers="labels|numbers|none">` with a still `<img class="viewer-still">`; attributes are observed. Buttons `data-viewer-for="<id>"` + `data-set-page` / `data-set-lang`. Feature lists `<ol data-features-for="<id>" data-page="…">` with `<li data-feature="<id>">`: a marker's number is the position of its `li`. Markers are defined in `devices.js`, display markers in screenshot pixels (480 × 480). Drag or arrow keys on the focused canvas turn the model (Home: start pose); without WebGL the still stays and nothing is focusable.
 - Inter (`assets/fonts/`) and three.js (`js/vendor/`) are served from the site: no request to another host. Keep it that way (`check_site.py` fails otherwise).
 - Colours: screen cyan and yellow; markers orange with white numbers.
+
+### Device demo (pressable screen)
+- Only the hero and Screens viewers (`#hero-viewer`, `#screens-viewer`, owner's choice) have `data-interactive="true"`: their screen can be pressed. The other viewers (device cards) are not.
+- Every drag turns the model, also one that starts on the screen (the press is then cancelled, no click); a tap presses. The brightness slider is the one thing a drag moves. Keys `+ - b m p` on the focused canvas, main page (speed, BOOST, mode, next profile); a hidden live region says what changed. Caption under both: "Demo with sample values: tap the screen, drag to turn."
+- Screen picture = base picture (`assets/screens/<page>-<lang>.png`, unchanged) + opaque pieces cut from firmware renders (`assets/sim/atlas-common.png`, `atlas-<lang>.png`, places and hit rectangles in `sim.json`), composed by `draw()` of `js/sim.js` into the 480 × 480 screen texture. Nothing is drawn with canvas shapes or text.
+- Rules in `js/sim.js` (no DOM, runs in node) are ports of `ControlManager` (minus / plus 0–3, a step during a boost ends it; BOOST 20 min, a press while running adds 20 min, minutes rounded up, at most 99; mode: auto ends a boost, manual does not), `night_window.h` (`night_step_time()`; steppers do nothing while the switch is off) and the language order of `strings.c` (en, de, fr, it, nl, es). LVGL's own behaviour where it matters: a press outside the open profile list closes it and still acts on what is under it; a release anywhere clicks the pressed thing (only a drag cancels); the slider knob follows after 10 px of movement and a tap on the track sets the value.
+- Deliberately not the device: page dots are pressable (go to that page); the screen never goes dark (night window ignored); no 60 s return to the main page; fixed clock and sample values (temperatures, filter days), only the BOOST countdown runs; 5 minutes without input = back to `sim.json` `start` (page and language kept); pressed looks always shown (the firmware draws one only when something else redraws).
+- **Maintenance:** a change to a screen's layout, a font, a text or a button's behaviour in the firmware needs `python3 website/tools/render_sim.py` re-run (and the 18 base pictures re-rendered) and the changed `assets/sim/` committed; for behaviour, also the rule in `js/sim.js` and its test in `tools/test_sim.mjs`. `python3 website/tools/check_sim_pixels.py` (renderer + Playwright, not in CI) proves base picture + pieces = firmware frame for about 1,400 states: zero differing pixels, or it fails.
+- The demo's files (`js/sim.js`, `assets/sim/`) load on the first hover, touch or focus of an interactive viewer only. Without WebGL there is no demo: the still stays and the caption is hidden.
+
+### Screen renderer (PC)
+- `scripts/screen-render/` (README there): compiles every `.c` of `src/ui` with LVGL 9.1.0 and `include/lv_conf.h` on a PC, runs scripts of touches, swipes and actions, writes 480 × 480 screenshots and checks (fit, glyphs, coords, state). The 18 site pictures, the `docs/images/screen-*.png` pictures and the demo pieces (`render_sim.py`) come from it.
+- Needs `cc`, `g++`, `make`, Python 3 with Pillow and the LVGL 9.1.0 sources: `.pio/libdeps/esp32s3/lvgl` after the first `pio run`, or `LVGL_DIR=`. Not built in CI (needs that download).
+- The firmware's C++ side is not compiled: `shim.cpp` (copy of `lvgl_touch_read_cb()`) and the stand-ins in `harness.c` (touch read, main loop, `GUI_update_*_from_cpp()`, `screen_*`) follow `src/main.cpp` and the firmware's C++ GUI wrappers by hand. Change them with that code; a new firmware symbol used by `src/ui` breaks the renderer's link until a stand-in is added.
 
 ## Architecture
 
@@ -160,6 +174,10 @@ The unit has two modes, as on the ComfoSense C. **Manual is a whole mode, not "a
 - `src/secrets.h` — WiFi/MQTT credentials (not committed)
 - `website/index.html`, `website/js/viewer.js`, `website/js/devices.js` — Marketing site: the page, the 3D viewer, the models, cameras and markers
 - `website/tools/` — Model converter, still renderers, site check (`website/tools/README.md`)
+- `website/js/sim.js` — Device demo: rules ported from the firmware and the composed screen picture (no DOM); test `website/tools/test_sim.mjs` (plain node, in CI)
+- `website/tools/render_sim.py`, `website/tools/check_sim_pixels.py` — Device demo pieces cut from firmware renders, and the pixel proof (pieces + base = firmware frame); both need the screen renderer, not in CI
+- `website/assets/sim/` — Device demo: `sim.json` (pieces, hit rectangles, start state) and the atlases; generated by `render_sim.py`, committed
+- `scripts/screen-render/` — PC renderer of the firmware screens (LVGL 9.1.0): site and docs screen pictures, demo pieces; not in CI
 
 ## Common Pitfalls
 - `Serial` is actually `LogSerial` (serial_logger.h) which also writes to OTA log buffer — don't remove serial logging without understanding this

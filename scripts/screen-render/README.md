@@ -62,7 +62,7 @@ One command per line: `<t> <command> [arguments]`. `t` is the simulated time in 
 
 A swipe is `touch`, `move` and `release`, e.g. `1200 touch 400 240`, `1210 move 220 240 120`, `1400 release` for the next page. A tap is `touch` and then `release`; two taps on the same button need at least 50 ms between them (the firmware's debounce).
 
-The firmware does not redraw the screen when a finger goes down; a button is drawn pressed only if something else asks for a redraw while the finger is on it. To take a picture of a pressed button, use `touch`, then `call refresh`, then `shot` 2 ms later, then `release`. This works for minus, plus, BOOST, the mode button, the profile button, an option of the open profile list, the four time steppers and the language button. The release then clicks the button as on the device (see "Stand-ins" for what a click does).
+The firmware does not redraw the screen when a finger goes down; a button is drawn pressed only if something else asks for a redraw while the finger is on it. To take a picture of a pressed button, the touch has to be read first (the input is read every 5 ms): `touch` at T, `call refresh` at T+6, `shot` at T+8, then `release` (T+9 or later; this is what `website/tools/render_sim.py` does). This works for minus, plus, BOOST, the mode button, the profile button, an option of the open profile list, the four time steppers and the language button. The release then clicks the button as on the device (see "Stand-ins" for what a click does).
 
 ### Actions (`call ACTION`)
 
