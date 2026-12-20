@@ -1,0 +1,146 @@
+/* 3D device viewer (js/viewer.js). Colours come from the page tokens in
+   css/shell.css (--marker, --marker-ink, --focus); the fallbacks are used
+   where shell.css is not loaded (tools/still.html). */
+.viewer {
+  --viewer-marker: var(--marker, #c4500c);
+  --viewer-marker-text: var(--marker-ink, #fff);
+  --viewer-line: var(--marker, #c4500c);
+  --viewer-pill-bg: #fff;
+  --viewer-pill-text: #002138;
+  --viewer-focus: var(--focus, #0068b8);
+  position: relative;
+  aspect-ratio: 1;
+  width: 100%;
+  touch-action: pan-y;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  cursor: grab;
+}
+.viewer.is-dragging { cursor: grabbing; }
+.viewer.is-fallback { cursor: default; }
+.viewer-still,
+.viewer-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.viewer-still-clip {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+.viewer-still { object-fit: contain; transform-origin: 50% 50%; }
+.viewer.is-live .viewer-still-clip { visibility: hidden; }
+.viewer.is-live .viewer-still { visibility: hidden; }
+
+.viewer-markers {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.viewer-markers[hidden] { display: none; }
+.viewer-leaders {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.viewer-leader-halo {
+  stroke: #fff;
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+.viewer-leader {
+  stroke: var(--viewer-line);
+  stroke-width: 1.4;
+  stroke-linecap: round;
+}
+/* anchor dot: radius set by viewer.js (about 5 px across at a 520 px box) */
+.viewer-anchor {
+  fill: var(--viewer-marker);
+  stroke: #fff;
+  stroke-width: 1;
+}
+.viewer-leader-halo.is-active { stroke-width: 4; }
+.viewer-leader.is-active { stroke-width: 2.2; }
+
+.viewer-marker {
+  position: absolute;
+  left: 0;
+  top: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  pointer-events: auto;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 0;
+  height: 26px;
+  translate: -13px -13px;
+  /* transform (translate to the label point) is set by viewer.js */
+  will-change: transform, opacity;
+  transition: opacity 120ms linear;
+}
+.viewer-marker.is-away { pointer-events: none; }
+.viewer-marker-num {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--viewer-marker);
+  color: var(--viewer-marker-text);
+  font-weight: 700;
+  font-size: 14px;
+  line-height: 1;
+  box-shadow: 0 0 0 2px #fff, 0 2px 6px rgba(0, 0, 0, 0.25);
+  transition: transform 120ms ease-out;
+}
+.viewer-marker.is-active .viewer-marker-num,
+.viewer-marker:hover .viewer-marker-num { transform: scale(1.18); }
+.viewer-marker:focus { outline: none; }
+.viewer-marker:focus-visible .viewer-marker-num {
+  box-shadow: 0 0 0 2px #fff, 0 0 0 5px var(--viewer-focus);
+}
+
+/* pills (data-markers="labels"): number + short title, extending away from the device */
+.viewer-marker-title {
+  max-width: var(--viewer-pill-max, 220px);
+  width: max-content;
+  box-sizing: border-box;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.15;
+  padding: 6px 11px;
+  border-radius: 14px;
+  background: var(--viewer-pill-bg);
+  color: var(--viewer-pill-text);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.18);
+}
+.viewer-marker.is-label { flex-direction: row; }
+.viewer-marker.is-label .viewer-marker-title { margin-left: 6px; }
+.viewer-marker.is-label.side-left { flex-direction: row-reverse; }
+.viewer-marker.is-label.side-left .viewer-marker-title { margin-left: 0; margin-right: 6px; }
+/* the circle sits on the label point; the pill extends to the left on the left side */
+.viewer-marker.is-label.side-left { translate: calc(-100% + 13px) -13px; }
+.viewer-marker.is-active .viewer-marker-title { box-shadow: 0 0 0 2px var(--viewer-marker), 0 2px 10px rgba(0, 0, 0, 0.18); }
+
+/* small viewers: smaller circles and pills */
+.viewer.is-compact .viewer-marker { height: 22px; translate: -11px -11px; }
+.viewer.is-compact .viewer-marker.is-label.side-left { translate: calc(-100% + 11px) -11px; }
+.viewer.is-compact .viewer-marker-num { width: 22px; height: 22px; font-size: 12px; }
+.viewer.is-compact .viewer-marker-title { font-size: 11px; padding: 4px 8px; border-radius: 11px; }
+.viewer-marker.is-bare .viewer-marker-title { display: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .viewer-marker, .viewer-marker-num { transition: none; }
+}

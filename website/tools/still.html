@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Still renderer</title>
+<link rel="stylesheet" href="../css/viewer.css">
+<style>html, body { margin: 0; background: transparent; } .viewer { width: 1040px; }</style>
+</head>
+<body>
+<!-- Used by tools/render_stills.js: one viewer at the start pose, no markers, no sway. -->
+<div class="viewer" id="still" data-viewer data-device="wall" data-page="main" data-lang="en" data-markers="none" data-sway="false" data-still="true"></div>
+<script>
+  const q = new URLSearchParams(location.search), el = document.getElementById('still');
+  for (const k of ['device', 'page', 'lang']) if (q.get(k)) el.dataset[k] = q.get(k);
+</script>
+<script type="module" src="../js/viewer.js"></script>
+</body>
+</html>

@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Social preview</title>
+<!-- Used by tools/render_og.js: 1200 x 630 picture for og:image (assets/og.png).
+     Inter must be installed locally (local() below): no web font is fetched. -->
+<style>
+  @font-face { font-family: 'InterLocal'; font-weight: 800; src: local('Inter ExtraBold'), local('Inter-ExtraBold'); }
+  @font-face { font-family: 'InterLocal'; font-weight: 500; src: local('Inter Medium'), local('Inter-Medium'); }
+  html, body { margin: 0; }
+  body {
+    width: 1200px; height: 630px; overflow: hidden;
+    background: radial-gradient(ellipse 70% 90% at 78% 50%, #003154 0%, #002138 45%, #000d17 100%);
+    font-family: 'InterLocal', 'Inter', sans-serif; color: #eaf3f9;
+    display: grid; grid-template-columns: 600px 600px; align-items: center;
+  }
+  .text { padding-left: 80px; }
+  .mark { display: flex; align-items: center; gap: 14px; font-weight: 500; font-size: 22px; color: #a4b7c5; letter-spacing: 0.02em; }
+  .mark svg { width: 34px; height: 34px; }
+  h1 { margin: 34px 0 0; font-weight: 800; font-size: 72px; line-height: 1.02; letter-spacing: -0.035em; }
+  h1 span { color: #00c6ff; }
+  p { margin: 26px 0 0; font-weight: 500; font-size: 30px; line-height: 1.35; color: #c9d8e3; max-width: 480px; }
+  .still { width: 600px; height: 630px; display: grid; place-items: center; }
+  .still img { width: 640px; height: 640px; margin-left: -20px; }
+</style>
+</head>
+<body>
+  <div class="text">
+    <div class="mark">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><g fill="#00c6ff"><path id="b" d="M14.4 13.7 C10.6 12.2 8.6 7.6 11.2 3.4 C12.2 1.9 14.6 1.6 16 2.6 C19.4 5.2 19.4 10.2 17.8 13.4 Z"/><use href="#b" transform="rotate(120 16 16)"/><use href="#b" transform="rotate(240 16 16)"/><circle cx="16" cy="16" r="3.1"/></g><circle cx="16" cy="16" r="1.3" fill="#000d17"/></svg>
+      Open source
+    </div>
+    <h1>ComfoSense <span>Touch</span></h1>
+    <p>A touch screen and MQTT bridge for the ComfoAir Q</p>
+  </div>
+  <div class="still"><img src="../assets/stills/wall-main.png" alt=""></div>
+</body>
+</html>

@@ -1,0 +1,221 @@
+#!/usr/bin/env python3
+"""Check a built site folder for missing local files.
+
+Usage: python3 tools/check_site.py _site
+
+Fails (exit 1) when a local file is referenced but missing:
+  - from index.html: href, src, srcset, and url() in inline styles;
+  - from every CSS file under css/: url(...) and @import;
+  - from the JS files under js/ (not js/vendor/): any quoted relative path
+    ending in .js, .json, .png, .svg, .jpg or .webp. A path with a folder is
+    resolved from the page (or from the module for ./ and ../); a bare file
+    name, which the code joins to a folder held in a variable, must exist
+    somewhere in the site;
+and when a JSON file under assets/models/ does not parse.
+Also fails when the page would load something from another host: a script,
+stylesheet, preload, preconnect, image or frame with an absolute address in
+index.html, or a url() / @import to another host in the CSS (links to other
+sites with <a href> are fine).
+Passes with a one-line summary. Python 3, standard library only.
+"""
+
+import json
+import os
+import re
+import sys
+from html.parser import HTMLParser
+from urllib.parse import unquote, urlsplit
+
+JS_PATH = re.compile(r"""(['"`])((?:\.{1,2}/|/)?[A-Za-z0-9_\-./%]+\.(?:js|json|png|svg|jpg|webp))\1""")
+CSS_URL = re.compile(r"""url\(\s*(['"]?)([^'")]+)\1\s*\)""")
+CSS_IMPORT = re.compile(r"""@import\s+(['"])([^'"]+)\1""")
+
+
+def is_local(ref):
+    ref = ref.strip()
+    if not ref or ref.startswith('#'):
+        return False
+    parts = urlsplit(ref)
+    if parts.scheme or parts.netloc or ref.startswith('//'):
+        return False
+    return True
+
+
+def resolve(site, base_dir, ref):
+    """Path on disk for a reference made from a file in base_dir."""
+    path = unquote(urlsplit(ref.strip()).path)
+    if not path:
+        return None
+    if path.startswith('/'):
+        full = os.path.join(site, path.lstrip('/'))
+    else:
+        full = os.path.join(base_dir, path)
+    full = os.path.normpath(full)
+    if full.endswith(os.sep) or os.path.isdir(full):
+        full = os.path.join(full, 'index.html')
+    return full
+
+
+class RefParser(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.refs = []
+        self.inline_css = []
+        self.external = []
+
+    def handle_starttag(self, tag, attrs):
+        # resources the browser fetches by itself (not <a> links, not meta)
+        if tag in ('script', 'img', 'source', 'iframe', 'video', 'audio', 'link'):
+            a = dict(attrs)
+            rel = (a.get('rel') or '').lower()
+            if tag != 'link' or rel in ('stylesheet', 'preload', 'preconnect', 'dns-prefetch',
+                                        'modulepreload', 'prefetch', 'icon', 'manifest'):
+                for key in ('src', 'href', 'srcset'):
+                    value = (a.get(key) or '').strip()
+                    if value and not is_local(value.split()[0]) and not value.startswith(('#', 'data:')):
+                        self.external.append((self.getpos()[0], value))
+        for name, value in attrs:
+            if value is None:
+                continue
+            if name in ('href', 'src'):
+                # <use href="#..."> and in-page anchors are skipped by is_local
+                self.refs.append((self.getpos()[0], value))
+            elif name in ('srcset', 'imagesrcset'):
+                for item in value.split(','):
+                    item = item.strip()
+                    if item:
+                        self.refs.append((self.getpos()[0], item.split()[0]))
+            elif name == 'style':
+                self.inline_css.append((self.getpos()[0], value))
+
+    def handle_data(self, data):
+        if self.lasttag == 'style':
+            self.inline_css.append((self.getpos()[0], data))
+
+
+def main(argv):
+    if len(argv) != 2:
+        print('usage: check_site.py <built site folder>', file=sys.stderr)
+        return 2
+    site = os.path.abspath(argv[1])
+    index = os.path.join(site, 'index.html')
+    if not os.path.isfile(index):
+        print(f'check_site: {index} not found', file=sys.stderr)
+        return 1
+
+    problems = []
+    checked = 0
+
+    def check(source, line, base_dir, ref):
+        nonlocal checked
+        if not is_local(ref):
+            return
+        target = resolve(site, base_dir, ref)
+        if target is None:
+            return
+        checked += 1
+        rel = os.path.relpath(target, site)
+        if rel.startswith('..'):
+            problems.append(f'{source}:{line}: {ref} points outside the site')
+        elif not os.path.isfile(target):
+            problems.append(f'{source}:{line}: missing {rel}')
+
+    # index.html
+    parser = RefParser()
+    with open(index, encoding='utf-8') as fh:
+        parser.feed(fh.read())
+    for line, ref in parser.refs:
+        check('index.html', line, site, ref)
+    for line, css in parser.inline_css:
+        for m in CSS_URL.finditer(css):
+            check('index.html', line, site, m.group(2))
+    for line, ref in parser.external:
+        problems.append(f'index.html:{line}: loads {ref} from another host')
+
+    # CSS files
+    css_dir = os.path.join(site, 'css')
+    for dirpath, _, files in os.walk(css_dir):
+        for name in sorted(files):
+            if not name.endswith('.css'):
+                continue
+            path = os.path.join(dirpath, name)
+            rel = os.path.relpath(path, site)
+            with open(path, encoding='utf-8') as fh:
+                for n, text in enumerate(fh, 1):
+                    for m in CSS_URL.finditer(text):
+                        ref = m.group(2)
+                        if ref.startswith('data:'):
+                            continue
+                        if not is_local(ref):
+                            problems.append(f'{rel}:{n}: loads {ref} from another host')
+                        check(rel, n, dirpath, ref)
+                    for m in CSS_IMPORT.finditer(text):
+                        if not is_local(m.group(2)):
+                            problems.append(f'{rel}:{n}: loads {m.group(2)} from another host')
+                        check(rel, n, dirpath, m.group(2))
+
+    # JS files (own code only). Paths in JS are taken as relative to the page
+    # (fetch, img.src, import maps) unless they start with ./ or ../, which
+    # resolve from the module itself (import statements, new URL(..., import.meta.url)).
+    nonlocal_bare = []
+    js_dir = os.path.join(site, 'js')
+    vendor = os.path.join(js_dir, 'vendor')
+    for dirpath, dirs, files in os.walk(js_dir):
+        if os.path.abspath(dirpath).startswith(vendor):
+            continue
+        for name in sorted(files):
+            if not name.endswith('.js'):
+                continue
+            path = os.path.join(dirpath, name)
+            rel = os.path.relpath(path, site)
+            with open(path, encoding='utf-8') as fh:
+                for n, text in enumerate(fh, 1):
+                    for m in JS_PATH.finditer(text):
+                        ref = m.group(2)
+                        if '${' in ref or not is_local(ref):
+                            continue
+                        if '/' not in ref:
+                            # A bare file name is joined to a folder held in a
+                            # variable (e.g. 'wall.json' under assets/models/):
+                            # it must exist somewhere in the site.
+                            nonlocal_bare.append((rel, n, ref))
+                            continue
+                        base = dirpath if ref.startswith(('./', '../')) else site
+                        check(rel, n, base, ref)
+
+    if nonlocal_bare:
+        names = set()
+        for dirpath, _, files in os.walk(site):
+            names.update(files)
+        for rel, n, ref in nonlocal_bare:
+            checked += 1
+            if ref not in names:
+                problems.append(f'{rel}:{n}: missing {ref} (no file of that name in the site)')
+
+    # Model files must parse
+    models = 0
+    models_dir = os.path.join(site, 'assets', 'models')
+    for dirpath, _, files in os.walk(models_dir):
+        for name in sorted(files):
+            if not name.endswith('.json'):
+                continue
+            path = os.path.join(dirpath, name)
+            models += 1
+            try:
+                with open(path, encoding='utf-8') as fh:
+                    json.load(fh)
+            except (ValueError, UnicodeDecodeError) as exc:
+                problems.append(f'{os.path.relpath(path, site)}: not valid JSON ({exc})')
+
+    if problems:
+        print(f'check_site: {len(problems)} problem(s) in {site}:', file=sys.stderr)
+        for p in problems:
+            print('  ' + p, file=sys.stderr)
+        return 1
+
+    print(f'check_site: ok, {checked} local references found, {models} model file(s) parse')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv))
