@@ -73,6 +73,19 @@ jobs:
       - name: Build the site, warnings fail
         run: mkdocs build --strict
 
+  website:
+    name: Marketing site (build and file check)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Build the site
+        run: bash website/build.sh
+      - name: Local files exist, models parse, nothing from another host
+        run: python3 website/tools/check_site.py website/_site
+
   firmware:
     name: Firmware build (${{ matrix.mode }})
     runs-on: ubuntu-latest
