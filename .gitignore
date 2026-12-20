@@ -5,3 +5,4 @@ lib/lvgl/*
 src/secrets.h
 t5/src/secrets_t5.h
 site/
+website/_site/

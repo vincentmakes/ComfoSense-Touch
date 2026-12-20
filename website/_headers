@@ -1,0 +1,24 @@
+/*
+  X-Frame-Options: DENY
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
+
+# The file names under assets/ carry no version, so a month, not a year:
+# a new model or picture reaches visitors within that time.
+/assets/*
+  Cache-Control: public, max-age=2592000
+
+# The vendored three.js only changes with its version.
+/js/vendor/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# Keep the Cloudflare Pages hostnames (project and preview addresses) out of
+# search results: they serve the same page as comfosense-touch.verdet.me.
+# :project and :version match any name, so the rule holds whatever the
+# Pages project is called.
+https://:project.pages.dev/*
+  X-Robots-Tag: noindex
+
+https://:version.:project.pages.dev/*
+  X-Robots-Tag: noindex

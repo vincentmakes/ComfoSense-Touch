@@ -27,6 +27,18 @@ ComfoSense Touch is a firmware for the Waveshare ESP32-S3 4 inch touch display. 
 - **One firmware for three boards**: Touch LCD Rev 3, Touch LCD Rev 4 and the RS485-CAN bridge board, detected at startup.
 - **OTA updates with a web log** and a remote reset.
 
+## Hardware research and board photos
+
+The photos of the board and the notes from the research behind this project are on these pages:
+
+- [Rev 3 dimming: board photos and the two resistors](user-guide/dimming-night-mode.md#rev-3-hardware-modification-required)
+- [Power drawn from the ComfoNet](getting-started/hardware.md#power)
+- [Display & Touch (TCA9554, CH32V003, pins)](developer-guide/display-touch.md)
+- [CAN drivers](developer-guide/can-driver.md)
+- [Rev 4 technical guide](developer-guide/rev4-technical-guide.md)
+- [ComfoAir emulation with a USB to CAN analyzer](developer-guide/can-emulation.md)
+- [Wall mount, desktop mount and bridge box pictures](getting-started/mounting.md)
+
 ## Where to go next
 
 | Section | What is in it |
@@ -35,4 +47,4 @@ ComfoSense Touch is a firmware for the Waveshare ESP32-S3 4 inch touch display. 
 | [User Guide](user-guide/main-screen.md) | The three screens, auto and manual mode, languages, dimming and night mode, remote client, web log |
 | [Home Assistant & MQTT](home-assistant/mqtt.md) | MQTT commands, Home Assistant configuration, speed, bypass and dashboard |
 | [How It Works](how-it-works/fan-speed.md) | How the bridge checks fan speed and mode commands, and how a remote client stays in step |
-| [Developer Guide](developer-guide/build-and-ci.md) | Build and CI, display and CAN notes, the Rev 4 technical guide, CAN emulation, roadmap |
+| [Developer Guide](developer-guide/display-touch.md) | Display and CAN notes, the Rev 4 technical guide, CAN emulation, roadmap |

@@ -28,10 +28,7 @@ After `auto` or `manual` (from the button, `comfoair/commands/auto`, `comfoair/c
 | `MVHR reports speed timer boost after the auto command (a timer is running at the unit) - not re-sending` | A boost or away timer of the unit is running |
 | `Node 0x.. sent a command to the MVHR - checking the mode` | Another device on the bus (ComfoSense C) sent a command to the unit; the bridge asks the unit for its mode 1.5 seconds later (at most once every 5 seconds) |
 
-A speed command that arrives while `auto` is still being checked ends that check: the newer command wins. `auto` and `boost_*` in turn drop a speed command that is still waiting for its confirmation. The rules live in `src/comfoair/mode_command.h` and are tested on a PC:
-```shell
-g++ -std=c++11 -Wall -Wextra -o /tmp/mode_test test/host/mode_command_test.cpp && /tmp/mode_test
-```
+A speed command that arrives while `auto` is still being checked ends that check: the newer command wins. `auto` and `boost_*` in turn drop a speed command that is still waiting for its confirmation. The rules live in `src/comfoair/mode_command.h` and are tested on a PC.
 
 Before v1.6.0 `unlimited_manual` was cut to `unlimited_manu`, a boost or away timer was reported as unlimited manual, and the ventilation mode was published under a wrong name (`comfoair/frost_protection_unbalance`, values `255` and `1`).
 

@@ -1,0 +1,637 @@
+/* ============================================================
+   ComfoSense Touch - shell
+   Loaded first. Owns the design tokens, the base reset, the top
+   bar, the footer and the scroll reveal. css/home.css loads after
+   it and owns the page sections. css/viewer.css (the 3D viewer)
+   is separate and only uses the tokens below.
+   ============================================================ */
+
+/* Inter, variable weight, latin subset (from @fontsource-variable/inter,
+   SIL Open Font License, assets/fonts/LICENSE-Inter.txt). Served from the
+   site: the page makes no request to another host. */
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url(../assets/fonts/inter-latin-wght-normal.woff2) format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* ------------------------------------------------------------
+   1. Design tokens (dark values; html.light swaps them)
+   ------------------------------------------------------------ */
+:root {
+  /* Surfaces (dark) */
+  --bg-0: #000a12;
+  --bg-1: #001522;
+  --bg-2: #002138;
+
+  /* Text */
+  --text-1: #eaf3f9;
+  --text-2: #a4b7c5;
+  --text-3: #8aa0b0;
+
+  /* The touch screen's own colours. Raw values: fills, icons,
+     large type. Sampled from docs/images/screen-main.png. */
+  --cyan: #00c6ff;
+  --yellow: #ffc802;
+  --navy: #002138;
+  --ink: #002138;            /* text on cyan or yellow fills */
+
+  /* Text-safe accents: 4.5:1 or more for small type on the
+     surfaces of the active theme. */
+  --cyan-text: #00c6ff;
+  --amber-text: #ffc802;
+  --link: #00c6ff;
+  --link-hover: #7fe0ff;
+
+  /* Headline accent word: 3:1 or more on --bg-0 at both ends. */
+  --grad-head: linear-gradient(120deg, #00c6ff 0%, #0096d6 100%);
+
+  /* Feature markers (the owner's numbered circles, white bold
+     numbers on orange). Used by css/viewer.css and css/home.css.
+     White on this orange: 4.67:1. */
+  --marker: #c4500c;
+  --marker-ink: #ffffff;
+
+  /* Hairlines (decorative) and control borders (3:1 or more) */
+  --border-1: rgba(164, 183, 197, 0.14);
+  --border-2: rgba(164, 183, 197, 0.24);
+  --border-ctrl: #5a7486;
+
+  --focus: #00c6ff;
+
+  /* Always-dark surfaces (top bar, footer, dark band) */
+  --dark-surface: #000d17;
+  --dark-surface-2: #001522;
+  --dark-border: rgba(255, 255, 255, 0.09);
+  --dark-text-1: #eaf3f9;
+  --dark-text-2: #a4b7c5;
+  --dark-text-3: #8aa0b0;
+
+  /* Radii */
+  --r-sm: 8px;
+  --r-md: 12px;
+  --r-lg: 16px;
+
+  /* Shadows: neutral, no colour */
+  --shadow-card: 0 24px 56px -30px rgba(0, 0, 0, 0.7);
+  --shadow-shot: 0 40px 80px -32px rgba(0, 0, 0, 0.75);
+
+  /* Type */
+  --font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: 'SF Mono', 'Fira Code', 'JetBrains Mono', Consolas, monospace;
+  --fs-body: 1rem;
+  --fs-sm: 0.875rem;
+  --fs-xs: 0.8125rem;
+
+  /* Spacing (8px grid) */
+  --sp-1: 8px;
+  --sp-2: 16px;
+  --sp-3: 24px;
+  --sp-4: 32px;
+  --sp-5: 40px;
+  --sp-6: 48px;
+  --sp-8: 64px;
+
+  /* Shell measurements */
+  --shell: 1180px;
+  --pad: 32px;
+  --nav-h: 64px;
+
+  /* Motion */
+  --transition-fast: 0.15s ease;
+  --transition-base: 0.3s ease;
+}
+
+html.light,
+html:not(.js) {
+  --bg-0: #ffffff;
+  --bg-1: #f3f7fa;
+  --bg-2: #ffffff;
+
+  --text-1: #0a1a26;
+  --text-2: #43525d;
+  --text-3: #5b6a75;
+
+  --cyan-text: #00719f;
+  --amber-text: #8a6a00;
+  --link: #00719f;
+  --link-hover: #00527a;
+
+  --grad-head: linear-gradient(120deg, #0096d6 0%, #0068b8 100%);
+
+  --border-1: rgba(10, 26, 38, 0.09);
+  --border-2: rgba(10, 26, 38, 0.16);
+  --border-ctrl: #7b8b98;
+
+  --focus: #0068b8;
+
+  --shadow-card: 0 24px 56px -30px rgba(10, 26, 38, 0.22);
+  --shadow-shot: 0 40px 80px -32px rgba(10, 26, 38, 0.28);
+}
+
+/* ------------------------------------------------------------
+   2. Reset and base
+   ------------------------------------------------------------ */
+*,
+*::before,
+*::after {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+/* overflow-x: clip, not hidden: hidden on html and body makes body a
+   scroll container and the sticky top bar stops sticking. */
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: 80px;
+  overflow-x: hidden;
+  overflow-x: clip;
+}
+
+body {
+  font-family: var(--font-family);
+  font-size: var(--fs-body);
+  line-height: 1.7;
+  color: var(--text-2);
+  background: var(--bg-0);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  overflow-x: hidden;
+  overflow-x: clip;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  color: var(--text-1);
+  line-height: 1.25;
+}
+
+img {
+  max-width: 100%;
+  height: auto;
+  display: block;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+code {
+  font-family: var(--font-mono);
+  font-size: 0.875em;
+}
+
+svg.icon {
+  width: 1em;
+  height: 1em;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+::selection {
+  background: rgba(0, 198, 255, 0.3);
+  color: var(--text-1);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.skip-link {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 200;
+  padding: 10px 16px;
+  border-radius: var(--r-sm);
+  background: var(--yellow);
+  color: var(--ink);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  transform: translateY(-160%);
+  transition: transform var(--transition-fast);
+}
+
+.skip-link:focus {
+  transform: none;
+  outline-color: var(--cyan);
+}
+
+/* ------------------------------------------------------------
+   3. Scroll reveal
+   ------------------------------------------------------------ */
+/* Hidden states are scoped to html.js (set by the inline head script),
+   so without JavaScript nothing stays at opacity 0. */
+html.js .fade-in {
+  opacity: 0;
+  transform: translateY(20px);
+  transition: opacity 0.6s ease, transform 0.6s ease;
+}
+
+html.js .fade-in.visible {
+  opacity: 1;
+  transform: none;
+}
+
+html.js .fade-in[data-stagger] {
+  opacity: 1;
+  transform: none;
+  transition: none;
+}
+
+html.js .fade-in[data-stagger] > * {
+  opacity: 0;
+  transform: translateY(16px);
+  transition: opacity 0.5s ease, transform 0.5s ease;
+}
+
+html.js .fade-in[data-stagger].visible > * {
+  opacity: 1;
+  transform: none;
+}
+
+.fade-in[data-stagger].visible > :nth-child(2) { transition-delay: 60ms; }
+.fade-in[data-stagger].visible > :nth-child(3) { transition-delay: 120ms; }
+.fade-in[data-stagger].visible > :nth-child(4) { transition-delay: 180ms; }
+.fade-in[data-stagger].visible > :nth-child(5) { transition-delay: 240ms; }
+.fade-in[data-stagger].visible > :nth-child(n + 6) { transition-delay: 300ms; }
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  html {
+    scroll-behavior: auto;
+  }
+
+  .fade-in,
+  .fade-in[data-stagger] > * {
+    opacity: 1 !important;
+    transform: none !important;
+  }
+}
+
+/* ------------------------------------------------------------
+   4. Top bar (always dark, both themes)
+   ------------------------------------------------------------ */
+.nav {
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  background: var(--dark-surface);
+  border-bottom: 1px solid var(--dark-border);
+  transition: box-shadow var(--transition-base);
+  --focus: var(--cyan);
+}
+
+.nav.scrolled {
+  box-shadow: 0 8px 24px -16px rgba(0, 0, 0, 0.8);
+}
+
+.nav-inner {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-5);
+  height: var(--nav-h);
+  max-width: var(--shell);
+  margin-inline: auto;
+  padding-inline: var(--pad);
+}
+
+.nav-logo {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+  color: var(--dark-text-1);
+  font-size: 1rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.nav-logo svg {
+  width: 26px;
+  height: 26px;
+}
+
+.nav-links {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--sp-3);
+}
+
+.nav-link {
+  position: relative;
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  color: var(--dark-text-2);
+  padding: 6px 0;
+  white-space: nowrap;
+  transition: color var(--transition-fast);
+}
+
+.nav-link::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 2px;
+  background: var(--cyan);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform var(--transition-base);
+}
+
+.nav-link:hover {
+  color: #ffffff;
+}
+
+.nav-link:hover::after {
+  transform: scaleX(1);
+}
+
+.nav-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  margin-left: auto;
+}
+
+.nav-utility {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: #dce8f0;
+  transition: color var(--transition-fast);
+}
+
+.nav-utility:hover {
+  color: #ffffff;
+}
+
+.nav-utility svg {
+  width: 17px;
+  height: 17px;
+}
+
+.nav-cta {
+  display: inline-flex;
+  align-items: center;
+  height: 36px;
+  padding: 0 18px;
+  border-radius: var(--r-sm);
+  background: var(--yellow);
+  color: var(--ink);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  white-space: nowrap;
+  transition: filter var(--transition-fast);
+}
+
+.nav-cta:hover {
+  color: var(--ink);
+  filter: brightness(1.06);
+}
+
+.theme-toggle,
+.nav-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border: 1px solid #5a7486;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: #dce8f0;
+  cursor: pointer;
+  transition: color var(--transition-fast), border-color var(--transition-fast);
+}
+
+.theme-toggle:hover,
+.nav-toggle:hover {
+  color: #ffffff;
+  border-color: #8aa0b0;
+}
+
+.theme-toggle svg,
+.nav-toggle svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* The toggle needs JavaScript. */
+html:not(.js) .theme-toggle { display: none; }
+
+/* Dark theme shows the sun (switch to light), light theme the moon. */
+.theme-toggle .theme-icon-moon { display: none; }
+html.light .theme-toggle .theme-icon-moon { display: block; }
+html.light .theme-toggle .theme-icon-sun { display: none; }
+
+.nav-toggle { display: none; }
+.nav-toggle .nav-toggle-close { display: none; }
+.nav-toggle.open .nav-toggle-close { display: block; }
+.nav-toggle.open .nav-toggle-open { display: none; }
+
+@media (max-width: 1080px) {
+  .nav-toggle {
+    display: inline-flex;
+    margin-left: auto;
+  }
+
+  /* Without JavaScript the menu cannot open: show the links as a row
+     under the bar instead. */
+  html:not(.js) .nav-toggle { display: none; }
+
+  html.js .nav-links {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    height: calc(100vh - var(--nav-h));
+    height: calc(100dvh - var(--nav-h));
+    display: none;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--sp-1);
+    padding: var(--sp-4) var(--pad);
+    background: var(--dark-surface);
+    border-bottom: 1px solid var(--dark-border);
+    overflow-y: auto;
+  }
+
+  html.js .nav-links.open {
+    display: flex;
+  }
+
+  html.js .nav-link {
+    font-size: 1.125rem;
+    padding: 10px 0;
+    width: 100%;
+  }
+
+  html.js .nav-actions {
+    flex-direction: column;
+    align-items: stretch;
+    width: 100%;
+    gap: var(--sp-2);
+    margin-left: 0;
+    margin-top: var(--sp-3);
+    padding-top: var(--sp-3);
+    border-top: 1px solid var(--dark-border);
+  }
+
+  html.js .nav-utility {
+    height: 44px;
+    padding: 0 var(--sp-2);
+    border: 1px solid var(--dark-border);
+    border-radius: var(--r-sm);
+    font-size: 1.0625rem;
+    gap: 10px;
+  }
+
+  html.js .nav-cta {
+    height: 44px;
+    justify-content: center;
+    font-size: 1rem;
+  }
+
+  html.js .nav-actions .theme-toggle {
+    margin-top: var(--sp-2);
+    align-self: center;
+  }
+
+  html:not(.js) .nav-inner {
+    flex-wrap: wrap;
+    height: auto;
+    padding-block: 14px;
+    row-gap: 10px;
+  }
+
+  html:not(.js) .nav-links {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    gap: 4px 20px;
+  }
+
+  html:not(.js) .nav-actions {
+    flex-wrap: wrap;
+    margin-left: 0;
+    width: 100%;
+  }
+}
+
+/* ------------------------------------------------------------
+   5. Footer (always dark, both themes)
+   ------------------------------------------------------------ */
+.footer {
+  background: var(--dark-surface);
+  border-top: 1px solid var(--dark-border);
+  padding: var(--sp-6) var(--pad);
+  --focus: var(--cyan);
+}
+
+.footer-inner {
+  max-width: var(--shell);
+  margin-inline: auto;
+}
+
+.footer-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2) var(--sp-4);
+}
+
+.footer-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 1.0625rem;
+  font-weight: 700;
+  color: var(--dark-text-1);
+}
+
+.footer-brand svg {
+  width: 24px;
+  height: 24px;
+}
+
+.footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1) var(--sp-3);
+}
+
+.footer-links a {
+  font-size: var(--fs-sm);
+  color: var(--dark-text-2);
+  transition: color var(--transition-fast);
+}
+
+.footer-links a:hover {
+  color: #ffffff;
+}
+
+.footer-bottom {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-1) var(--sp-2);
+  margin-top: var(--sp-3);
+  padding-top: var(--sp-3);
+  border-top: 1px solid var(--dark-border);
+}
+
+.footer-copy {
+  font-size: var(--fs-xs);
+  color: var(--dark-text-3);
+}
+
+@media (max-width: 700px) {
+  .footer-top,
+  .footer-bottom {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
+@media (max-width: 860px) {
+  :root {
+    --pad: 20px;
+  }
+}

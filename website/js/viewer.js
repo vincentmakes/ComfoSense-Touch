@@ -1,0 +1,732 @@
+// 3D device viewers: <div data-viewer data-device data-page data-lang data-markers data-sway>
+// Mounted when near the viewport; a still picture stays without WebGL.
+import * as THREE from './vendor/three.module.min.js';
+import { RoomEnvironment } from './vendor/RoomEnvironment.js';
+import { DEVICES, PAGES, LANGS, markerSet, displayMatrixOf, makeMaterials } from './devices.js';
+
+const asset = (p) => new URL('../assets/' + p, import.meta.url).href;
+const DEG = Math.PI / 180;
+const SWAY_DEG = 18, SWAY_PERIOD = 11000, SLIDE_MS = 200;
+const MAX_DPR = 2;
+const ENV_INTENSITY = 0.9;
+
+const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
+const params = new URLSearchParams(location.search);
+const FORCE_FALLBACK = params.get('viewer-fallback') === '1';
+
+const viewers = new Map();         // element -> state
+window.__viewers = window.__viewers || {};
+
+// ---------------------------------------------------------------- caches
+const modelCache = new Map();
+function loadModel(file) {
+  if (!modelCache.has(file)) {
+    modelCache.set(file, fetch(asset('models/' + file)).then((r) => {
+      if (!r.ok) throw new Error('model ' + file + ': ' + r.status);
+      return r.json();
+    }).then((data) => {
+      const parts = {};
+      for (const p of data.parts) parts[p.name] = p;
+      return parts;
+    }).catch((e) => {
+      // not cached: the next viewer that needs it tries again
+      modelCache.delete(file);
+      console.warn('viewer: model ' + file + ' not loaded (' + e.message + ')');
+      throw e;
+    }));
+  }
+  return modelCache.get(file);
+}
+const imageCache = new Map();
+function loadScreen(page, lang) {
+  const key = page + '-' + lang;
+  if (!imageCache.has(key)) {
+    imageCache.set(key, new Promise((resolve, reject) => {
+      const img = new Image();
+      img.decoding = 'async';
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error('screen ' + key));
+      img.src = asset('screens/' + key + '.png');
+    }).catch((e) => {
+      // not cached: the next page or language change tries again
+      imageCache.delete(key);
+      console.warn('viewer: screen picture ' + key + ' not loaded');
+      throw e;
+    }));
+  }
+  return imageCache.get(key);
+}
+
+function webglAvailable() {
+  if (FORCE_FALLBACK) return false;
+  try {
+    const c = document.createElement('canvas');
+    return !!(c.getContext('webgl2') || c.getContext('webgl'));
+  } catch (e) { return false; }
+}
+const HAS_WEBGL = webglAvailable();
+
+// ---------------------------------------------------------------- attributes
+function readAttrs(v) {
+  const d = v.el.dataset;
+  v.device = DEVICES[d.device] ? d.device : 'wall';
+  v.dev = DEVICES[v.device];
+  v.page = PAGES.includes(d.page) ? d.page : 'main';
+  v.lang = LANGS.includes(d.lang) ? d.lang : 'en';
+  v.style = ['labels', 'numbers', 'none'].includes(d.markers) ? d.markers : 'none';
+  v.swayWanted = d.sway === 'true';
+}
+
+function updateControls(v) {
+  const id = v.el.id;
+  if (!id) return;
+  document.querySelectorAll(`[data-viewer-for="${CSS.escape(id)}"]`).forEach((b) => {
+    if (b.dataset.setPage) b.setAttribute('aria-pressed', String(b.dataset.setPage === v.page));
+    if (b.dataset.setLang) b.setAttribute('aria-pressed', String(b.dataset.setLang === v.lang));
+  });
+  lists(v).forEach((l) => { l.hidden = (l.dataset.page || 'main') !== v.page; });
+}
+function lists(v) {
+  return v.el.id ? Array.from(document.querySelectorAll(`[data-features-for="${CSS.escape(v.el.id)}"]`)) : [];
+}
+
+// ---------------------------------------------------------------- scene
+// Field of view for the viewer's marker style: the device is framed tighter
+// without markers. Same camera position, so a still rendered at camera.stillFov
+// matches any of them once scaled about its centre.
+function fovFor(v) {
+  const f = v.dev.camera.fov;
+  if (v.el.dataset.still === 'true') return v.dev.camera.stillFov;   // tools/still.html
+  return typeof f === 'number' ? f : (f[v.style] != null ? f[v.style] : v.dev.camera.stillFov);
+}
+// horizontal shift of the device in the box (fraction of the box width, to the
+// right), per marker style: room for the pills on the left
+function shiftFor(v) {
+  const s = v.dev.camera.shift;
+  if (!s || v.el.dataset.still === 'true') return 0;
+  return typeof s === 'number' ? s : (s[v.style] || 0);
+}
+function applyView(v) {
+  const w = v.w || 1, h = v.h || 1, sh = shiftFor(v);
+  v.camera.fov = fovFor(v);
+  v.camera.aspect = w / h;
+  if (sh) v.camera.setViewOffset(w, h, -sh * w, 0, w, h); else v.camera.clearViewOffset();
+  v.camera.updateProjectionMatrix();
+}
+function stillScale(v) {
+  const t = (deg) => Math.tan(deg * DEG / 2);
+  return t(v.dev.camera.stillFov) / t(fovFor(v));
+}
+function setupScene(v) {
+  v.scene = new THREE.Scene();
+  const cam = v.dev.camera;
+  v.camera = new THREE.PerspectiveCamera(fovFor(v), 1, 10, 3000);
+  applyView(v);
+  const target = new THREE.Vector3(...cam.target);
+  const el = cam.elevation * DEG;
+  v.camera.position.set(target.x, target.y + Math.sin(el) * cam.distance, target.z + Math.cos(el) * cam.distance);
+  v.camera.lookAt(target);
+  v.camera.updateMatrixWorld();
+  // pivot: outer (pitch) > yaw > content (device coordinates)
+  v.pitchGroup = new THREE.Group();
+  v.pitchGroup.position.set(...v.dev.pivot);
+  v.yawGroup = new THREE.Group();
+  v.content = new THREE.Group();
+  v.content.position.set(-v.dev.pivot[0], -v.dev.pivot[1], -v.dev.pivot[2]);
+  v.pitchGroup.add(v.yawGroup); v.yawGroup.add(v.content); v.scene.add(v.pitchGroup);
+  v.yaw = v.dev.startYaw; v.pitch = v.dev.startPitch;
+  v.displayMatrix = displayMatrixOf(v.device);
+  applyPose(v);
+}
+function applyPose(v) {
+  v.yawGroup.rotation.y = v.yaw * DEG;
+  v.pitchGroup.rotation.x = v.pitch * DEG;
+  v.pitchGroup.updateMatrixWorld(true);
+}
+
+function shadowTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d');
+  const grd = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  grd.addColorStop(0, 'rgba(0,0,0,0.55)');
+  grd.addColorStop(0.45, 'rgba(0,0,0,0.25)');
+  grd.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = grd; g.fillRect(0, 0, 128, 128);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+async function buildLive(v) {
+  const canvas = document.createElement('canvas');
+  canvas.className = 'viewer-canvas';
+  let renderer;
+  try {
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'low-power' });
+  } catch (e) {
+    return false;
+  }
+  v.renderer = renderer;
+  renderer.setClearColor(0x000000, 0);
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.NeutralToneMapping;
+  renderer.toneMappingExposure = 1.0;
+  v.canvas = canvas;
+  v.el.insertBefore(canvas, v.markerLayer);
+  v.makeEnv = () => {
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const room = new RoomEnvironment();
+    const tex = pmrem.fromScene(room, 0.04).texture;
+    room.dispose?.();
+    pmrem.dispose();
+    return tex;
+  };
+
+  v.envTex = v.makeEnv();
+  v.scene.environment = v.envTex;
+  v.scene.environmentIntensity = ENV_INTENSITY;
+  const key = new THREE.DirectionalLight(0xffffff, 1.1);
+  key.position.set(-120, 220, 260);
+  v.scene.add(key);
+  const fill = new THREE.HemisphereLight(0xffffff, 0x8a8f96, 0.35);
+  v.scene.add(fill);
+
+  const parts = await loadModel(v.dev.model);
+  const mats = makeMaterials();
+  const built = v.dev.build(parts, mats);
+  v.content.add(built.group);
+  // explicit envMap so each material's envMapIntensity applies (scene.environment
+  // would use scene.environmentIntensity for all of them)
+  built.group.traverse((o) => {
+    const m = o.material;
+    if (!m || !('envMapIntensity' in m)) return;
+    if (m.envMapIntensity === 1) m.envMapIntensity = ENV_INTENSITY;
+    m.envMap = v.envTex;
+  });
+  v.displayMatrix = built.displayMatrix;
+  if (built.display) {
+    const c = document.createElement('canvas');
+    c.width = c.height = 480;
+    v.screenCtx = c.getContext('2d');
+    v.screenTex = new THREE.CanvasTexture(c);
+    v.screenTex.colorSpace = THREE.SRGBColorSpace;
+    v.screenTex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+    built.display.material.emissiveMap = v.screenTex;
+    built.display.material.needsUpdate = true;
+    v.screenImg = await loadScreen(v.page, v.lang);
+    drawScreen(v, v.screenImg, null, 0, 0);
+  }
+  // soft contact shadow under the model (fixed in the scene)
+  const bb = new THREE.Box3().setFromObject(v.pitchGroup);
+  const size = bb.getSize(new THREE.Vector3());
+  const sh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1),
+    new THREE.MeshBasicMaterial({ map: shadowTexture(), transparent: true, depthWrite: false, toneMapped: false }));
+  sh.rotation.x = -Math.PI / 2;
+  sh.scale.set(Math.max(size.x, 40) * 1.2, Math.max(size.z, 30) * 1.6, 1);
+  sh.position.set((bb.min.x + bb.max.x) / 2, bb.min.y - 1.5, (bb.min.z + bb.max.z) / 2);
+  sh.renderOrder = -1;
+  v.scene.add(sh);
+
+  canvas.addEventListener('webglcontextlost', (e) => {
+    e.preventDefault();
+    v.contextLost = true;
+    // the still shows the start pose: put the model and the markers there
+    if (v.cancelDrag) v.cancelDrag();
+    v.slide = null;
+    v.yaw = v.dev.startYaw; v.pitch = v.dev.startPitch;
+    applyPose(v);
+    v.el.classList.remove('is-live');
+    v.el.classList.add('is-lost');   // the lost canvas is hidden (the browser paints an icon in it)
+    if (document.activeElement === canvas) canvas.blur();
+    updateStill(v);
+    placeMarkers(v);
+    canvas.tabIndex = -1;
+  });
+  canvas.addEventListener('webglcontextrestored', () => {
+    v.contextLost = false;
+    // render targets lose their content: make the environment map again,
+    // and upload every texture again
+    const env = v.makeEnv();
+    v.scene.environment = env;
+    v.scene.traverse((o) => {
+      const m = o.material;
+      if (!m) return;
+      if (m.envMap === v.envTex) m.envMap = env;
+      for (const k of ['map', 'emissiveMap', 'normalMap', 'roughnessMap']) if (m[k] && m[k] !== env) m[k].needsUpdate = true;
+      m.needsUpdate = true;
+    });
+    v.envTex.dispose();
+    v.envTex = env;
+    if (v.screenImg) drawScreen(v, v.screenImg, null, 0, 0);
+    if (v.screenTex) v.screenTex.needsUpdate = true;
+    canvas.tabIndex = 0;
+    v.el.classList.remove('is-lost');
+    v.el.classList.add('is-live');
+    invalidate(v);
+  });
+  return true;
+}
+
+function drawScreen(v, a, b, offset, dir) {
+  const g = v.screenCtx;
+  g.fillStyle = '#000';
+  g.fillRect(0, 0, 480, 480);
+  if (!b) { g.drawImage(a, 0, 0, 480, 480); }
+  else {
+    g.drawImage(a, -dir * offset, 0, 480, 480);
+    g.drawImage(b, dir * (480 - offset), 0, 480, 480);
+  }
+  v.screenTex.needsUpdate = true;
+}
+
+// ---------------------------------------------------------------- markers
+function buildMarkers(v) {
+  const layer = v.markerLayer;
+  layer.querySelectorAll('.viewer-marker').forEach((b) => b.remove());
+  v.svg.replaceChildren();
+  v.markers = [];
+  if (v.style === 'none') { layer.hidden = true; return; }
+  layer.hidden = false;
+  const list = lists(v).find((l) => (l.dataset.page || 'main') === v.page);
+  const items = list ? Array.from(list.querySelectorAll(':scope > li')) : [];
+  // the device's own set (labels, or numbers with a legend that lists its ids)
+  const devIds = (v.dev.labelMarkers || []).map((m) => m.id);
+  const deviceSet = v.style === 'labels' || items.some((li) => devIds.includes(li.dataset.feature));
+  const set = markerSet(v.device, v.page, deviceSet ? 'labels' : v.style, v.displayMatrix || displayMatrixOf(v.device), v.style);
+  for (const m of set) {
+    let n = m.n;
+    if (v.style === 'numbers' && items.length) {
+      const i = items.findIndex((li) => li.dataset.feature === m.id);
+      if (i >= 0) n = i + 1;
+    }
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'viewer-marker ' + (v.style === 'labels' ? 'is-label' : 'is-number');
+    btn.dataset.feature = m.id;
+    btn.setAttribute('aria-label', `${n}: ${m.title}`);
+    const num = document.createElement('span');
+    num.className = 'viewer-marker-num';
+    num.textContent = String(n);
+    num.setAttribute('aria-hidden', 'true');
+    btn.append(num);
+    if (v.style === 'labels') {
+      const t = document.createElement('span');
+      t.className = 'viewer-marker-title';
+      t.textContent = m.title;
+      t.setAttribute('aria-hidden', 'true');
+      btn.append(t);
+    }
+    // leader: thin white halo under the orange line, so it shows on the dark
+    // display and on the light page; small dot on the anchor
+    const halo = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+    const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+    const dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+    halo.setAttribute('class', 'viewer-leader-halo');
+    line.setAttribute('class', 'viewer-leader');
+    dot.setAttribute('class', 'viewer-anchor');
+    v.svg.append(halo, line, dot);
+    btn.addEventListener('pointerenter', () => setHover(v, m.id, true));
+    btn.addEventListener('pointerleave', () => setHover(v, m.id, false));
+    btn.addEventListener('focus', () => { stopSway(v); setHover(v, m.id, true); });
+    btn.addEventListener('blur', () => setHover(v, m.id, false));
+    btn.addEventListener('click', () => { v.pinned = v.pinned === m.id ? null : m.id; refreshActive(v); });
+    layer.append(btn);
+    // a second marker of the same feature shows its number only (the first has the title)
+    const dup = v.markers.some((o) => o.id === m.id);
+    v.markers.push({ ...m, dup, nShown: n, btn, halo, line, dot, wa: new THREE.Vector3(), wl: new THREE.Vector3(), wn: new THREE.Vector3(), side: null, away: null });
+  }
+  refreshActive(v);
+  placeMarkers(v);
+}
+
+function setHover(v, id, on) {
+  if (on) v.hover = id; else if (v.hover === id) v.hover = null;
+  refreshActive(v);
+}
+function refreshActive(v) {
+  const id = v.hover || v.pinned;
+  for (const m of v.markers || []) m.btn.classList.toggle('is-active', m.id === id);
+  for (const m of v.markers || []) {
+    for (const e of [m.halo, m.line, m.dot]) e.classList.toggle('is-active', m.id === id);
+    setDotR(v, m);
+  }
+  lists(v).forEach((l) => l.querySelectorAll(':scope > li').forEach((li) => {
+    li.classList.toggle('is-active', !!id && li.dataset.feature === id && !l.hidden);
+  }));
+  v.swayPaused = !!id;
+  if (!id) invalidate(v);
+}
+function bindLists(v) {
+  for (const l of lists(v)) {
+    if (l._viewerBound) continue;
+    l._viewerBound = true;
+    const liOf = (e) => e.target.closest && e.target.closest('li[data-feature]');
+    l.addEventListener('pointerover', (e) => { const li = liOf(e); if (li) setHover(v, li.dataset.feature, true); });
+    l.addEventListener('pointerout', (e) => { const li = liOf(e); if (li && !li.contains(e.relatedTarget)) setHover(v, li.dataset.feature, false); });
+    l.addEventListener('focusin', (e) => { const li = liOf(e); if (li) setHover(v, li.dataset.feature, true); });
+    l.addEventListener('focusout', (e) => { const li = liOf(e); if (li) setHover(v, li.dataset.feature, false); });
+    l.addEventListener('click', (e) => { const li = liOf(e); if (li) { v.pinned = v.pinned === li.dataset.feature ? null : li.dataset.feature; refreshActive(v); } });
+  }
+}
+
+function setDotR(v, m) {
+  const r = (v.dotR || 2.5) * (m.dot.classList.contains('is-active') ? 1.4 : 1);
+  m.dot.setAttribute('r', r.toFixed(2));
+}
+const _p = new THREE.Vector3(), _c = new THREE.Vector3();
+function toScreen(v, w, out) {
+  _p.copy(w).project(v.camera);
+  out.x = (_p.x + 1) / 2 * v.w;
+  out.y = (1 - _p.y) / 2 * v.h;
+  return out;
+}
+function placeMarkers(v) {
+  if (!v.markers || !v.markers.length || !v.w) return;
+  v.content.updateMatrixWorld(true);
+  const mw = v.content.matrixWorld;
+  const nm = new THREE.Matrix3().getNormalMatrix(mw);
+  v.svg.setAttribute('viewBox', `0 0 ${v.w} ${v.h}`);
+  // anchor dot: about 5 px across at a 520 px box, scaling with the box
+  v.dotR = Math.max(1.8, 2.5 * v.w / 520);
+  const a = {}, l = {};
+  for (const m of v.markers) {
+    m.wa.copy(m.anchor).applyMatrix4(mw);
+    m.wl.copy(m.label).applyMatrix4(mw);
+    m.wn.copy(m.normal).applyMatrix3(nm).normalize();
+    toScreen(v, m.wa, a); toScreen(v, m.wl, l);
+    const facing = m.wn.dot(_c.copy(v.camera.position).sub(m.wa).normalize());
+    const op = m.always ? 1 : Math.max(0, Math.min(1, (facing - 0.03) / 0.17));
+    m.screen = { ax: a.x, ay: a.y, lx: l.x, ly: l.y, opacity: op };
+    const dx = l.x - a.x, dy = l.y - a.y;
+    const side = Math.abs(dx) >= Math.abs(dy) ? (dx < 0 ? 'left' : 'right') : (dy < 0 ? 'top' : 'bottom');
+    if (side !== m.side) { m.btn.classList.remove('side-' + m.side); m.btn.classList.add('side-' + side); m.side = side; }
+    if (m.title && v.style === 'labels') {
+      // keep the pill text inside the viewer box: wrap it when the side is short
+      const r = v.compact ? 11 : 13;
+      const room = side === 'left' ? l.x - r - 6 - 4 : v.w - l.x - r - 6 - 4;
+      const pillW = Math.round(room);
+      if (pillW !== m.maxW) {
+        m.maxW = pillW;
+        m.btn.style.setProperty('--viewer-pill-max', Math.max(pillW, 0) + 'px');
+        // no room for the text inside the box: number only (the name stays in aria-label)
+        m.btn.classList.toggle('is-bare', pillW < 56 || m.dup);
+      }
+    }
+    m.btn.style.transform = `translate(${l.x.toFixed(1)}px, ${l.y.toFixed(1)}px)`;
+    m.btn.style.opacity = op.toFixed(3);
+    for (const ln of [m.halo, m.line]) {
+      ln.setAttribute('x1', l.x.toFixed(1)); ln.setAttribute('y1', l.y.toFixed(1));
+      ln.setAttribute('x2', a.x.toFixed(1)); ln.setAttribute('y2', a.y.toFixed(1));
+      ln.style.opacity = op.toFixed(3);
+    }
+    m.dot.setAttribute('cx', a.x.toFixed(1)); m.dot.setAttribute('cy', a.y.toFixed(1));
+    setDotR(v, m);
+    m.dot.style.opacity = op.toFixed(3);
+    const away = op < 0.1;
+    if (away !== m.away) {
+      m.away = away;
+      m.btn.classList.toggle('is-away', away);
+      if (away) { m.btn.tabIndex = -1; m.btn.setAttribute('aria-hidden', 'true'); }
+      else { m.btn.removeAttribute('tabindex'); m.btn.removeAttribute('aria-hidden'); }
+    }
+  }
+}
+
+// ---------------------------------------------------------------- loop
+function invalidate(v) {
+  v.dirty = true;
+  if (v.live && !v.raf && v.visible !== false) v.raf = requestAnimationFrame((t) => tick(v, t));
+}
+function swayOn(v) {
+  return v.swayWanted && !v.swayStopped && !reduced.matches && v.live;
+}
+function stopSway(v) { v.swayStopped = true; }
+function tick(v, now) {
+  v.raf = 0;
+  if (v.contextLost) {
+    // no drawing until the context is back; frame() callers still get an answer
+    v.lastTick = null;
+    placeMarkers(v);
+    const w = v.frameWaiters; v.frameWaiters = []; w.forEach((r) => r());
+    return;
+  }
+  if (v.visible === false) { v.lastTick = null; return; }
+  let more = false;
+  if (swayOn(v)) {
+    const dt = v.lastTick != null ? Math.min(now - v.lastTick, 50) : 0;
+    if (!v.swayPaused) v.swayT += dt;
+    v.yaw = v.dev.startYaw + SWAY_DEG * Math.sin(2 * Math.PI * v.swayT / SWAY_PERIOD);
+    more = !v.swayPaused;
+  }
+  if (v.slide) {
+    const s = v.slide;
+    const t = Math.max(0, Math.min(1, (now - s.start) / SLIDE_MS));
+    const e = 1 - Math.pow(1 - t, 3);
+    drawScreen(v, s.from, s.to, e * 480, s.dir);
+    if (t >= 1) { v.slide = null; drawScreen(v, s.to, null, 0, 0); } else more = true;
+  }
+  applyPose(v);
+  v.renderer.render(v.scene, v.camera);
+  v.frames = (v.frames || 0) + 1;
+  placeMarkers(v);
+  v.dirty = false;
+  const waiters = v.frameWaiters; v.frameWaiters = [];
+  waiters.forEach((r) => r());
+  if (!v.ready) {
+    v.ready = true;
+    v.el.classList.add('is-live');
+    v.el.dispatchEvent(new CustomEvent('viewer:ready', { bubbles: true, detail: { id: v.el.id, webgl: true } }));
+  }
+  v.lastTick = more ? now : null;
+  if (more) v.raf = requestAnimationFrame((t2) => tick(v, t2));
+}
+
+function resize(v) {
+  const r = v.el.getBoundingClientRect();
+  const w = Math.max(1, Math.round(r.width)), h = Math.max(1, Math.round(r.height));
+  if (w === v.w && h === v.h && v.dpr === Math.min(window.devicePixelRatio || 1, MAX_DPR)) return;
+  v.w = w; v.h = h;
+  v.compact = w < 480;
+  v.el.classList.toggle('is-compact', v.compact);
+  for (const m of v.markers || []) m.maxW = null;
+  v.dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
+  applyView(v);
+  if (v.renderer) {
+    v.renderer.setPixelRatio(v.dpr);
+    v.renderer.setSize(w, h, false);
+    invalidate(v);
+  } else placeMarkers(v);
+}
+
+// ---------------------------------------------------------------- changes
+async function onAttrs(v) {
+  const prev = { page: v.page, lang: v.lang, style: v.style, sway: v.swayWanted };
+  readAttrs(v);
+  updateControls(v);
+  if (!v.mounted) return;
+  if (v.style !== prev.style) { applyView(v); applyStillScale(v); invalidate(v); }
+  if (v.style !== prev.style || (v.page !== prev.page && v.dev.pages)) buildMarkers(v);
+  if (v.swayWanted !== prev.sway) { if (!v.swayWanted) stopSway(v); invalidate(v); }
+  if (!v.live) { updateStill(v); return; }
+  if (v.screenCtx && (v.page !== prev.page || v.lang !== prev.lang)) {
+    const want = v.page + '-' + v.lang;
+    v.wantScreen = want;
+    const img = await loadScreen(v.page, v.lang).catch(() => null);
+    if (!img || v.wantScreen !== want) return;
+    const from = v.slide ? v.slide.to : v.screenImg;
+    v.screenImg = img;
+    const di = PAGES.indexOf(v.page) - PAGES.indexOf(prev.page);
+    if (reduced.matches || di === 0 || !from) { v.slide = null; drawScreen(v, img, null, 0, 0); }
+    else v.slide = { from, to: img, dir: Math.sign(di), start: performance.now() };
+    invalidate(v);
+  }
+}
+// the still sits in a clipping box, so scaling it never widens the page
+function wrapStill(v) {
+  const img = v.el.querySelector('.viewer-still');
+  if (!img || img.parentElement.classList.contains('viewer-still-clip')) return;
+  const clip = document.createElement('div');
+  clip.className = 'viewer-still-clip';
+  img.replaceWith(clip);
+  clip.append(img);
+}
+// the still is rendered at camera.stillFov: scale it to this viewer's framing
+function applyStillScale(v) {
+  const img = v.el.querySelector('.viewer-still');
+  if (!img) return;
+  const sh = v.dev ? shiftFor(v) : 0;
+  img.style.transform = (sh ? `translateX(${(sh * 100).toFixed(2)}%) ` : '') + `scale(${stillScale(v).toFixed(4)})`;
+}
+function updateStill(v) {
+  const img = v.el.querySelector('.viewer-still');
+  if (!img) return;
+  applyStillScale(v);
+  const name = v.dev.stills[v.page] || v.dev.stills.main;
+  const url = asset('stills/' + name);
+  if (img.src !== url && v.dev.stills[v.page]) img.src = url;
+}
+
+// ---------------------------------------------------------------- mount
+function addOverlay(v) {
+  v.markerLayer = document.createElement('div');
+  v.markerLayer.className = 'viewer-markers';
+  v.markerLayer.setAttribute('role', 'group');
+  v.markerLayer.setAttribute('aria-label', 'Feature markers');
+  v.svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  v.svg.setAttribute('class', 'viewer-leaders');
+  v.svg.setAttribute('aria-hidden', 'true');
+  v.markerLayer.append(v.svg);
+  v.el.append(v.markerLayer);
+}
+
+async function mount(v) {
+  if (v.mounted) return;
+  v.mounted = true;
+  setupScene(v);
+  addOverlay(v);
+  bindLists(v);
+  new ResizeObserver(() => resize(v)).observe(v.el);
+  let live = false;
+  if (HAS_WEBGL && v.el.dataset.fallback !== 'true') {
+    try { live = await buildLive(v); } catch (e) { console.error('viewer:', e.message, e.stack); live = false; }
+  }
+  v.live = live;
+  resize(v);
+  buildMarkers(v);
+  if (!live) {
+    // still picture: rendered with the start camera at 1:1, markers on top
+    v.el.classList.add('is-fallback');
+    if (v.renderer) { v.renderer.dispose(); v.renderer = null; }
+    if (v.canvas) v.canvas.remove();
+    updateStill(v);
+    placeMarkers(v);
+    v.ready = true;
+    v.el.dispatchEvent(new CustomEvent('viewer:ready', { bubbles: true, detail: { id: v.el.id, webgl: false } }));
+    return;
+  }
+  bindDrag(v);
+  bindKeys(v);
+  invalidate(v);
+}
+
+function bindDrag(v) {
+  let drag = null;
+  v.cancelDrag = () => {
+    if (!drag) return;
+    try { v.el.releasePointerCapture(drag.id); } catch (e) { /* already released */ }
+    drag = null;
+    v.el.classList.remove('is-dragging');
+  };
+  v.el.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || v.contextLost || e.target.closest('.viewer-marker')) return;
+    stopSway(v);
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, yaw: v.yaw, pitch: v.pitch };
+    v.el.setPointerCapture(e.pointerId);
+    v.el.classList.add('is-dragging');
+  });
+  v.el.addEventListener('pointermove', (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    v.yaw = drag.yaw + (e.clientX - drag.x) * 0.45;
+    v.pitch = Math.max(-30, Math.min(30, drag.pitch + (e.clientY - drag.y) * 0.3));
+    invalidate(v);
+  });
+  const end = (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    // the browser took the touch to scroll the page: undo the turn it started
+    if (e.type === 'pointercancel') { v.yaw = drag.yaw; v.pitch = drag.pitch; invalidate(v); }
+    drag = null;
+    v.el.classList.remove('is-dragging');
+  };
+  v.el.addEventListener('pointerup', end);
+  v.el.addEventListener('pointercancel', end);
+}
+
+// keyboard on the live canvas: Left / Right turn by 15 deg, Up / Down tilt
+// by 10 deg (same +-30 deg limit as a drag), Home back to the start pose
+function bindKeys(v) {
+  const c = v.canvas;
+  const alt = (v.el.querySelector('.viewer-still') || {}).alt || v.dev.title;
+  c.tabIndex = 0;
+  c.setAttribute('role', 'img');
+  c.setAttribute('aria-label', alt.replace(/\.?\s*$/, '') + '. Arrow keys turn the model.');
+  c.addEventListener('keydown', (e) => {
+    if (v.contextLost || e.altKey || e.ctrlKey || e.metaKey) return;
+    let yaw = v.yaw, pitch = v.pitch;
+    switch (e.key) {
+      case 'ArrowLeft': yaw -= 15; break;
+      case 'ArrowRight': yaw += 15; break;
+      case 'ArrowUp': pitch -= 10; break;
+      case 'ArrowDown': pitch += 10; break;
+      case 'Home': yaw = v.dev.startYaw; pitch = v.dev.startPitch; break;
+      default: return;
+    }
+    e.preventDefault();
+    stopSway(v);
+    v.yaw = yaw;
+    v.pitch = Math.max(-30, Math.min(30, pitch));
+    invalidate(v);
+  });
+}
+
+// ---------------------------------------------------------------- init
+const nearObserver = 'IntersectionObserver' in window ? new IntersectionObserver((entries) => {
+  for (const en of entries) if (en.isIntersecting) {
+    nearObserver.unobserve(en.target);
+    mount(viewers.get(en.target));
+  }
+}, { rootMargin: '300px 0px' }) : null;
+const visObserver = 'IntersectionObserver' in window ? new IntersectionObserver((entries) => {
+  for (const en of entries) {
+    const v = viewers.get(en.target);
+    v.visible = en.isIntersecting;
+    if (v.visible && v.mounted && v.live) invalidate(v);
+  }
+}, { rootMargin: '50px 0px' }) : null;
+
+function init(el) {
+  if (viewers.has(el)) return;
+  const v = { el, frameWaiters: [], swayT: 0, lastTick: null, markers: [] };
+  viewers.set(el, v);
+  readAttrs(v);
+  updateControls(v);
+  wrapStill(v);
+  applyStillScale(v);
+  new MutationObserver(() => onAttrs(v)).observe(el, { attributes: true, attributeFilter: ['data-page', 'data-lang', 'data-markers', 'data-sway'] });
+  if (el.id) {
+    window.__viewers[el.id] = {
+      setYaw(deg) { stopSway(v); v.yaw = deg; v.live ? invalidate(v) : (applyPose(v), placeMarkers(v)); },
+      setPitch(deg) { stopSway(v); v.pitch = Math.max(-30, Math.min(30, deg)); v.live ? invalidate(v) : (applyPose(v), placeMarkers(v)); },
+      frame() {
+        if (!v.live) { if (v.mounted) { applyPose(v); placeMarkers(v); } return Promise.resolve(); }
+        return new Promise((r) => { v.frameWaiters.push(r); invalidate(v); });
+      },
+      state: () => ({ live: !!v.live, ready: !!v.ready, yaw: v.yaw, pitch: v.pitch, page: v.page, lang: v.lang,
+        frames: v.frames || 0, sliding: !!v.slide, swaying: swayOn(v) && !v.swayPaused, visible: v.visible }),
+      markers: () => (v.markers || []).map((m) => {
+        const r = m.btn.getBoundingClientRect(), box = v.el.getBoundingClientRect();
+        return { id: m.id, n: m.nShown, ...m.screen, domX: r.left + r.width / 2 - box.left, domY: r.top + r.height / 2 - box.top,
+          numX: (() => { const q = m.btn.querySelector('.viewer-marker-num').getBoundingClientRect(); return q.left + q.width / 2 - box.left; })(),
+          numY: (() => { const q = m.btn.querySelector('.viewer-marker-num').getBoundingClientRect(); return q.top + q.height / 2 - box.top; })() };
+      }),
+      // bounding boxes of the model's meshes in device coordinates, for tests
+      boxes() {
+        const out = [];
+        v.content.updateMatrixWorld(true);
+        const inv = new THREE.Matrix4().copy(v.content.matrixWorld).invert();
+        v.content.traverse((o) => {
+          if (!o.isMesh) return;
+          const b = new THREE.Box3().setFromObject(o).applyMatrix4(inv);
+          out.push({ name: o.name, mat: o.material.color && o.material.color.getHexString(), min: b.min.toArray().map((x) => +x.toFixed(1)), max: b.max.toArray().map((x) => +x.toFixed(1)) });
+        });
+        return out;
+      },
+      // projection of a point in device coordinates (mm) to viewer pixels, for tests
+      project(x, y, z) {
+        applyPose(v); v.content.updateMatrixWorld(true);
+        const p = new THREE.Vector3(x, y, z).applyMatrix4(v.content.matrixWorld);
+        return toScreen(v, p, {});
+      },
+    };
+  }
+  if (nearObserver) { nearObserver.observe(el); visObserver.observe(el); }
+  else mount(v);
+}
+
+document.addEventListener('click', (e) => {
+  const b = e.target.closest && e.target.closest('[data-viewer-for]');
+  if (!b) return;
+  const el = document.getElementById(b.dataset.viewerFor);
+  if (!el || !viewers.has(el)) return;
+  if (b.dataset.setPage && PAGES.includes(b.dataset.setPage)) el.dataset.page = b.dataset.setPage;
+  if (b.dataset.setLang && LANGS.includes(b.dataset.setLang)) el.dataset.lang = b.dataset.setLang;
+});
+reduced.addEventListener?.('change', () => viewers.forEach((v) => {
+  // a slide stopped half way: show its final picture
+  if (reduced.matches && v.slide) { const to = v.slide.to; v.slide = null; if (v.screenCtx) drawScreen(v, to, null, 0, 0); }
+  if (v.mounted && v.live) invalidate(v);
+}));
+
+function scan() { document.querySelectorAll('[data-viewer]').forEach(init); }
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', scan);
+else scan();

@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://comfosense-touch.verdet.me/sitemap.xml

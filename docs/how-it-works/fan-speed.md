@@ -28,7 +28,4 @@ The OTA log shows what happened and why:
 | `[TWAI] N frame(s) not transmitted (lost arbitration or bus error)` | Frames are sent once; these were lost on a busy bus. Commands are checked against the unit and re-sent, polls are repeated once |
 | `[TWAI] BUS OFF - starting recovery` / `[TWAI] Bus recovered - driver restarted` | The CAN controller left the bus after too many errors and came back by itself |
 
-The rules live in `src/comfoair/fan_speed_arbiter.h` and are tested on a PC, without hardware:
-```shell
-g++ -std=c++11 -Wall -Wextra -o /tmp/arbiter_test test/host/fan_speed_arbiter_test.cpp && /tmp/arbiter_test
-```
+The rules live in `src/comfoair/fan_speed_arbiter.h` and are tested on a PC, without hardware.

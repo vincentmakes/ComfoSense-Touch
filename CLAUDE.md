@@ -15,16 +15,30 @@ pio device monitor         # Serial monitor
 - `firmware`: `pio run -e esp32s3` in bridge and client mode, with `src/secrets_template.h` copied to `src/secrets.h` (client mode sets `REMOTE_CLIENT_MODE true` via `sed`; keep that `#define` line format in the template).
 - `repo-checks`: `bash scripts/ci/repo_checks.sh` — `FIRMWARE_VERSION` in `src/version.h` must equal the top `## [x.y.z]` of `CHANGELOG.md` (a top `## [Unreleased]` skips it), no `secrets.h` tracked, `docs/haconfig/*.yaml` parse. Bump both together.
 - `docs`: `pip install -r docs/requirements.txt`, `mkdocs build --strict` (any warning fails: broken link or anchor, missing image or snippet file, page missing from `nav`).
+- `website`: `bash website/build.sh`, then `python3 website/tools/check_site.py website/_site` (fails on a missing local file, a missing screen picture for the `PAGES` × `LANGS` of `website/js/devices.js`, a missing `og:image` file, a model JSON that does not parse, or anything loaded from another host).
+- The firmware built for a pull request can be downloaded from the run's artifacts (`firmware-bridge-placeholder-secrets` / `firmware-client-placeholder-secrets`, `firmware.bin`, kept 14 days); it has the placeholder Wi-Fi and MQTT settings of `src/secrets_template.h`, so it does not connect as-is. RAM and flash usage are in the run summary (step "Size summary").
 - The LilyGo T5 client is maintained in another repository and is not built here.
+- CI is documented here only, not on the documentation site (owner's wish).
 
 ## Documentation (MkDocs)
+- **The owner's text and pictures are never removed or reworded.** Pages may be arranged and added to, with his agreement. No command lines, CI notes or how-to steps he did not write or ask for go on the site.
 - Site `https://docs-comfosense.verdet.me`: `mkdocs.yml` at the root, pages in `docs/`, Material theme. Built and published by Cloudflare Pages from `main` (build command `bash docs/build.sh`, output `site/`, not committed); no deploy workflow.
 - **README** = pitch, screenshots, what's new, features, what you need, quick start, links. Everything else goes on a page, not in the README. Links from the README to the site use the full `https://docs-comfosense.verdet.me/...` address.
-- **Page map** (a change to a feature updates its page): screens → `user-guide/main-screen.md`, `performance-screen.md`, `settings-screen.md`; mode button → `user-guide/auto-manual.md`; languages → `user-guide/languages.md`; dimming / night mode → `user-guide/dimming-night-mode.md`; remote client → `user-guide/remote-client.md`; OTA / web log → `user-guide/web-log-ota.md`; `secrets_template.h` settings → `getting-started/configuration.md`; MQTT commands → `home-assistant/mqtt.md`; HA setup → `home-assistant/*.md`; speed arbitration → `how-it-works/fan-speed.md`; mode command checks → `how-it-works/mode-commands.md`; client feed / re-publish → `how-it-works/remote-client-feed.md`; CI / host tests → `developer-guide/build-and-ci.md`; Rev 4 bring-up → `developer-guide/rev4-technical-guide.md`; roadmap → `docs/roadmap.md`; release notes include `CHANGELOG.md`.
+- **Page map** (a change to a feature updates its page): screens → `user-guide/main-screen.md`, `performance-screen.md`, `settings-screen.md`; mode button → `user-guide/auto-manual.md`; languages → `user-guide/languages.md`; dimming / night mode → `user-guide/dimming-night-mode.md`; remote client → `user-guide/remote-client.md`; OTA / web log → `user-guide/web-log-ota.md`; `secrets_template.h` settings → `getting-started/configuration.md`; MQTT commands → `home-assistant/mqtt.md`; HA setup → `home-assistant/*.md`; speed arbitration → `how-it-works/fan-speed.md`; mode command checks → `how-it-works/mode-commands.md`; client feed / re-publish → `how-it-works/remote-client-feed.md`; board photos / research links → `getting-started/hardware.md` ("Board photos and research notes") and the home page; Rev 4 bring-up → `developer-guide/rev4-technical-guide.md`; roadmap → `docs/roadmap.md`; release notes include `CHANGELOG.md`.
 - Run `mkdocs build --strict` before every docs commit. A new page goes into `nav` in `mkdocs.yml`.
 - The HA files are shown from `docs/haconfig/*.yaml` with snippets (`--8<-- "docs/haconfig/mqtt.yaml"`): edit the yaml, never paste a copy into a page. `docs/haconfig/` and `docs/images/` keep their paths (CI, README).
 - `exclude_docs` keeps out of the site: `docs/3d models/`, `*.drawio`, `*.pdf` (Zehnder's service manual, not re-published), `UserStories.md`, `claude.md`, `LILYGO-T5-CLIENT-PLAN.md`, `build.sh`, `requirements.txt`.
 - Links from a page to a repository file that is not on the site: full `https://github.com/vincentmakes/ComfoSense-Touch/blob/main/...` URL (`%20` for the space in `docs/3d models`).
+
+## Website (marketing site)
+- One static page in `website/`, `https://comfosense-touch.verdet.me`. No npm at build time. Its own Cloudflare Pages project, separate from the docs site (the project named `comfosense-touch` is the docs one, root of the repository): root directory `website`, build command `bash build.sh`, output `_site` (not committed, in `.gitignore`). Documented here only, not on the documentation site.
+- Facts and wording only from the README and the docs pages; no claim that is not there. The "Key Features" list of the main page is the owner's wording: do not reword it.
+- Three assembled models only (owner: no exploded view): wall display, desktop display (stand white), bridge box. Housings from the print files in `docs/3d models/` through `website/tools/convert_models.py` (no arguments: reads the two 3MF files, writes `assets/models/*.json`, byte for byte reproducible), assembled in `website/js/devices.js`; board, glass, antenna and holder are modelled in code.
+- The 18 screen pictures in `website/assets/screens/` (`<page>-<lang>.png`) are the same renders as `docs/images/screen-*.png`: a changed screen needs new pictures in both places.
+- Stills (`assets/stills/`, `tools/render_stills.js`, needs Playwright) are the fallback without WebGL: re-render them after a model, camera or marker change (then `tools/render_og.js` for `assets/og.png`). Tools: `website/tools/README.md`.
+- Viewer (`js/viewer.js`): `<div class="viewer" data-viewer data-device="wall|desktop|bridge" data-page="main|performance|settings" data-lang="en…es" data-markers="labels|numbers|none">` with a still `<img class="viewer-still">`; attributes are observed. Buttons `data-viewer-for="<id>"` + `data-set-page` / `data-set-lang`. Feature lists `<ol data-features-for="<id>" data-page="…">` with `<li data-feature="<id>">`: a marker's number is the position of its `li`. Markers are defined in `devices.js`, display markers in screenshot pixels (480 × 480). Drag or arrow keys on the focused canvas turn the model (Home: start pose); without WebGL the still stays and nothing is focusable.
+- Inter (`assets/fonts/`) and three.js (`js/vendor/`) are served from the site: no request to another host. Keep it that way (`check_site.py` fails otherwise).
+- Colours: screen cyan and yellow; markers orange with white numbers.
 
 ## Architecture
 
@@ -143,6 +157,8 @@ The unit has two modes, as on the ComfoSense C. **Manual is a whole mode, not "a
 - `src/mqtt/mqtt.cpp` — MQTT client wrapper (PubSubClient)
 - `src/ui/` — LVGL UI (C code), touch handling
 - `src/secrets.h` — WiFi/MQTT credentials (not committed)
+- `website/index.html`, `website/js/viewer.js`, `website/js/devices.js` — Marketing site: the page, the 3D viewer, the models, cameras and markers
+- `website/tools/` — Model converter, still renderers, site check (`website/tools/README.md`)
 
 ## Common Pitfalls
 - `Serial` is actually `LogSerial` (serial_logger.h) which also writes to OTA log buffer — don't remove serial logging without understanding this

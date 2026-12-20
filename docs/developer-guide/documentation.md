@@ -24,10 +24,6 @@ The output goes to `site/`, which is not committed (`.gitignore`).
 - **Screenshots:** `docs/images/`, also used by the README.
 - **Not published** (`exclude_docs` in `mkdocs.yml`): `docs/3d models/`, the `.drawio` diagram sources, the `.pdf` service manual, `UserStories.md`, `claude.md`, `LILYGO-T5-CLIENT-PLAN.md`, `build.sh` and `requirements.txt`.
 
-## CI
-
-The `docs` job of [`.github/workflows/ci.yml`](https://github.com/vincentmakes/ComfoSense-Touch/blob/main/.github/workflows/ci.yml) runs `mkdocs build --strict` on every pull request and push to `main`. A broken link, a missing image, a missing snippet file or a page missing from the navigation fails it.
-
 ## Deployment (Cloudflare Pages)
 
 Cloudflare Pages builds and publishes the site; there is no deploy workflow on GitHub.

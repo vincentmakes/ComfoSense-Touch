@@ -6,7 +6,13 @@ A touch screen and MQTT bridge for the Zehnder ComfoAir Q ventilation unit, on t
 [![Latest release](https://img.shields.io/github/v/release/vincentmakes/ComfoSense-Touch)](https://github.com/vincentmakes/ComfoSense-Touch/releases/latest)
 [![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/vincentmakes)  
 
-[Documentation](https://docs-comfosense.verdet.me) | [Getting Started](https://docs-comfosense.verdet.me/getting-started/overview/) | [User Guide](https://docs-comfosense.verdet.me/user-guide/main-screen/) | [Home Assistant](https://docs-comfosense.verdet.me/home-assistant/mqtt/) | [Changelog](CHANGELOG.md)
+[Website](https://comfosense-touch.verdet.me) | [Documentation](https://docs-comfosense.verdet.me) | [Getting Started](https://docs-comfosense.verdet.me/getting-started/overview/) | [User Guide](https://docs-comfosense.verdet.me/user-guide/main-screen/) | [Home Assistant](https://docs-comfosense.verdet.me/home-assistant/mqtt/) | [Changelog](CHANGELOG.md)
+
+<img width="869" height="443" alt="Direct mode: the touch screen on the wall in place of the ComfoSense, with its key features" src="https://github.com/user-attachments/assets/0ac9e52d-0ce7-4bae-bc95-ab738f8bc27c" />
+
+<img width="869" alt="Remote client mode: the touch screen on a desktop mount and the MQTT bridge, same firmware for both devices" src="https://github.com/user-attachments/assets/ad29c069-3cab-4e7a-9899-cef812fbbe6c" />
+
+The three pages of the screen:
 
 <table>
   <tr>
@@ -86,7 +92,8 @@ Full documentation is published at **[docs-comfosense.verdet.me](https://docs-co
 | [User Guide](https://docs-comfosense.verdet.me/user-guide/main-screen/) | The three screens, auto and manual mode, languages, dimming and night mode, remote client, web log |
 | [Home Assistant & MQTT](https://docs-comfosense.verdet.me/home-assistant/mqtt/) | MQTT commands, Home Assistant configuration, speed, bypass, dashboard |
 | [How It Works](https://docs-comfosense.verdet.me/how-it-works/fan-speed/) | How the bridge checks fan speed and mode commands, how a remote client stays in step |
-| [Developer Guide](https://docs-comfosense.verdet.me/developer-guide/build-and-ci/) | Build and CI, display and CAN notes, Rev 4 technical guide, CAN emulation, roadmap |
+| [Board photos and research](https://docs-comfosense.verdet.me/getting-started/hardware/#board-photos-and-research-notes) | Board photos, Rev 3 dimming modification, power, display and CAN notes |
+| [Developer Guide](https://docs-comfosense.verdet.me/developer-guide/display-touch/) | Display and CAN notes, Rev 4 technical guide, CAN emulation, roadmap |
 | [Changelog](CHANGELOG.md) | Release history |
 
 ## Credits
