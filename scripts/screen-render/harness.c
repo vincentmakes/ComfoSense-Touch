@@ -807,6 +807,20 @@ int main(int argc, char** argv) {
             if (!ok) failures++;
         } else if (!strcmp(cmd, "brightness")) {
             printf("[check] t=%lu brightness sets %d saves %d value %u\n", now_ms, bri_sets, bri_saves, bri);
+        } else if (!strcmp(cmd, "state")) {   /* state: what the screen shows now (no check) */
+            lv_obj_t* img[5] = { GUI_Image__screen__fanspeed0, GUI_Image__screen__fanspeed1, GUI_Image__screen__fanspeed2,
+                                 GUI_Image__screen__fanspeed3, GUI_Image__screen__fanspeedboost };
+            const char* fan = "none";
+            static const char* const fan_names[5] = { "0", "1", "2", "3", "boost" };
+            for (int i = 0; i < 5; i++) if (lv_obj_get_style_opa(img[i], LV_PART_MAIN) == LV_OPA_COVER) fan = fan_names[i];
+            lv_obj_t* tl = GUI_Label__screen__boosttimer;
+            const char* timer = tl && !lv_obj_has_flag(tl, LV_OBJ_FLAG_HIDDEN) ? lv_label_get_text(tl) : "-";
+            printf("[state] t=%lu page %s lang %s fan %s timer %s mode %s profile %u list %d bri %u night %d %02u:%02u %02u:%02u\n",
+                   now_ms, page_name(), GUI_lang_code(GUI_get_lang()), fan, timer,
+                   mode_button_shown < 0 ? "unknown" : mode_button_shown ? "manual" : "auto",
+                   (unsigned)lv_dropdown_get_selected(GUI_Dropdown__screen__modedropdown),
+                   lv_dropdown_is_open(GUI_Dropdown__screen__modedropdown), bri, ntm_on,
+                   ntm_start / 60, ntm_start % 60, ntm_end / 60, ntm_end % 60);
         } else if (!strcmp(cmd, "night")) {   /* night ON HH:MM HH:MM ENABLE_CALLS WINDOW_CALLS */
             int on, ec, wc; char a[8], b[8];
             sscanf(arg, "%d %7s %7s %d %d", &on, a, b, &ec, &wc);

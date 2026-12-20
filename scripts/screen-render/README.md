@@ -121,6 +121,7 @@ A check prints `[check] ... ok` or `FAIL`; a failed check makes the program end 
 | `anims` | Prints the running animations and the LVGL tick. |
 | `swipes` | Prints how many presses, swipes and slow drags the swipe detector saw. |
 | `reset` | Sets the counters of the checks above back to 0. |
+| `state` | Prints `[state] t=… page P lang L fan F timer T mode M profile N list 0\|1 bri B night 0\|1 HH:MM HH:MM`: what the screen shows now (fan `0`…`3`, `boost` or `none`; timer text or `-`; mode `auto`, `manual` or `unknown`). No check. `website/tools/render_sim.py` reads the start state of the site's pictures with it. |
 
 `coords` names: `minus`, `plus`, `boost`, `mode`, `profile` (also `dropdown`), `list` (the open profile list), `item0` … `item2` (the part of the open list each option takes), `dot0` … `dot2` (page dots of the shown page), `main.dot0` … `settings.dot2` (of a given page), `fan`, `hub`, `timer`, `insideTemp`, `outsideTemp`, `insideHum`, `outsideHum`, `wifi`, `toppanel`, `brightpanel`, `slider`, `pct` (brightness text), `nightpanel`, `switch`, `startMinus`, `startPlus`, `endMinus`, `endPlus`, `startTime`, `endTime`, `lang` (language button), `langlabel`. `scripts/coords_all.txt` prints them all.
 
