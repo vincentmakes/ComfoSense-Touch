@@ -43,8 +43,11 @@ gen() {   # gen WOFF SIZE NAME
   $CONV --bpp 4 --size "$2" --no-compress --font "$FONT_DIR/$1" --symbols "$CHARS" \
         --format lvgl --lv-font-name "$3" -o "$OUT/$3.c"
   # Same include as the other font files (PlatformIO and the host build find
-  # "lvgl.h"); no local paths in the "Opts:" line
-  sed -i -e 's|#include "lvgl/lvgl.h"|#include "lvgl.h"|' -e "s|$FONT_DIR/||; s|$OUT/||" "$OUT/$3.c"
+  # "lvgl.h"); no local paths in the "Opts:" line. No "sed -i": its syntax
+  # differs between GNU and BSD sed (macOS).
+  sed -e 's|#include "lvgl/lvgl.h"|#include "lvgl.h"|' -e "s|$FONT_DIR/||; s|$OUT/||" \
+      "$OUT/$3.c" > "$OUT/$3.c.tmp"
+  mv "$OUT/$3.c.tmp" "$OUT/$3.c"
   echo "wrote $OUT/$3.c"
 }
 
