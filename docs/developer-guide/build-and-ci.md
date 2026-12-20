@@ -7,7 +7,8 @@ Every pull request and every push to `main` runs [GitHub Actions](https://github
 
 * the host tests in `test/host/` (fan speed arbitration, auto / manual mode commands, swipe detection, performance screen figures and values, Wi-Fi signal level, night mode window, screen texts in all languages, the remote client's MQTT feed guard, the bridge's state cache; they run on a PC, no hardware);
 * a firmware build in both modes (bridge and remote client), using the placeholder values of `src/secrets_template.h`. RAM and flash usage are shown in the run summary;
-* repository checks (`scripts/ci/repo_checks.sh`): the version in `src/version.h` matches the top entry of `CHANGELOG.md`, no `secrets.h` is committed, and the Home Assistant files in `docs/haconfig` are valid YAML.
+* repository checks (`scripts/ci/repo_checks.sh`): the version in `src/version.h` matches the top entry of `CHANGELOG.md`, no `secrets.h` is committed, and the Home Assistant files in `docs/haconfig` are valid YAML;
+* the documentation site: `mkdocs build --strict` (see [Documentation](documentation.md)).
 
 The firmware built for a pull request can be downloaded from the run's artifacts (`firmware-bridge-…` / `firmware-client-…`, kept 14 days). It contains the placeholder Wi-Fi and MQTT settings, so it will not connect as-is: build with your own `secrets.h` for real use.
 
