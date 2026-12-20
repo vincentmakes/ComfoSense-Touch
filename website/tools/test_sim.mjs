@@ -636,5 +636,92 @@ group('draw: every key the module can draw is a contract key', (check) => {
   check(CONTRACT_KEYS.size === 5 + 99 + 3 + 96 + 96 + 2 + 96 + 4 + 16 + 9, 'contract key count ' + CONTRACT_KEYS.size);
 });
 
+group('slider cancel: the value from before sliderStart', (check) => {
+  const sim = newSim();
+  check(sim.sliderCancel() === false, 'no slider mode: false');
+  check(sim.sliderStart('settings', 227, 63, 0), 'start');
+  sim.sliderMove(100, 0);
+  check(sim.state.brightness !== 60, 'moved ' + sim.state.brightness);
+  check(sim.sliderCancel() === true && sim.state.brightness === 60, 'cancel puts 60 back, picture changed');
+  check(eq(sim.sliderEnd(0), { changed: false }) && !sim.sliderMove(300, 0), 'slider mode ended');
+  check(sim.sliderStart('settings', 227, 63, 0) && sim.sliderCancel() === false && sim.state.brightness === 60,
+    'cancel without a move: no change');
+  check(sim.nextChange(0) === Infinity, 'start state after cancel: nothing pending');
+});
+
+// nextChange() is right when tick() changes nothing just before it and changes the picture at it
+function walk(check, sim, t, name, steps = 400) {
+  let n = 0;
+  for (; n < steps; n++) {
+    const next = sim.nextChange(t);
+    if (next === Infinity) break;
+    if (next > t) check(!sim.tick(next - 1), name + ': no change 1 ms before ' + next);
+    check(sim.tick(next), name + ': change at ' + next);
+    t = next;
+  }
+  return { t, n };
+}
+
+group('nextChange: boost minutes, end, 99 cap, idle', (check) => {
+  // start state, no input: nothing pending
+  let sim = newSim();
+  check(sim.nextChange(0) === Infinity, 'fresh: Infinity');
+  // input that leaves the start state unchanged: no idle time
+  click(sim, 'main', 'profile', 0); click(sim, 'main', 'profile', 0);   // open, close
+  check(sim.nextChange(0) === Infinity, 'start state after input: Infinity');
+  // idle: 5 min after the last input
+  click(sim, 'main', 'plus', 1000);
+  check(sim.nextChange(1000) === 1000 + 5 * MIN, 'idle at +5 min ' + sim.nextChange(1000));
+  check(sim.tick(1000 + 5 * MIN) && sim.nextChange(1000 + 5 * MIN) === Infinity, 'after the reset: Infinity');
+  // while pressed / sliding: no idle time
+  click(sim, 'main', 'plus', 0);
+  sim.down('main', ...centre(rectOf('main', 'minus')), 0);
+  check(sim.nextChange(0) === Infinity, 'pressed: no idle time');
+  sim.cancel();
+  check(sim.nextChange(0) === 5 * MIN, 'released: idle again');
+  sim.sliderStart('settings', 227, 63, 0);
+  check(sim.nextChange(0) === Infinity, 'sliding: no idle time');
+  sim.sliderEnd(0);
+  // boost: minute by minute, last minute, end
+  sim = newSim();
+  const t0 = 777;
+  click(sim, 'main', 'boost', t0);
+  check(sim.nextChange(t0) === t0 + MIN, 'first change at +1 min ' + (sim.nextChange(t0) - t0));
+  keepAlive(sim, t0 + 19 * MIN);
+  check(sim.nextChange(t0 + 19 * MIN) === t0 + 20 * MIN, 'last minute: the end');
+  check(sim.nextChange(t0 + 19 * MIN + 59999) === t0 + 20 * MIN, 'last ms of the last minute: the end');
+  check(sim.nextChange(t0 + 20 * MIN + 5) === t0 + 20 * MIN + 5, 'overdue end: now');
+  // with idle input every 4 min: 20 changes, the last one the end
+  const s2 = newSim();
+  click(s2, 'main', 'boost', t0);
+  let t = t0, changes = 0;
+  for (let k = 0; k < 40 && s2.nextChange(t) !== Infinity; k++) {
+    const next = s2.nextChange(t);
+    keepAlive(s2, Math.max(t, next - 1));
+    check(!s2.tick(next - 1) && s2.tick(next), 'boost change at +' + (next - t0));
+    changes++; t = next;
+  }
+  check(changes === 20 && s2.state.boost === null, 'boost: 20 changes, then ended ' + changes);
+  // above 99 minutes: 99 shown until 98 minutes are left
+  const s3 = newSim();
+  for (let i = 0; i < 6; i++) click(s3, 'main', 'boost', t0);     // 120 min
+  check(s3.minutesLeft(t0) === 99, '99 shown');
+  check(s3.nextChange(t0) === t0 + 5 * MIN, 'the idle reset comes first');
+  s3.down('main', ...centre(rectOf('main', 'minus')), t0);   // a finger held down: no idle time
+  check(s3.nextChange(t0) === t0 + 120 * MIN - 98 * MIN, 'next change when 98 min are left ' + (s3.nextChange(t0) - t0) / MIN);
+  s3.cancel();
+  // without input: the idle reset comes first and ends everything
+  const r = walk(check, s3, t0, 'boost 120 min, no input');
+  check(r.n === 1 && s3.state.boost === null && s3.nextChange(r.t) === Infinity, 'idle reset at +5 min, then nothing ' + show(r));
+  // a finger held down (no idle reset): every change is announced exactly
+  const s4 = newSim();
+  for (let i = 0; i < 6; i++) click(s4, 'main', 'boost', t0);
+  s4.down('main', ...centre(rectOf('main', 'minus')), t0);   // held down: boost changes only
+  const r4 = walk(check, s4, t0, 'long boost, held');
+  const n4 = r4.n, t4 = r4.t;
+  check(s4.state.boost === null, 'long boost ended while held');
+  check(n4 === 99 && t4 === t0 + 120 * MIN, 'long boost: 98 minute changes + the end at 120 min ' + n4 + ' ' + (t4 - t0) / MIN);
+});
+
 console.log((groups - failedGroups) + ' of ' + groups + ' groups passed, ' + checks + ' checks');
 process.exit(failedGroups ? 1 : 0);

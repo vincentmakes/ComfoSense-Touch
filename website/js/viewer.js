@@ -470,7 +470,11 @@ function tick(v, now) {
     const t = Math.max(0, Math.min(1, (now - s.start) / SLIDE_MS));
     const e = 1 - Math.pow(1 - t, 3);
     drawScreen(v, s.from, s.to, e * 480, s.dir);
-    if (t >= 1) { v.slide = null; drawScreen(v, s.to, null, 0, 0); } else more = true;
+    if (t >= 1) {
+      v.slide = null;
+      // demo: the composed picture of the shown page (the demo may have loaded during the slide)
+      drawScreen(v, (v.sim && composePage(v, v.shown.page, v.shown.lang, v.screenImg)) || s.to, null, 0, 0);
+    } else more = true;
   }
   applyPose(v);
   v.renderer.render(v.scene, v.camera);
@@ -701,7 +705,6 @@ function bindKeys(v) {
 // TAP_SLOP px (sim.cancel()), a release before that is sim.up().
 
 const TAP_SLOP = { mouse: 6, pen: 8, touch: 10 };   // px before a press on the screen becomes a drag
-const DEMO_IDLE_MS = 5 * 60 * 1000;                   // sim.js: idle reset after 5 minutes without input
 const BRIGHT_MIN = 5, BRIGHT_MAX = 100;               // slider range (sim.js, firmware)
 const SIM_DIR = 'sim/';                               // under assets/: sim.json and the atlases
 
@@ -760,7 +763,7 @@ function ensureDemo(v) {
   }).then((sim) => {
     v.demoLoading = false;
     v.sim = sim;
-    v.brightStart = sim.state.brightness;
+    v.brightStart = v.demoManifest.start.brightness;
     demoRedraw(v);
     // a tap or key made while loading
     const q = v.demoQueued;
@@ -810,40 +813,22 @@ function demoRedraw(v) {
   scheduleDemo(v);
 }
 
-// One timer, for the next change the picture makes by itself: the next
-// boost minute (or its end), the idle reset. Nothing is pending otherwise.
-function atStart(v) {
-  const s = v.sim.state, st = v.demoManifest.start;
-  return !s.boost && !s.listOpen && s.speed === st.speed && s.mode === st.mode && s.profile === st.profile
-    && s.brightness === st.brightness && s.night.on === st.night.on && s.night.start === st.night.start && s.night.end === st.night.end;
-}
+// One timer, for the next change the picture makes by itself (sim.nextChange():
+// the next boost minute or its end, the idle reset). Nothing is pending otherwise.
 function scheduleDemo(v) {
   clearTimeout(v.demoTimer);
   v.demoTimer = 0;
-  const s = v.sim.state, now = demoNow(v);
-  let next = Infinity;
-  if (s.boost) {
-    // shown minutes = ceil(left / 1 min), at most 99: the next change is
-    // when the time left reaches the next whole minute below
-    const shown = Math.floor((s.boost.until - now + 59999) / 60000);
-    next = shown <= 1 ? s.boost.until : s.boost.until - Math.min(shown - 1, 99) * 60000;
-  }
-  if (v.demoLastInput != null && !v.demoPress && !atStart(v)) next = Math.min(next, v.demoLastInput + DEMO_IDLE_MS);
+  const now = demoNow(v), next = v.sim.nextChange(now);
   if (next === Infinity) return;
   v.demoTimer = setTimeout(() => { v.demoTimer = 0; demoTick(v); }, Math.max(0, next - now) + 20);
 }
 function demoTick(v) {
   const now = demoNow(v);
-  const changed = v.sim.tick(now);
-  if (v.demoLastInput != null && !v.demoPress && now - v.demoLastInput >= DEMO_IDLE_MS) v.demoLastInput = null;
-  if (changed) demoRedraw(v); else scheduleDemo(v);
+  if (v.sim.tick(now)) { demoRedraw(v); return; }
+  // nothing changed: a change still due now would only fire again at once, no timer for it
+  if (v.sim.nextChange(now) > now) scheduleDemo(v);
 }
 
-function demoInput(v) {
-  const now = demoNow(v);
-  v.demoLastInput = now;
-  return now;
-}
 // result of sim.up() / key() / sliderEnd(): picture, page and language wishes, live region
 function demoApply(v, res) {
   if (res.changed) demoRedraw(v); else scheduleDemo(v);
@@ -858,7 +843,7 @@ function demoApply(v, res) {
 }
 // a whole tap at once (one made while the demo was loading)
 function demoTap(v, page, x, y) {
-  const now = demoInput(v);
+  const now = demoNow(v);
   if (v.sim.sliderStart(page, x, y, now)) { demoApply(v, v.sim.sliderEnd(now)); return; }
   v.sim.down(page, x, y, now);
   demoApply(v, v.sim.up(page, x, y, now, v.lang));
@@ -906,17 +891,15 @@ function screenPixelToClient(v, px, py) {
 
 // pointerdown (from bindDrag): a press object when it starts on the display, else null
 function demoPressStart(v, e) {
+  if (!v.displayMesh) return null;   // a device without a screen (data-device="bridge")
   const p = screenPixelAt(v, e.clientX, e.clientY);
   if (!p) return null;
   ensureDemo(v);
   const press = { mode: 'tap', page: v.shown.page, x: p.x, y: p.y, sim: !!v.sim };
   if (v.sim) {
-    const now = demoInput(v);
-    v.demoPress = true;
-    if (v.sim.sliderStart(press.page, p.x, p.y, now)) {
-      press.mode = 'slider';
-      press.bright = v.sim.state.brightness;
-    } else if (v.sim.down(press.page, p.x, p.y, now)) demoRedraw(v);
+    const now = demoNow(v);
+    if (v.sim.sliderStart(press.page, p.x, p.y, now)) press.mode = 'slider';
+    else if (v.sim.down(press.page, p.x, p.y, now)) demoRedraw(v);
     else scheduleDemo(v);
   }
   return press;
@@ -924,11 +907,10 @@ function demoPressStart(v, e) {
 function demoSliderMove(v, e) {
   const x = screenXOnPlane(v, e.clientX, e.clientY);
   if (x == null) return;
-  if (v.sim.sliderMove(x, demoInput(v))) demoRedraw(v);
+  if (v.sim.sliderMove(x, demoNow(v))) demoRedraw(v);
 }
 // release (click = true) or cancel (drag, scroll, context lost)
 function demoPressEnd(v, press, click) {
-  v.demoPress = false;
   if (!press.sim) {
     // pressed before the demo was there: a tap is applied now or when it arrives
     if (!click) return;
@@ -936,17 +918,10 @@ function demoPressEnd(v, press, click) {
     else v.demoQueued = { page: press.page, x: press.x, y: press.y };
     return;
   }
-  const now = demoInput(v);
+  const now = demoNow(v);
   if (press.mode === 'slider') {
-    const res = v.sim.sliderEnd(now);
-    if (!click) {
-      // the browser took the touch to scroll: the slider keeps its value.
-      // sim.js has no slider cancel, so the value from before is put back
-      v.sim.state.brightness = press.bright;
-      demoApply(v, { changed: true });
-      return;
-    }
-    demoApply(v, res);
+    // a cancel (the browser took the touch to scroll): the value from before
+    demoApply(v, click ? v.sim.sliderEnd(now) : { changed: v.sim.sliderCancel() });
   } else if (click) demoApply(v, v.sim.up(press.page, press.x, press.y, now, v.lang));
   else if (v.sim.cancel()) demoRedraw(v); else scheduleDemo(v);
 }
@@ -957,7 +932,7 @@ function demoKey(v, key) {
   const k = DEMO_KEYS[key.length === 1 ? key.toLowerCase() : ''];
   if (!k || !v.shown || v.shown.page !== 'main') return false;
   if (!v.sim) { ensureDemo(v); v.demoQueued = { page: 'main', key: k }; return true; }
-  demoApply(v, v.sim.key('main', k, demoInput(v)));
+  demoApply(v, v.sim.key('main', k, demoNow(v)));
   return true;
 }
 

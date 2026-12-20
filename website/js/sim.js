@@ -391,7 +391,7 @@ export function createSim(manifest) {
   function sliderStart(page, x, y, now) {
     if (page !== 'settings' || hitTest(page, x, y) !== 'slider') return false;
     activity(now);
-    slider = { x0: x, x, moved: false };
+    slider = { x0: x, x, moved: false, before: state.brightness };
     return true;
   }
 
@@ -418,6 +418,46 @@ export function createSim(manifest) {
     const changed = v !== state.brightness;
     state.brightness = v;
     return { changed, say: 'Brightness ' + v + ' percent' };
+  }
+
+  // The press on the slider was taken by something else (the browser
+  // scrolls the page): slider mode ends, the value from before sliderStart()
+  // is back. True when the picture changed
+  function sliderCancel() {
+    if (!slider) return false;
+    const changed = state.brightness !== slider.before;
+    state.brightness = slider.before;
+    slider = null;
+    return changed;
+  }
+
+  // Same values as the start state (the press does not count)
+  function atStart() {
+    const s = state, st = startState();
+    return s.speed === st.speed && !s.boost && s.mode === st.mode && s.profile === st.profile && !s.listOpen
+      && s.brightness === st.brightness && s.night.on === st.night.on && s.night.start === st.night.start
+      && s.night.end === st.night.end;
+  }
+
+  // The time at which tick() will next change the picture by itself:
+  // the next boost minute shown (rounded up, capped at 99) or the boost end,
+  // or the idle reset when the state is not the start state and no finger is
+  // down. Infinity when nothing is pending
+  function nextChange(now) {
+    let next = Infinity;
+    if (state.boost) {
+      const left = state.boost.until - now;
+      if (left <= 0) next = now;
+      else {
+        // shown m (1..99) becomes m - 1 when the time left reaches (m - 1) minutes
+        const m = Math.min(BOOST_SHOWN_MAX, Math.floor((left + 59999) / 60000));
+        next = state.boost.until - (m - 1) * 60000;
+      }
+    }
+    if (lastActivity !== null && !state.pressed && !slider && !atStart()) {
+      next = Math.min(next, lastActivity + IDLE_MS);
+    }
+    return next;
   }
 
   // Boost countdown and end (control_manager.cpp updateBoostTimer()), idle reset
@@ -450,7 +490,9 @@ export function createSim(manifest) {
     sliderStart,
     sliderMove,
     sliderEnd,
+    sliderCancel,
     tick,
+    nextChange,
     reset,
     closeList,
     minutesLeft,
