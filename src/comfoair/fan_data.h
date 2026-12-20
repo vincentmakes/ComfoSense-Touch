@@ -19,6 +19,12 @@ public:
     // Names this screen does not show are ignored.
     void onValue(const char* name, const char* value);
 
+    // Remote client, PERFORMANCE page left: forget the values fed by the
+    // performance topics (not received while the page is not shown), so the
+    // page never shows old figures. Extract and outdoor temperature come
+    // through the main-screen topics and are kept.
+    void forgetRemoteValues();
+
     void loop();
 
 private:
@@ -51,6 +57,7 @@ private:
 
     static int fieldFor(const char* name);  // Field, or -1
     bool has(Field f) const { return (seen & (1u << f)) != 0; }
+    static const uint16_t MAIN_SCREEN_FIELDS = (1u << EXTRACT_TEMP) | (1u << OUTDOOR_TEMP);
     void updateDisplay();
 };
 

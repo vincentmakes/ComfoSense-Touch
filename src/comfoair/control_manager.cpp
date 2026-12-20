@@ -41,7 +41,9 @@ ControlManager::ControlManager()
       pending_fan_speed(2),
       pending_temp_profile(0),
       fan_speed_command_pending(false),
-      temp_profile_command_pending(false) {
+      temp_profile_command_pending(false),
+      command_sent(false),
+      last_command_sent(0) {
 }
 
 void ControlManager::setup() {
@@ -390,9 +392,22 @@ void ControlManager::processPendingCommands() {
 // CAN FEEDBACK HANDLERS
 // ============================================================================
 
-void ControlManager::updateFanSpeedFromCAN(uint8_t speed) {
+bool ControlManager::updateFanSpeedFromCAN(uint8_t speed) {
     last_can_feedback = millis();
     demo_mode = false;
+
+    #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+        // A press is shown at once and sent after COMMAND_DEBOUNCE_MS. A report
+        // in that time is the speed from before the press: it must not flip the
+        // display back. Once the command is sent, the bridge decides (the unit
+        // wins: if the unit changed meanwhile, the bridge drops the command and
+        // re-publishes the real speed, which is then shown).
+        if (fan_speed_command_pending && speed != pending_fan_speed) {
+            Serial.printf("ControlManager: Fan speed %d reported, %d pressed and not sent yet - kept\n",
+                          speed, pending_fan_speed);
+            return false;
+        }
+    #endif
     
     // Only update if speed actually changed AND we're not in an active boost
     // (During boost, we control the speed locally)
@@ -413,7 +428,26 @@ void ControlManager::updateFanSpeedFromCAN(uint8_t speed) {
         
         // Update display
         updateDisplay();
+        return true;
     }
+    return false;
+}
+
+// Client mode: true while the broker may not yet hold the result of this
+// screen's last command (see the header).
+bool ControlManager::commandInFlight() {
+    #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+        if (fan_speed_command_pending || temp_profile_command_pending) return true;
+        if (modeHoldActive()) return true;
+        return command_sent && millis() - last_command_sent < COMMAND_IN_FLIGHT_MS;
+    #else
+        return false;
+    #endif
+}
+
+void ControlManager::noteCommandSent() {
+    command_sent = true;
+    last_command_sent = millis();
 }
 
 // The unit reports its operating mode (PDO 49 via CAN, or MQTT in client
@@ -450,28 +484,29 @@ void ControlManager::updateOperatingModeFromCAN(uint8_t mode) {
 // The unit reports its ventilation mode (PDO 56 via CAN, or the
 // ventilation_mode topic in client mode): manual or auto. The unit is the
 // authority: this overrides whatever a button press assumed.
-void ControlManager::updateManualModeFromCAN(bool is_manual) {
+bool ControlManager::updateManualModeFromCAN(bool is_manual) {
     last_can_feedback = millis();
     demo_mode = false;
 
     manual_flag_known = true;
-    applyUnitMode(is_manual);
+    return applyUnitMode(is_manual);
 }
 
-void ControlManager::applyUnitMode(bool is_manual) {
+bool ControlManager::applyUnitMode(bool is_manual) {
     unit_mode_known = true;
     unit_reports_manual = is_manual;
 
-    if (mode_shown && is_manual == manual_mode) return;
+    if (mode_shown && is_manual == manual_mode) return false;
 
     if (modeHoldActive()) {
         // Most likely the mode from before the button press. If it is still the
         // unit's answer when the hold ends, reconcileOperatingMode() shows it.
-        return;
+        return false;
     }
 
     Serial.printf("ControlManager: Operating mode reported by unit: %s\n", is_manual ? "manual" : "auto");
     setModeDisplay(is_manual);
+    return true;
 }
 
 // True while a mode command was sent less than MODE_HOLD_MS ago.
@@ -540,6 +575,7 @@ void ControlManager::sendFanSpeedCommand(uint8_t speed) {
             char topic[50];
             snprintf(topic, sizeof(topic), MQTT_PREFIX "/commands/%s", commands[speed]);
             mqtt->writeToTopic(topic, "");
+            noteCommandSent();
         }
     #else
         if (comfoair) {
@@ -562,6 +598,7 @@ void ControlManager::sendModeCommand(bool to_auto) {
             char topic[50];
             snprintf(topic, sizeof(topic), MQTT_PREFIX "/commands/%s", command);
             mqtt->writeToTopic(topic, "");
+            noteCommandSent();
         }
     #else
         if (comfoair) {
@@ -586,6 +623,7 @@ void ControlManager::sendTempProfileCommand(uint8_t profile) {
             char topic[50];
             snprintf(topic, sizeof(topic), MQTT_PREFIX "/commands/%s", commands[profile]);
             mqtt->writeToTopic(topic, "");
+            noteCommandSent();
         }
     #else
         if (comfoair) {

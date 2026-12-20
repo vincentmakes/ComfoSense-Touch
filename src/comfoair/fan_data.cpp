@@ -1,6 +1,6 @@
 #include "fan_data.h"
 #include "fan_stats.h"
-#include "../ui/GUI.h"
+#include "../ui/fan_data_view.h"  // GUI_FanData_t, GUI_update_fan_data()
 #include "../board_config.h"  // For hasDisplay()
 #include <math.h>
 #include <stdlib.h>
@@ -42,6 +42,13 @@ void FanDataManager::onValue(const char* name, const char* value) {
         seen |= (1u << f);
         changed = true;
     }
+}
+
+void FanDataManager::forgetRemoteValues() {
+    uint16_t kept = seen & MAIN_SCREEN_FIELDS;
+    if (kept == seen) return;
+    seen = kept;
+    changed = true;   // the tiles show "--" at the next display update
 }
 
 int FanDataManager::fieldFor(const char* name) {

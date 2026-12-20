@@ -70,6 +70,22 @@ namespace comfoair {
       // Re-publish the unit's real speed (after dropping or abandoning a command)
       void publishFanSpeed();
 
+      // Main-screen values the unit sends only on change (operating_mode,
+      // ventilation_mode, temp_profile, remaining_days_filter_replacement):
+      // the last decoded value, re-published (retained, state topics only)
+      // after every MQTT (re)connect and every MAIN_STATE_INTERVAL_MS, so a
+      // value published while MQTT was down is not lost. fan_speed through
+      // publishFanSpeed(), not while a speed command is being checked.
+      enum { MAIN_STATE_COUNT = 4 };
+      static const unsigned long MAIN_STATE_INTERVAL_MS = 60000;
+      static const unsigned long MAIN_STATE_SPEED_QUIET_MS = 5000;  // after a speed command
+      char mainStateValues[MAIN_STATE_COUNT][sizeof(((DecodedMessage*)0)->val)] = {};
+      uint32_t mainStateConnects = 0;
+      unsigned long mainStateAt = 0;
+      void rememberMainState(const char* name, const char* value);
+      void processMainState();     // called from loop()
+      void publishMainState();
+
       // Non-speed commands (MQTT and touch): mode commands -> sendModeCommand()
       bool dispatchCommand(const char* command);
       // auto / manual: sent in steps and checked against the unit (ModeCommand).

@@ -498,6 +498,54 @@ namespace comfoair {
     mqtt->writeToTopic(MQTT_PREFIX "/fan_speed", value, true);
   }
 
+  static const char* const MAIN_STATE_NAMES[] = {
+    "operating_mode",
+    "ventilation_mode",
+    "temp_profile",
+    "remaining_days_filter_replacement",
+  };
+  static_assert(sizeof(MAIN_STATE_NAMES) / sizeof(MAIN_STATE_NAMES[0]) == 4,
+                "one name per mainStateValues entry");
+
+  void ComfoAir::rememberMainState(const char* name, const char* value) {
+    for (int i = 0; i < MAIN_STATE_COUNT; i++) {
+      if (strcmp(name, MAIN_STATE_NAMES[i]) == 0) {
+        strncpy(mainStateValues[i], value, sizeof(mainStateValues[i]) - 1);
+        mainStateValues[i][sizeof(mainStateValues[i]) - 1] = '\0';
+        return;
+      }
+    }
+  }
+
+  // After every MQTT (re)connect and every MAIN_STATE_INTERVAL_MS. Only
+  // publishes state the unit reported; never sends a command.
+  void ComfoAir::processMainState() {
+    if (!mqtt || !mqtt->isConnected()) return;
+    unsigned long now = millis();
+    uint32_t connects = mqtt->connectCount();
+    if (connects == mainStateConnects && now - mainStateAt < MAIN_STATE_INTERVAL_MS) return;
+    mainStateConnects = connects;
+    mainStateAt = now;
+    publishMainState();
+  }
+
+  void ComfoAir::publishMainState() {
+    if (!mqtt) return;
+    char topic[sizeof(MQTT_PREFIX "/") + 40];
+    for (int i = 0; i < MAIN_STATE_COUNT; i++) {
+      if (mainStateValues[i][0] == '\0') continue;   // not reported yet
+      snprintf(topic, sizeof(topic), "%s/%s", MQTT_PREFIX, MAIN_STATE_NAMES[i]);
+      mqtt->writeToTopic(topic, mainStateValues[i], true);
+    }
+    // Not while a speed command is checked or was just sent: the confirmed
+    // speed may be the one from before the command
+    unsigned long now = millis();
+    if (!speedArbiter.verificationPending() &&
+        now - speedArbiter.lastCommandAt() >= MAIN_STATE_SPEED_QUIET_MS) {
+      publishFanSpeed();
+    }
+  }
+
   void ComfoAir::requestDeviceTime() {
     #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
       Serial.println("ComfoAir: requestDeviceTime() not supported in Remote Client Mode");
@@ -778,6 +826,9 @@ namespace comfoair {
       // auto / manual: next frame, poll, re-send
       processModeCommand();
 
+      // Main-screen values after a reconnect and every 60 s (state only)
+      processMainState();
+
       CAN_FRAME incoming;
       while (CAN0.read(incoming)) {
         can_rx_count++;
@@ -844,6 +895,9 @@ namespace comfoair {
                         strlen(decoded_name));
                         */
           
+          // Last value of the on-change-only main-screen topics, see publishMainState()
+          rememberMainState(decoded_name, decoded_val);
+
           // Publish to MQTT — only when value CHANGES (reduces broker load ~95%)
           // Uses fixed arrays (zero heap allocation) to avoid ESP32 malloc fragmentation
           // that was causing TWAI RX queue overflow and dropped CAN frames.

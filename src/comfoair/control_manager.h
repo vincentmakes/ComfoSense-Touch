@@ -27,10 +27,16 @@ public:
     void setTempProfile(uint8_t profile); // 0 = normal, 1 = cool, 2 = warm (order of the profile button)
     
     // CAN feedback handlers (called when CAN messages received)
-    void updateFanSpeedFromCAN(uint8_t speed);
+    bool updateFanSpeedFromCAN(uint8_t speed);       // true: the shown speed changed
     void updateTempProfileFromCAN(uint8_t profile);
     void updateOperatingModeFromCAN(uint8_t mode);  // PDO 49 value, see ModeCommand::MODE_*
-    void updateManualModeFromCAN(bool is_manual);   // PDO 56: the unit's auto / manual mode
+    bool updateManualModeFromCAN(bool is_manual);   // PDO 56: the unit's auto / manual mode; true: button changed
+
+    // Client mode: a command of this screen is waiting to be sent, a mode
+    // command is in flight, or a command was sent less than
+    // COMMAND_IN_FLIGHT_MS ago. The broker may still hold the value from
+    // before it. Always false on a screen wired to the unit.
+    bool commandInFlight();
     
     // Getters
     uint8_t getCurrentFanSpeed() { return current_fan_speed; }
@@ -92,6 +98,11 @@ private:
     bool fan_speed_command_pending;
     bool temp_profile_command_pending;
     static const unsigned long COMMAND_DEBOUNCE_MS = 2000; // Wait 2s before sending command
+    // Client mode: when the last speed, mode or profile command went out
+    bool command_sent;
+    unsigned long last_command_sent;
+    static const unsigned long COMMAND_IN_FLIGHT_MS = 5000;
+    void noteCommandSent();
     
     // Internal helper functions
     void processPendingCommands();
@@ -105,7 +116,7 @@ private:
     void sendModeCommand(bool to_auto);     // "auto" or "manual"
     void returnToSchedule();                // send "auto" while staying in auto mode
     void setModeDisplay(bool is_manual);    // update state + button
-    void applyUnitMode(bool is_manual);     // the unit reported auto or manual: button follows
+    bool applyUnitMode(bool is_manual);     // the unit reported auto or manual: button follows (true: changed)
     bool modeHoldActive();                  // a mode command is still in flight
     void reconcileOperatingMode();          // after the hold: show the unit's last report
     

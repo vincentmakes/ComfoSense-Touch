@@ -30,6 +30,7 @@
 #include "comfoair/fan_data.h"
 #include "screen/screen_manager.h"
 #include "mqtt/mqtt.h"
+#include "mqtt/main_feed_guard.h"
 #include "ota/ota.h"
 
 #include "time/time_manager.h"
@@ -221,6 +222,104 @@ extern "C" void screen_language_changed(void) {
   lang_save_pending = true;
   lang_changed_ms = millis();
 }
+
+// ============================================================================
+// PAGE SHOWN (GUI_Navigation.c, from GUI_process_navigation() in loop()).
+// Remote client: the 12 performance topics are only subscribed while the
+// PERFORMANCE page is shown. The hook only notes the page; loop() switches
+// the MQTT group (applyPageChange()). A wired screen gets its values from
+// CAN and does nothing here.
+// ============================================================================
+static volatile int shown_page = GUI_PAGE_MAIN;
+static volatile bool page_change_pending = false;
+
+extern "C" void screen_page_changed(int page) {
+  shown_page = page;
+  page_change_pending = true;
+}
+
+static void applyPageChange() {
+  if (!page_change_pending) return;
+  page_change_pending = false;
+#if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+  bool performance = (shown_page == GUI_PAGE_ADVANCED);
+  if (mqtt && mqtt->setGroupActive(comfoair::MQTT::GROUP_PERFORMANCE, performance) && !performance) {
+    // Left the page: forget its values, so it never shows old figures. The
+    // tiles show "--" until fresh values arrive after the next opening.
+    if (fanData) fanData->forgetRemoteValues();
+  }
+#endif
+}
+
+#if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+// ============================================================================
+// MAIN-SCREEN FEED (remote client). fan_speed, the two mode topics, the
+// temperature profile and the filter days come once per change. Every 60 s
+// the client subscribes again to the main-screen topics, so the broker
+// re-sends their retained values (what a restart did); if fan_speed stays
+// silent through three refreshes, the connection is dropped and made again.
+// See mqtt/main_feed_guard.h.
+// ============================================================================
+static comfoair::MainFeedGuard feedGuard;
+static uint32_t feed_guard_connects = 0;
+static bool feed_guard_connected = false;
+static unsigned refresh_corrections = 0;   // refresh answers that changed the screen
+
+static const char* const MAIN_SCREEN_TOPICS[] = {
+  MQTT_PREFIX "/fan_speed",
+  MQTT_PREFIX "/operating_mode",
+  MQTT_PREFIX "/ventilation_mode",
+  MQTT_PREFIX "/temp_profile",
+  MQTT_PREFIX "/remaining_days_filter_replacement",
+  MQTT_PREFIX "/extract_air_temp",
+  MQTT_PREFIX "/outdoor_air_temp",
+  MQTT_PREFIX "/extract_air_humidity",
+  MQTT_PREFIX "/outdoor_air_humidity",
+  MQTT_PREFIX "/error_overheating",
+  MQTT_PREFIX "/alarm_filter",
+};
+
+// A new connection is noticed here, also from inside a callback: the retained
+// values arrive while MQTT::loop() is still subscribing
+static void syncFeedGuardConnection() {
+  if (!mqtt) return;
+  uint32_t connects = mqtt->connectCount();
+  if (connects != feed_guard_connects) {
+    feed_guard_connects = connects;
+    feedGuard.onConnected(millis());
+  }
+}
+
+static void runFeedGuard() {
+  if (!mqtt) return;
+  syncFeedGuardConnection();
+  bool connected = mqtt->isConnected();
+  if (feed_guard_connected && !connected) feedGuard.onDisconnected();
+  feed_guard_connected = connected;
+
+  bool in_flight = controlMgr && controlMgr->commandInFlight();
+  switch (feedGuard.tick(millis(), connected, in_flight)) {
+    case comfoair::MainFeedGuard::REFRESH:
+      mqtt->refreshTopics(MAIN_SCREEN_TOPICS, sizeof(MAIN_SCREEN_TOPICS) / sizeof(MAIN_SCREEN_TOPICS[0]));
+      break;
+    case comfoair::MainFeedGuard::RECONNECT:
+      Serial.printf("MQTT: no fan_speed after %d refreshes - reconnecting\n",
+                    (int)comfoair::MainFeedGuard::MAX_SILENT_REFRESHES);
+      mqtt->reconnect();
+      break;
+    default:
+      break;
+  }
+}
+
+// A refresh answer that changed the screen: a live update was missed
+static void noteRefreshCorrection(const char* topic, const char* from, const char* to) {
+  if (!feedGuard.isRefreshAnswer(millis())) return;
+  refresh_corrections++;
+  Serial.printf("MQTT: refresh corrected %s %s -> %s (live update was missed, #%u)\n",
+                topic, from, to, refresh_corrections);
+}
+#endif
 
 // Global touch input device for manual polling
 static lv_indev_t *global_touch_indev = nullptr;
@@ -1015,54 +1114,43 @@ void setup() {
       #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
         Serial.println("Setting up MQTT subscriptions for sensor data...");
         
-        // Subscribe to sensor data from bridge
+        // Subscribe to sensor data from bridge. Each message is logged once
+        // by the MQTT wrapper ("MQTT rx <topic> = <value>").
         mqtt->subscribeTo(MQTT_PREFIX "/extract_air_temp", [](char const * _1, uint8_t const * _2, int _3) {
-          if (sensorData) {
-            float temp = atof((char*)_2);
-            sensorData->updateInsideTemp(temp);
-            Serial.printf("MQTT: Inside temp = %.1f°C\n", temp);
-          }
+          if (sensorData) sensorData->updateInsideTemp(atof((char*)_2));
           if (fanData) fanData->onValue("extract_air_temp", (const char*)_2);
         });
         
         mqtt->subscribeTo(MQTT_PREFIX "/outdoor_air_temp", [](char const * _1, uint8_t const * _2, int _3) {
-          if (sensorData) {
-            float temp = atof((char*)_2);
-            sensorData->updateOutsideTemp(temp);
-            Serial.printf("MQTT: Outside temp = %.1f°C\n", temp);
-          }
+          if (sensorData) sensorData->updateOutsideTemp(atof((char*)_2));
           if (fanData) fanData->onValue("outdoor_air_temp", (const char*)_2);
         });
         
         mqtt->subscribeTo(MQTT_PREFIX "/extract_air_humidity", [](char const * _1, uint8_t const * _2, int _3) {
-          if (sensorData) {
-            float humidity = atof((char*)_2);
-            sensorData->updateInsideHumidity(humidity);
-            Serial.printf("MQTT: Inside humidity = %.1f%%\n", humidity);
-          }
+          if (sensorData) sensorData->updateInsideHumidity(atof((char*)_2));
         });
         
         mqtt->subscribeTo(MQTT_PREFIX "/outdoor_air_humidity", [](char const * _1, uint8_t const * _2, int _3) {
-          if (sensorData) {
-            float humidity = atof((char*)_2);
-            sensorData->updateOutsideHumidity(humidity);
-            Serial.printf("MQTT: Outside humidity = %.1f%%\n", humidity);
-          }
+          if (sensorData) sensorData->updateOutsideHumidity(atof((char*)_2));
         });
         
         mqtt->subscribeTo(MQTT_PREFIX "/remaining_days_filter_replacement", [](char const * _1, uint8_t const * _2, int _3) {
-          if (filterData) {
-            int days = atoi((char*)_2);
-            filterData->updateFilterDays(days);
-            Serial.printf("MQTT: Filter days = %d\n", days);
-          }
+          if (filterData) filterData->updateFilterDays(atoi((char*)_2));
         });
         
+        // Fan speed: also the feed guard's sign of life. An empty or other
+        // payload (a cleared retained topic) is not a speed and is ignored.
         mqtt->subscribeTo(MQTT_PREFIX "/fan_speed", [](char const * _1, uint8_t const * _2, int _3) {
-          if (controlMgr) {
-            int speed = atoi((char*)_2);
-            controlMgr->updateFanSpeedFromCAN(speed);
-            Serial.printf("MQTT: Fan speed = %d\n", speed);
+          syncFeedGuardConnection();
+          feedGuard.onFanSpeed(millis());
+          if (!controlMgr || _3 < 1 || _2[0] < '0' || _2[0] > '3') return;
+          uint8_t before = controlMgr->getCurrentFanSpeed();
+          uint8_t speed = _2[0] - '0';
+          if (controlMgr->updateFanSpeedFromCAN(speed)) {
+            char from[4], to[4];
+            snprintf(from, sizeof(from), "%u", before);
+            snprintf(to, sizeof(to), "%u", speed);
+            noteRefreshCorrection("fan_speed", from, to);
           }
         });
         
@@ -1072,7 +1160,6 @@ void setup() {
             if (strcmp((char*)_2, "cold") == 0) profile = 1;
             else if (strcmp((char*)_2, "warm") == 0) profile = 2;
             controlMgr->updateTempProfileFromCAN(profile);
-            Serial.printf("MQTT: Temp profile = %s (%d)\n", (char*)_2, profile);
           }
         });
 
@@ -1082,9 +1169,13 @@ void setup() {
           if (controlMgr && _3 > 0) {
             int8_t flag = comfoair::ModeCommand::manualFlagFromName((char*)_2);
             if (flag != comfoair::ModeCommand::FLAG_UNKNOWN) {
-              controlMgr->updateManualModeFromCAN(flag == comfoair::ModeCommand::FLAG_MANUAL);
+              bool was_manual = controlMgr->isManualMode();
+              bool manual = (flag == comfoair::ModeCommand::FLAG_MANUAL);
+              if (controlMgr->updateManualModeFromCAN(manual)) {
+                noteRefreshCorrection("ventilation_mode", was_manual ? "manual" : "auto",
+                                      manual ? "manual" : "auto");
+              }
             }
-            Serial.printf("MQTT: Ventilation mode = %s\n", (char*)_2);
           }
         });
 
@@ -1094,13 +1185,14 @@ void setup() {
         mqtt->subscribeTo(MQTT_PREFIX "/operating_mode", [](char const * _1, uint8_t const * _2, int _3) {
           if (controlMgr && _3 > 0) {
             controlMgr->updateOperatingModeFromCAN(comfoair::ModeCommand::modeFromName((char*)_2));
-            Serial.printf("MQTT: Operating mode = %s\n", (char*)_2);
           }
         });
 
         // Performance screen: fan, power, bypass, supply air and energy values, all
         // through one callback that takes the value name from the topic
-        // (extract and outdoor temperature are forwarded by the callbacks above)
+        // (extract and outdoor temperature are forwarded by the callbacks above).
+        // Subscribed only while the PERFORMANCE page is shown (applyPageChange()),
+        // not logged (several messages a second).
         {
           static const char* const fan_topics[] = {
             MQTT_PREFIX "/supply_fan_duty",
@@ -1122,7 +1214,7 @@ void setup() {
               const size_t prefix_len = sizeof(MQTT_PREFIX "/") - 1;
               if (strncmp(_1, MQTT_PREFIX "/", prefix_len) != 0) return;
               fanData->onValue(_1 + prefix_len, (const char*)_2);
-            });
+            }, comfoair::MQTT::GROUP_PERFORMANCE, true);
           }
         }
 
@@ -1211,6 +1303,7 @@ void loop() {
 
     // Page change asked for by a swipe, idle / night mode return to the main screen
     GUI_process_navigation();
+    applyPageChange();   // remote client: performance topics on / off
     updateDeviceInfo();
     
     // ✅ PRIORITY 2: Process display refreshes (instant for button presses)
@@ -1270,6 +1363,10 @@ void loop() {
   if (wifi && wifi->isConnected()) {
     // MQTT loop (critical in remote client mode)
     if (mqtt) mqtt->loop();
+
+    #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+      runFeedGuard();   // re-read the main screen's retained values every 60 s
+    #endif
     
     if (ota) ota->loop();
     

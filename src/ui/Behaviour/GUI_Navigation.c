@@ -85,12 +85,20 @@ bool GUI_swipe_blocked_at(int32_t x, int32_t y) {
     return false;
 }
 
+// Default for builds without the firmware's main.cpp (it defines its own)
+__attribute__((weak)) void screen_page_changed(int page) {
+    (void)page;
+}
+
 static void show_page(GUI_Page_t page, bool animate) {
     lv_obj_t* target = page_screen(page);
     lv_obj_t* active = lv_screen_active();
     // The slide follows the page order: a later page comes in from the right
     bool forward = page > current_page;
+    bool changed = page != current_page;
     current_page = page;
+    // Once per page change, at the start of the slide (or the instant change)
+    if (changed) screen_page_changed((int)page);
     if (target == NULL || target == active) return;
 
     // The list of the temperature profile dropdown lives on the top layer:

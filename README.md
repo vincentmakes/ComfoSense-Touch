@@ -4,6 +4,8 @@
 ## Latest update - v1.9.0
 The touch screen now speaks six languages: English, German, French, Italian, Dutch and Spanish, with Zehnder's own words. Choose it with the LANGUAGE button on the SETTINGS page (kept across restarts) or with `UI_LANGUAGE` in `secrets.h`. Some English words changed to Zehnder's too (COOL / WARM, EXTRACT, CONSUMPTION, AVOIDED HEAT.). See [Languages](#languages) and the [changelog](CHANGELOG.md).
 
+A remote client now stays in step with the unit by itself: it reads the main screen's values again every minute and reconnects to the broker when the fan speed stays silent. Update bridge and client together (see [Remote Client Mode](#remote-client-mode)).
+
 <table>
   <tr>
     <td align="center"><img src="docs/images/screen-main.png" width="260" alt="Main screen"><br>Main</td>
@@ -95,7 +97,7 @@ pio device monitor -b 115200
 ```
 ### Continuous integration
 Every pull request and every push to `main` runs [GitHub Actions](.github/workflows/ci.yml):
-* the host tests in `test/host/` (fan speed arbitration, auto / manual mode commands, swipe detection, performance screen figures, Wi-Fi signal level, night mode window, screen texts in all languages; they run on a PC, no hardware);
+* the host tests in `test/host/` (fan speed arbitration, auto / manual mode commands, swipe detection, performance screen figures and values, Wi-Fi signal level, night mode window, screen texts in all languages, the remote client's MQTT feed guard; they run on a PC, no hardware);
 * a firmware build in both modes (bridge and remote client), using the placeholder values of `src/secrets_template.h`. RAM and flash usage are shown in the run summary;
 * repository checks (`scripts/ci/repo_checks.sh`): the version in `src/version.h` matches the top entry of `CHANGELOG.md`, no `secrets.h` is committed, and the Home Assistant files in `docs/haconfig` are valid YAML.
 
@@ -209,6 +211,7 @@ The pages are MAIN → PERFORMANCE → SETTINGS: swipe left for the next page, s
 * The screen goes back to the main page after 60 seconds without a touch, and when night mode switches it off.
 * The page slides in; on Rev 3 boards with dimming it changes at once, because the slide would make the software PWM backlight flicker.
 * It works on a screen wired to the unit and in remote client mode. In remote client mode the values come from the bridge's MQTT topics (`supply_fan_duty`, `exhaust_fan_duty`, `supply_fan_flow`, `exhaust_fan_flow`, `supply_fan_speed`, `exhaust_fan_speed`, `power_consumption_current`, `bypass_state`, `post_heater_temp_after`, `extract_air_temp`, `outdoor_air_temp`, `ah_actual`, `power_consumption_ytd`, `ah_ytd`). From bridge v1.7.0 on, `bypass_state`, `power_consumption_ytd` and `ah_ytd` are retained and requested from the unit every 10 minutes, so they show right after boot.
+* From v1.9.0 on, a remote client receives these topics only while the PERFORMANCE page is shown (they come several times a second and the main screen does not need them). After opening the page the tiles show `--` and fill in as the values arrive: bypass and the two yearly figures at once (retained), the others within about 10 seconds. Extract and outdoor temperature come through the main screen's topics all the time.
 
 ### Settings screen
 The third page, swipe left from PERFORMANCE.
@@ -401,6 +404,26 @@ The benefit is the device doesn't have to be hooked up to the Comfonet and can b
 The diagram below illustrates the architecture of the two modes
 
 <img width="800" alt="image" src="https://github.com/user-attachments/assets/d15e320c-76d2-4e3e-8ec3-89ae38b1aeb1" />
+
+#### Staying in step with the unit
+The bridge sends the fan speed, the two mode values, the temperature profile and the filter days only when they change (retained by the broker). A message the client misses would leave an old value on its screen until the next change; before v1.9.0 only a restart of the client repaired it. From v1.9.0 on:
+
+* **The client reads the main screen's values again every 60 seconds**: it subscribes once more to `fan_speed`, `operating_mode`, `ventilation_mode`, `temp_profile`, `remaining_days_filter_replacement`, the two temperatures, the two humidities and the two alarms, and the broker answers each with its stored value. Not while a command of the client is waiting or was sent less than 5 seconds ago (the broker may still hold the value from before it); the refresh follows once the command is through.
+* **The client reconnects when the fan speed stays silent**: if `fan_speed` was received on the connection and then three refreshes in a row bring no `fan_speed` message, the connection is dropped and made again. Never before the first `fan_speed` of a connection, so an empty broker does not cause a reconnect loop.
+* **A subscription that fails is tried again every 5 seconds** (it was given up until the next reconnect).
+* **The bridge re-publishes these values** (retained, the state topics only, never a command) after every MQTT reconnect and every 60 seconds. A value that changed while MQTT was down is no longer lost. `fan_speed` is left out while a speed command is being checked or was sent less than 5 seconds ago. For Home Assistant nothing changes: the same value, no state change.
+* **A pressed speed stays on the screen** for the 2 seconds before the client sends it; a report in that time no longer flips it back. Once the command is sent, the bridge decides as always (the unit wins).
+
+The client's OTA log:
+
+| Log line | Meaning |
+| --- | --- |
+| `MQTT: connected (#2), subscribed 11 (0 failed)` | Connection number since boot and the subscriptions written (the 12 performance topics only while that page is shown) |
+| `MQTT rx comfoair/fan_speed = 1` | One line per received message (none for the performance topics) |
+| `MQTT: SUBSCRIBE FAILED: comfoair/... (retried every 5 s)` / `MQTT: subscribe comfoair/... done (retry)` | A subscription could not be written, and its retry |
+| `MQTT: group 1 subscribed, 12 topics (0 failed)` / `MQTT: group 1 unsubscribed, 12 topics (0 failed)` | PERFORMANCE page opened / left |
+| `MQTT: refresh corrected fan_speed 0 -> 1 (live update was missed, #1)` | A refresh changed the fan speed (or `ventilation_mode`) on the screen: a live update had been missed and is now repaired. `#` counts them since boot |
+| `MQTT: no fan_speed after 3 refreshes - reconnecting` | The feed was silent; the client connects again |
 
 
 
