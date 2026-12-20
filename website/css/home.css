@@ -232,12 +232,6 @@ a:hover {
   color: var(--text-3);
 }
 
-.stat-unit {
-  margin-left: 4px;
-  font-size: 24px;
-  letter-spacing: -0.01em;
-}
-
 .stat-label {
   margin-top: 10px;
   font-size: var(--fs-xs);
