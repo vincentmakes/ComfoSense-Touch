@@ -41,3 +41,15 @@ Another manual mentions 150mA max which means 1.8W and is a bit close to the lim
 
 Testing live, I was able to power the Waveshare at full brightness and existing ComfoSense at once.
 I have not tested the case if more devices than that are connected to it (sensors, other modules).
+
+## Board photos and research notes
+
+The photos of the board and the notes from the research behind this project are on these pages:
+
+- [Rev 3 dimming: board photos and the two resistors](../user-guide/dimming-night-mode.md#rev-3-hardware-modification-required)
+- [Power drawn from the ComfoNet](#power)
+- [Display & Touch (TCA9554, CH32V003, pins)](../developer-guide/display-touch.md)
+- [CAN drivers](../developer-guide/can-driver.md)
+- [Rev 4 technical guide](../developer-guide/rev4-technical-guide.md)
+- [ComfoAir emulation with a USB to CAN analyzer](../developer-guide/can-emulation.md)
+- [Wall mount, desktop mount and bridge box pictures](mounting.md)

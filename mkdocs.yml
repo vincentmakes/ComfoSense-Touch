@@ -105,9 +105,10 @@ nav:
     - Mode Commands: how-it-works/mode-commands.md
     - Remote Client Feed: how-it-works/remote-client-feed.md
   - Developer Guide:
+    - Advanced explanations and troubleshooting I went through:
+      - Display & Touch: developer-guide/display-touch.md
+      - CAN Drivers: developer-guide/can-driver.md
     - Build and CI: developer-guide/build-and-ci.md
-    - Display & Touch: developer-guide/display-touch.md
-    - CAN Drivers: developer-guide/can-driver.md
     - Rev 4 Technical Guide: developer-guide/rev4-technical-guide.md
     - "SIT: ComfoAir Emulation": developer-guide/can-emulation.md
     - Documentation: developer-guide/documentation.md

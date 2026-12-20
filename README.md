@@ -92,7 +92,8 @@ Full documentation is published at **[docs-comfosense.verdet.me](https://docs-co
 | [User Guide](https://docs-comfosense.verdet.me/user-guide/main-screen/) | The three screens, auto and manual mode, languages, dimming and night mode, remote client, web log |
 | [Home Assistant & MQTT](https://docs-comfosense.verdet.me/home-assistant/mqtt/) | MQTT commands, Home Assistant configuration, speed, bypass, dashboard |
 | [How It Works](https://docs-comfosense.verdet.me/how-it-works/fan-speed/) | How the bridge checks fan speed and mode commands, how a remote client stays in step |
-| [Developer Guide](https://docs-comfosense.verdet.me/developer-guide/build-and-ci/) | Build and CI, display and CAN notes, Rev 4 technical guide, CAN emulation, roadmap |
+| [Board photos and research](https://docs-comfosense.verdet.me/getting-started/hardware/#board-photos-and-research-notes) | Board photos, Rev 3 dimming modification, power, display and CAN notes |
+| [Developer Guide](https://docs-comfosense.verdet.me/developer-guide/display-touch/) | Display and CAN notes, Rev 4 technical guide, CAN emulation, roadmap |
 | [Changelog](CHANGELOG.md) | Release history |
 
 ## Credits
