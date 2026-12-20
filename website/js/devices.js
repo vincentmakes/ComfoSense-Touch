@@ -13,11 +13,11 @@ export const DISPLAY_MARKERS = {
   main: [
     { n: 1, id: 'controls', title: 'Controls', anchor: [191, 432], label: [191, 575] },
     { n: 2, id: 'sensors', title: 'Sensors & data', anchor: [6, 250], label: [-95, 250] },
-    { n: 2, id: 'sensors', title: 'Sensors & data', anchor: [462, 40], label: [580, 40] },
-    { n: 3, id: 'time', title: 'Time sync', anchor: [24, 40], label: [-95, 40] },
-    { n: 4, id: 'mqtt', title: 'MQTT bridge embedded', anchor: [180, 18], label: [180, -95] },
-    // 5 night: no marker on the device (as on the owner's photo)
+    { n: 3, id: 'filter', title: 'Filter change alert', anchor: [462, 40], label: [360, -170] },
+    { n: 4, id: 'time', title: 'Time sync', anchor: [24, 40], label: [-95, 40] },
+    { n: 5, id: 'mqtt', title: 'MQTT bridge embedded', anchor: [180, 18], label: [-10, -95] },
     { n: 6, id: 'mode', title: 'Auto / manual', anchor: [14, 108], label: [-95, 140] },
+    // 7 night: no marker on the device (as on the owner's photo), last in the list
   ],
   performance: [
     { n: 1, id: 'airflow', title: 'Air flow', anchor: [22, 150], label: [-95, 150] },
