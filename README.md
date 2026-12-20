@@ -12,14 +12,6 @@ Night mode can now be set on the touch screen: the SETTINGS page has an on/off s
   </tr>
 </table>
 
-### v1.7.0
-The touch screen has three pages: swipe left from the main screen to **PERFORMANCE**, then to **SETTINGS**; swipe right to go back. PERFORMANCE shows both fans (flow, duty and rpm), power, specific power, flow balance, bypass opening, heat recovery, supply air temperature and the energy figures. SETTINGS has the brightness slider (remembered across restarts) and the device information. The Wi-Fi icon now shows the signal strength. In remote client mode, flash the bridge with v1.7.0 too to get the bypass opening and the energy figures right after boot. See [Performance screen](#performance-screen), [Settings screen](#settings-screen) and the [changelog](CHANGELOG.md).
-
-### v1.6.0
-The touch screen has an **AUTO / MANUAL** button (top left) that switches the unit between its two modes, like the ComfoSense C. The bridge now checks that the unit really changed mode and sends the command again if it did not. It works on a screen wired to the unit and on a screen in remote client mode; in remote client mode the bridge needs v1.6.0 too. See [Auto and manual mode](#auto-and-manual-mode) and the [changelog](CHANGELOG.md).
-
-### v1.5.3
-The ventilation unit now always wins over Home Assistant for the fan speed: the bridge only reports speeds the unit actually sent, checks every speed command against the unit, and never pushes a command against a change made at the unit or the ComfoSense C. The Home Assistant fan speed control is now a single MQTT `select` entity, which replaces the dropdown helper and its two automations. See [Fan speed: the unit always wins](#fan-speed-the-unit-always-wins), [the new Home Assistant setup](#setting-ventilation-speed-from-home-assistant-gui) and the [changelog](CHANGELOG.md).
 
 ## Stable release - 25.03.2026
 The latest update has several improvements, ensuring clean processing of the CAN frames/commands and making sure that all necessary data is pulled at startup. Automation yaml in Home Assistant is also updated accordingly for the fan speed control. Tested on [Waveshare ESP32-S3-RS485 CAN](https://www.waveshare.com/esp32-s3-rs485-can.htm?&aff_id=142371) as MQTT Bridge (server) and [Waveshare ESP32-S3-Touch Rev4](https://www.waveshare.com/esp32-s3-touch-lcd-4.htm?&aff_id=142371) as client display (Works on both Rev3 and Rev4)
