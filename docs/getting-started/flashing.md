@@ -16,5 +16,3 @@ pio device monitor -b 115200
 ```
 
 That's it ! Check [Mounting](mounting.md) for the mounting bracket to install it on the wall and [Dimming the screen](../user-guide/dimming-night-mode.md#dimming-the-screen) for options for dimming the screen (Rev 3 requires hardware changes, Rev 4 works out of the box)
-
-The firmware is also built by CI for every pull request, see [Build and CI](../developer-guide/build-and-ci.md).
