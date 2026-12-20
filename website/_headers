@@ -13,10 +13,12 @@
 /js/vendor/*
   Cache-Control: public, max-age=31536000, immutable
 
-# Keep the Cloudflare Pages hostnames out of search results. They serve the
-# same page as comfosense-touch.verdet.me.
-https://comfosense-touch.pages.dev/*
+# Keep the Cloudflare Pages hostnames (project and preview addresses) out of
+# search results: they serve the same page as comfosense-touch.verdet.me.
+# :project and :version match any name, so the rule holds whatever the
+# Pages project is called.
+https://:project.pages.dev/*
   X-Robots-Tag: noindex
 
-https://:version.comfosense-touch.pages.dev/*
+https://:version.:project.pages.dev/*
   X-Robots-Tag: noindex

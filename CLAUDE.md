@@ -31,7 +31,7 @@ pio device monitor         # Serial monitor
 - Links from a page to a repository file that is not on the site: full `https://github.com/vincentmakes/ComfoSense-Touch/blob/main/...` URL (`%20` for the space in `docs/3d models`).
 
 ## Website (marketing site)
-- One static page in `website/`, `https://comfosense-touch.verdet.me`. No npm at build time. Cloudflare Pages project `comfosense-touch`: root directory `website`, build command `bash build.sh`, output `_site` (not committed, in `.gitignore`). Separate from the docs site. Documented here only, not on the documentation site.
+- One static page in `website/`, `https://comfosense-touch.verdet.me`. No npm at build time. Its own Cloudflare Pages project, separate from the docs site (the project named `comfosense-touch` is the docs one, root of the repository): root directory `website`, build command `bash build.sh`, output `_site` (not committed, in `.gitignore`). Documented here only, not on the documentation site.
 - Facts and wording only from the README and the docs pages; no claim that is not there. The "Key Features" list of the main page is the owner's wording: do not reword it.
 - Three assembled models only (owner: no exploded view): wall display, desktop display (stand white), bridge box. Housings from the print files in `docs/3d models/` through `website/tools/convert_models.py` (no arguments: reads the two 3MF files, writes `assets/models/*.json`, byte for byte reproducible), assembled in `website/js/devices.js`; board, glass, antenna and holder are modelled in code.
 - The 18 screen pictures in `website/assets/screens/` (`<page>-<lang>.png`) are the same renders as `docs/images/screen-*.png`: a changed screen needs new pictures in both places.
