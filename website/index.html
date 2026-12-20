@@ -125,8 +125,12 @@
         </div>
         <div class="stat-strip">
           <div class="stat">
-            <div class="stat-num">3</div>
-            <div class="stat-label">Screen pages</div>
+            <div class="stat-num">Mobile</div>
+            <div class="stat-label">Control via Home Assistant</div>
+          </div>
+          <div class="stat">
+            <div class="stat-num">NTP</div>
+            <div class="stat-label">Unit time synced, Swiss accuracy</div>
           </div>
           <div class="stat">
             <div class="stat-num">6</div>
@@ -135,10 +139,6 @@
           <div class="stat">
             <div class="stat-num"><span class="stat-pre">nearly</span>40</div>
             <div class="stat-label">Values over MQTT</div>
-          </div>
-          <div class="stat">
-            <div class="stat-num">0.55<span class="stat-unit">W</span></div>
-            <div class="stat-label">At minimum brightness</div>
           </div>
           <div class="stat">
             <div class="stat-num">1</div>
@@ -354,7 +354,7 @@
         <div>
           <span class="eyebrow eyebrow-amber">Home Assistant</span>
           <h2 class="h2" id="ha-title">The unit in Home Assistant</h2>
-          <p class="lead">The bridge publishes the unit&#8217;s values over MQTT, nearly 40 in total, and takes commands on <code>comfoair/commands/...</code>. The reference configuration defines the sensors, the ventilation speed <code>select</code> entity and a dashboard like this one.</p>
+          <p class="lead">The bridge publishes the unit&#8217;s values over MQTT, nearly 40 in total, and takes commands on <code>comfoair/commands/...</code>. The reference configuration defines the sensors, the ventilation speed <code>select</code> entity and a dashboard like this one. Through Home Assistant, the unit can also be controlled from a mobile device.</p>
           <div class="row-links">
             <a class="more-link" href="https://docs-comfosense.verdet.me/home-assistant/mqtt/" target="_blank" rel="noopener">Home Assistant &amp; MQTT <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-arrow"/></svg></a>
             <a class="more-link" href="https://docs-comfosense.verdet.me/home-assistant/dashboard/" target="_blank" rel="noopener">The dashboard <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-arrow"/></svg></a>
