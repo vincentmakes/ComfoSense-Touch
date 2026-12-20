@@ -5,6 +5,41 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.0] - 2026-12-20
+
+The touch screen speaks six languages: English, German, French, Italian,
+Dutch and Spanish. The words follow Zehnder's own naming (ComfoAir Q user
+manuals, ComfoSense C manual). See "Languages" in the README.
+
+### Added
+- **LANGUAGE button** in the title line of the DEVICE panel on the settings
+  screen. A tap moves to the next language (ENGLISH, DEUTSCH, FRANÇAIS,
+  ITALIANO, NEDERLANDS, ESPAÑOL, then back to ENGLISH). All three screens
+  change at once.
+- The choice is kept across restarts (NVS, saved 3 seconds after the last
+  tap, written only when it changed). `UI_LANGUAGE` in `secrets.h` (`"en"`,
+  `"de"`, `"fr"`, `"it"`, `"nl"` or `"es"`) is the starting value; once the
+  button is used, its choice wins. A `secrets.h` without `UI_LANGUAGE` gives
+  English.
+- The date and the filter line follow the language (month names, "in 87
+  days" / "in 87 Tagen", one day / several days).
+- Companion fonts with the accented letters the six languages need
+  (Montserrat, SIL Open Font License; `scripts/fonts/` makes them again).
+  The original fonts are unchanged.
+
+### Changed
+- Some English words changed to Zehnder's own: temperature profile NORMAL /
+  COOL / WARM (was COOLING / HEATING), the EXTRACT fan (was EXHAUST), the
+  tiles CONSUMPTION (was POWER), SUPPLY AIR TEMP. (was SUPPLY AIR), AVOIDED
+  HEAT. (was HEAT SAVED) and AVOIDED / YEAR (was SAVED / YEAR), and "Filter
+  change" (was "Filter Change"). MQTT topics and Home Assistant names did not
+  change.
+- Where a tile is too narrow for the full term, it is shortened with a dot,
+  as Zehnder does on its own display (e.g. WÄRMERÜCKG., AVOIDED HEAT.). Tile
+  captions may now run to 4 px from the tile's right edge.
+- The temperature profile button shows its text centred, so NORMALE and
+  NORMAAL fit.
+
 ## [1.8.0] - 2026-12-19
 
 Night mode can be set on the touch screen: the SETTINGS page has an on/off

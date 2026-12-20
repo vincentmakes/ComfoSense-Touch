@@ -1,8 +1,8 @@
 # Zehnder Comfoair Q350 MQTT bridge + Touch Screen
 [![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/vincentmakes)  
 
-## Latest update - v1.8.0
-Night mode can now be set on the touch screen: the SETTINGS page has an on/off switch and the times the screen is off (in 30-minute steps), kept across restarts. The brightness slider no longer goes below 5 %, so the screen cannot be made too dark to find it again by mistake. See [Night Mode](#night-mode), [Settings screen](#settings-screen) and the [changelog](CHANGELOG.md).
+## Latest update - v1.9.0
+The touch screen now speaks six languages: English, German, French, Italian, Dutch and Spanish, with Zehnder's own words. Choose it with the LANGUAGE button on the SETTINGS page (kept across restarts) or with `UI_LANGUAGE` in `secrets.h`. Some English words changed to Zehnder's too (COOL / WARM, EXTRACT, CONSUMPTION, AVOIDED HEAT.). See [Languages](#languages) and the [changelog](CHANGELOG.md).
 
 <table>
   <tr>
@@ -80,7 +80,7 @@ Having this setup will allow you to consume all the sensor data coming from the 
 ## How to use : Flashing the firmware in the ESP32 development board
 
 First, rename the "secrets_template.h" file at the top of this repository into "**secrets.h**" and fill in the configuration: 
-Wifi, MQTT config, Night Time Mode, Dimming, Timezone
+Wifi, MQTT config, Night Time Mode, Dimming, Timezone, screen language
 
 In **platformio.in**i, set the path to your device (by default it is **/dev/cu.usbmodem1101**).
 
@@ -95,7 +95,7 @@ pio device monitor -b 115200
 ```
 ### Continuous integration
 Every pull request and every push to `main` runs [GitHub Actions](.github/workflows/ci.yml):
-* the host tests in `test/host/` (fan speed arbitration, auto / manual mode commands, swipe detection, performance screen figures, Wi-Fi signal level, night mode window; they run on a PC, no hardware);
+* the host tests in `test/host/` (fan speed arbitration, auto / manual mode commands, swipe detection, performance screen figures, Wi-Fi signal level, night mode window, screen texts in all languages; they run on a PC, no hardware);
 * a firmware build in both modes (bridge and remote client), using the placeholder values of `src/secrets_template.h`. RAM and flash usage are shown in the run summary;
 * repository checks (`scripts/ci/repo_checks.sh`): the version in `src/version.h` matches the top entry of `CHANGELOG.md`, no `secrets.h` is committed, and the Home Assistant files in `docs/haconfig` are valid YAML.
 
@@ -174,7 +174,7 @@ Filter and sensor data are fetched using the CAN command directly (so we don't r
 A warning icon appears if the filters needs to be changed within 21 days. This can be changed in secrets.h through WARNING_THRESHOLD_DAYS value
 
 ### Controls
-Controls are interacting via CAN command directly as well. They are limited for now to : Fan Increase, Fan Decrease, Boost (20min increments) and Change of Temperature profile (normal, cool, heat). To access any other advanced features, one would need to go to the MVHR itself. The [settings screen](#settings-screen) has a brightness slider; other controls (bypass, etc.) may follow later, but those first basic controls are reflecting my usage of the unit thus far. 
+Controls are interacting via CAN command directly as well. They are limited for now to : Fan Increase, Fan Decrease, Boost (20min increments) and Change of Temperature profile (NORMAL, COOL, WARM). To access any other advanced features, one would need to go to the MVHR itself. The [settings screen](#settings-screen) has a brightness slider; other controls (bypass, etc.) may follow later, but those first basic controls are reflecting my usage of the unit thus far. 
 > [!NOTE]
 >Note that the Boost function by 20min increments is on the esp32 side only and we're not using the logic from the ComfoAir which has some limitations. Essentially, it set the fan >speed on 3 for a period of time define by how many times one presses the Boost button. The boost button can be pressed at any time to increase the current count by 20min (capped at 99 min). 
 >Pressing any other fan control interrupts the Boost mode and timer.
@@ -189,20 +189,20 @@ Additional automation should be done through Home Assistant (such as changing fa
 ### Performance screen
 The pages are MAIN → PERFORMANCE → SETTINGS: swipe left for the next page, swipe right for the previous one (no wrap-around). The three dots under the fan (main screen) and at the top right (the other pages) show which page is open.
 
-* **Two fan cards**, SUPPLY (cyan) and EXHAUST (yellow): a gauge with the fan duty, the air flow in m3/h, the duty in % and the fan speed in rpm.
+* **Two fan cards**, SUPPLY (cyan) and EXTRACT (yellow): a gauge with the fan duty, the air flow in m3/h, the duty in % and the fan speed in rpm.
 * **Nine tiles:**
 
 | Tile | What it shows |
 | --- | --- |
-| POWER | Power drawn by the unit (W) |
-| SPECIFIC POWER | Power divided by the mean of supply and exhaust flow (Wh/m3). Needs at least 10 m3/h |
+| CONSUMPTION | Power drawn by the unit (W) |
+| SPECIFIC POWER | Power divided by the mean of supply and extract flow (Wh/m3). Needs at least 10 m3/h |
 | FLOW BALANCE | How much more air is supplied than extracted (%), negative when more is extracted. Needs at least 10 m3/h on both fans |
 | BYPASS | How far the bypass is open (%) |
 | HEAT RECOVERY | How far the supply air is warmed from the outdoor towards the extract air temperature (%). Needs at least 3 °C between extract and outdoor air |
-| SUPPLY AIR | Supply air temperature, after the post heater |
-| HEAT SAVED | Heating power the unit saves now by recovering heat (W) |
+| SUPPLY AIR TEMP. | Supply air temperature, after the post heater |
+| AVOIDED HEAT. | Heating power the unit saves now by recovering heat (W) |
 | USED / YEAR | Electricity used by the unit this year (kWh) |
-| SAVED / YEAR | Heating energy saved by heat recovery this year (kWh) |
+| AVOIDED / YEAR | Heating energy saved by heat recovery this year (kWh) |
 
 * A value shows `--` until the unit has reported it (or while the figure is not meaningful, see the table). The values are updated at most once a second.
 * A swipe, or a slow horizontal drag, that starts on minus, plus, BOOST, the mode button or the temperature profile never presses it. A drag on the brightness panel never changes the page.
@@ -215,7 +215,28 @@ The third page, swipe left from PERFORMANCE.
 
 * **Brightness slider** (only with dimming enabled, see [Dimming the screen](#dimming-the-screen)): 5 % to 100 %, applied while dragging, saved when the finger is lifted and kept across restarts. With dimming switched off the panel shows OFF.
 * **NIGHT MODE panel** (see [Night Mode](#night-mode)): an on/off switch and the times the screen is off, SCREEN OFF FROM and UNTIL, each with a minus and a plus button. A tap steps 30 minutes (23:30 wraps to 00:00 and back); a step skips the time that would make both equal. With night mode off, or with `NTM_PERMANENT true` in `secrets.h` (the times do not apply), the times are dimmed and their buttons do nothing. Changes apply at once and are saved 3 seconds after the last tap.
-* **DEVICE panel** (read only): firmware version and mode (bridge or remote client), IP address, Wi-Fi signal strength in dBm, and whether MQTT is connected. Updated every 5 seconds.
+* **DEVICE panel**: firmware version and mode (bridge or remote client), IP address, Wi-Fi signal strength in dBm, and whether MQTT is connected. Updated every 5 seconds. The button in its title line shows the screen language (e.g. ENGLISH); a tap moves to the next one, see [Languages](#languages).
+
+### Languages
+The touch screen shows its texts in English, German, French, Italian, Dutch or Spanish.
+
+* **Choosing:** tap the language button in the title line of the DEVICE panel on the [settings screen](#settings-screen); each tap moves to the next language (ENGLISH, DEUTSCH, FRANÇAIS, ITALIANO, NEDERLANDS, ESPAÑOL, then ENGLISH again) and all screens change at once. `UI_LANGUAGE` in `secrets.h` (`"en"`, `"de"`, `"fr"`, `"it"`, `"nl"` or `"es"`) is the starting value. Once the button has been used, the screen's choice wins and is kept across restarts. Without `UI_LANGUAGE` the screen starts in English. Each display keeps its own setting.
+* **Words:** the terms follow Zehnder's own manuals and unit display (ComfoAir Q user manuals, ComfoSense C manual), so the screen uses the same words as the unit. The BOOST button reads BOOST in every language. Where a tile is too narrow for the full term, it is shortened with a dot, as Zehnder does on its own display (e.g. WÄRMERÜCKG., AVOIDED HEAT.).
+* **Only the screen:** MQTT topics, command names and Home Assistant entities stay in English and did not change.
+* **Known weak spots:** the Dutch words come from Zehnder's Belgian edition, the Spanish words from the 2016 edition. There is no Portuguese, because no Zehnder document in Portuguese was found. Corrections are welcome (open an issue).
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/images/screen-performance-de.png" width="200" alt="Performance screen in German"><br>Deutsch</td>
+    <td align="center"><img src="docs/images/screen-settings-fr.png" width="200" alt="Settings screen in French"><br>Français</td>
+    <td align="center"><img src="docs/images/screen-main-it.png" width="200" alt="Main screen in Italian"><br>Italiano</td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/images/screen-performance-nl.png" width="200" alt="Performance screen in Dutch"><br>Nederlands</td>
+    <td align="center"><img src="docs/images/screen-settings-es.png" width="200" alt="Settings screen in Spanish"><br>Español</td>
+    <td></td>
+  </tr>
+</table>
 
 ### Auto and manual mode
 The unit has two modes, the same as on the ComfoSense C:
