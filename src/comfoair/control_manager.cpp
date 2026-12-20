@@ -530,6 +530,18 @@ void ControlManager::reconcileOperatingMode() {
 void ControlManager::updateTempProfileFromCAN(uint8_t profile) {
     last_can_feedback = millis();
     demo_mode = false;
+
+    #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+        // As for the fan speed: a profile picked here is shown at once and sent
+        // after COMMAND_DEBOUNCE_MS. A report in that time is the profile from
+        // before the pick (e.g. the bridge's 60 s re-publish): it must not flip
+        // the button back. Once the command is sent, the unit's answer decides.
+        if (temp_profile_command_pending && profile != pending_temp_profile) {
+            Serial.printf("ControlManager: Temp profile %d reported, %d picked and not sent yet - kept\n",
+                          profile, pending_temp_profile);
+            return;
+        }
+    #endif
     
     if (profile != current_temp_profile) {
         current_temp_profile = profile;

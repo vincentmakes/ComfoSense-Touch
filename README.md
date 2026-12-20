@@ -97,7 +97,7 @@ pio device monitor -b 115200
 ```
 ### Continuous integration
 Every pull request and every push to `main` runs [GitHub Actions](.github/workflows/ci.yml):
-* the host tests in `test/host/` (fan speed arbitration, auto / manual mode commands, swipe detection, performance screen figures and values, Wi-Fi signal level, night mode window, screen texts in all languages, the remote client's MQTT feed guard; they run on a PC, no hardware);
+* the host tests in `test/host/` (fan speed arbitration, auto / manual mode commands, swipe detection, performance screen figures and values, Wi-Fi signal level, night mode window, screen texts in all languages, the remote client's MQTT feed guard, the bridge's state cache; they run on a PC, no hardware);
 * a firmware build in both modes (bridge and remote client), using the placeholder values of `src/secrets_template.h`. RAM and flash usage are shown in the run summary;
 * repository checks (`scripts/ci/repo_checks.sh`): the version in `src/version.h` matches the top entry of `CHANGELOG.md`, no `secrets.h` is committed, and the Home Assistant files in `docs/haconfig` are valid YAML.
 
@@ -211,7 +211,7 @@ The pages are MAIN → PERFORMANCE → SETTINGS: swipe left for the next page, s
 * The screen goes back to the main page after 60 seconds without a touch, and when night mode switches it off.
 * The page slides in; on Rev 3 boards with dimming it changes at once, because the slide would make the software PWM backlight flicker.
 * It works on a screen wired to the unit and in remote client mode. In remote client mode the values come from the bridge's MQTT topics (`supply_fan_duty`, `exhaust_fan_duty`, `supply_fan_flow`, `exhaust_fan_flow`, `supply_fan_speed`, `exhaust_fan_speed`, `power_consumption_current`, `bypass_state`, `post_heater_temp_after`, `extract_air_temp`, `outdoor_air_temp`, `ah_actual`, `power_consumption_ytd`, `ah_ytd`). From bridge v1.7.0 on, `bypass_state`, `power_consumption_ytd` and `ah_ytd` are retained and requested from the unit every 10 minutes, so they show right after boot.
-* From v1.9.0 on, a remote client receives these topics only while the PERFORMANCE page is shown (they come several times a second and the main screen does not need them). After opening the page the tiles show `--` and fill in as the values arrive: bypass and the two yearly figures at once (retained), the others within about 10 seconds. Extract and outdoor temperature come through the main screen's topics all the time.
+* From v1.9.0 on, a remote client receives these topics only while the PERFORMANCE page is shown (they come several times a second and the main screen does not need them). On opening the page, and after a reconnect while it is shown, the client sends `comfoair/commands/publish_performance` and the bridge publishes the values it knows at once (nothing is sent to the unit); the tiles show `--` until they arrive. With a bridge older than v1.9.0 nothing answers: the tiles fill as the values change at the unit, bypass and the two yearly figures at once (retained). Extract and outdoor temperature come through the main screen's topics all the time.
 
 ### Settings screen
 The third page, swipe left from PERFORMANCE.
@@ -412,7 +412,8 @@ The bridge sends the fan speed, the two mode values, the temperature profile and
 * **The client reconnects when the fan speed stays silent**: if `fan_speed` was received on the connection and then three refreshes in a row bring no `fan_speed` message, the connection is dropped and made again. Never before the first `fan_speed` of a connection, so an empty broker does not cause a reconnect loop.
 * **A subscription that fails is tried again every 5 seconds** (it was given up until the next reconnect).
 * **The bridge re-publishes these values** (retained, the state topics only, never a command) after every MQTT reconnect and every 60 seconds. A value that changed while MQTT was down is no longer lost. `fan_speed` is left out while a speed command is being checked or was sent less than 5 seconds ago. For Home Assistant nothing changes: the same value, no state change.
-* **A pressed speed stays on the screen** for the 2 seconds before the client sends it; a report in that time no longer flips it back. Once the command is sent, the bridge decides as always (the unit wins).
+* **A pressed speed or a picked temperature profile stays on the screen** for the 2 seconds before the client sends it; a report in that time no longer flips it back. Once the command is sent, the bridge decides as always (the unit wins).
+* **The bridge asks the unit for its temperature profile** 1.5 seconds after a `temp_profile_*` command (the unit sends it only on change), and leaves the profile out of the 60-second re-publish for 5 seconds after such a command.
 
 The client's OTA log:
 
@@ -424,6 +425,8 @@ The client's OTA log:
 | `MQTT: group 1 subscribed, 12 topics (0 failed)` / `MQTT: group 1 unsubscribed, 12 topics (0 failed)` | PERFORMANCE page opened / left |
 | `MQTT: refresh corrected fan_speed 0 -> 1 (live update was missed, #1)` | A refresh changed the fan speed (or `ventilation_mode`) on the screen: a live update had been missed and is now repaired. `#` counts them since boot |
 | `MQTT: no fan_speed after 3 refreshes - reconnecting` | The feed was silent; the client connects again |
+| `MQTT: message on comfoair/... too large (N bytes) - dropped` | A message filled the receive buffer (512 bytes) and was not used |
+| `ComfoAir: published 12 performance values on request` (bridge) | Answer to `publish_performance` from a client that opened its PERFORMANCE page |
 
 
 
@@ -601,6 +604,7 @@ This software publishes lots of values to the MQTT broker (nearly 40 in total), 
   * temp_profile_normal
   * temp_profile_cool
   * temp_profile_warm
+  * publish_performance (from v1.9.0: publishes the PERFORMANCE page's 12 values the bridge knows, at once; sent by a remote client when the page is opened; nothing is sent to the unit)
 
 These topics (ie. "comfoair/commands/ventilation_level_3") need no payload to be acted on. There are two additional topics with take a payload as a parameter, namely :
   * ventilation_level : accepts the strings `0` or `1`, `2`, `3` as values, used to set the desired fan speed level (would be equivalent to the "ventilation_level_?" above). This is the topic used by the Home Assistant `select` entity; any other payload is ignored

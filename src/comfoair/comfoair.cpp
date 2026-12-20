@@ -151,7 +151,15 @@ namespace comfoair {
       return false;
     #else
       if (isModeCommand(command)) return sendModeCommand(command);
-      return comfoMessage.sendCommand(command);
+      bool ok = comfoMessage.sendCommand(command);
+      if (strncmp(command, "temp_profile_", 13) == 0) {
+        // The unit sends PDO 67 only on change: ask for it shortly after
+        profile_command_sent = true;
+        profile_command_at = millis();
+        profile_poll_pending = true;
+        profile_poll_due_at = profile_command_at + PROFILE_POLL_AFTER_MS;
+      }
+      return ok;
     #endif
   }
 
@@ -498,24 +506,8 @@ namespace comfoair {
     mqtt->writeToTopic(MQTT_PREFIX "/fan_speed", value, true);
   }
 
-  static const char* const MAIN_STATE_NAMES[] = {
-    "operating_mode",
-    "ventilation_mode",
-    "temp_profile",
-    "remaining_days_filter_replacement",
-  };
-  static_assert(sizeof(MAIN_STATE_NAMES) / sizeof(MAIN_STATE_NAMES[0]) == 4,
-                "one name per mainStateValues entry");
-
-  void ComfoAir::rememberMainState(const char* name, const char* value) {
-    for (int i = 0; i < MAIN_STATE_COUNT; i++) {
-      if (strcmp(name, MAIN_STATE_NAMES[i]) == 0) {
-        strncpy(mainStateValues[i], value, sizeof(mainStateValues[i]) - 1);
-        mainStateValues[i][sizeof(mainStateValues[i]) - 1] = '\0';
-        return;
-      }
-    }
-  }
+  static_assert(sizeof(((DecodedMessage*)0)->val) <= StateCache::VALUE_LEN,
+                "a decoded value fits in the state cache");
 
   // After every MQTT (re)connect and every MAIN_STATE_INTERVAL_MS. Only
   // publishes state the unit reported; never sends a command.
@@ -531,19 +523,48 @@ namespace comfoair {
 
   void ComfoAir::publishMainState() {
     if (!mqtt) return;
+    unsigned long now = millis();
+    // Right after a profile command the last decoded profile may be the one
+    // from before it (the unit's answer comes with the poll)
+    bool profile_quiet = profile_command_sent && now - profile_command_at < MAIN_STATE_QUIET_MS;
     char topic[sizeof(MQTT_PREFIX "/") + 40];
-    for (int i = 0; i < MAIN_STATE_COUNT; i++) {
-      if (mainStateValues[i][0] == '\0') continue;   // not reported yet
-      snprintf(topic, sizeof(topic), "%s/%s", MQTT_PREFIX, MAIN_STATE_NAMES[i]);
-      mqtt->writeToTopic(topic, mainStateValues[i], true);
+    for (int i = 0; i < StateCache::COUNT; i++) {
+      const StateCache::Entry& e = StateCache::entry(i);
+      if (e.kind != StateCache::MAIN || !stateCache.known(i)) continue;
+      if (profile_quiet && strcmp(e.name, "temp_profile") == 0) continue;
+      snprintf(topic, sizeof(topic), "%s/%s", MQTT_PREFIX, e.name);
+      mqtt->writeToTopic(topic, stateCache.value(i), true);
     }
     // Not while a speed command is checked or was just sent: the confirmed
     // speed may be the one from before the command
-    unsigned long now = millis();
     if (!speedArbiter.verificationPending() &&
-        now - speedArbiter.lastCommandAt() >= MAIN_STATE_SPEED_QUIET_MS) {
+        now - speedArbiter.lastCommandAt() >= MAIN_STATE_QUIET_MS) {
       publishFanSpeed();
     }
+  }
+
+  void ComfoAir::publishPerformance() {
+    if (!mqtt) return;
+    char topic[sizeof(MQTT_PREFIX "/") + 40];
+    int count = 0;
+    for (int i = 0; i < StateCache::COUNT; i++) {
+      const StateCache::Entry& e = StateCache::entry(i);
+      if (e.kind != StateCache::PERFORMANCE || !stateCache.known(i)) continue;
+      snprintf(topic, sizeof(topic), "%s/%s", MQTT_PREFIX, e.name);
+      mqtt->writeToTopic(topic, stateCache.value(i), e.retained);
+      count++;
+    }
+    Serial.printf("ComfoAir: published %d performance values on request\n", count);
+  }
+
+  // Called from loop(): PDO 67 asked for after a temp_profile_* command
+  void ComfoAir::processProfilePoll() {
+    #if !defined(REMOTE_CLIENT_MODE) || !REMOTE_CLIENT_MODE
+      if (!profile_poll_pending) return;
+      if ((long)(millis() - profile_poll_due_at) < 0) return;
+      profile_poll_pending = false;
+      requestTempProfile();
+    #endif
   }
 
   void ComfoAir::requestDeviceTime() {
@@ -743,6 +764,11 @@ namespace comfoair {
               Serial.println("  Ignored - payload must be auto or manual");
             }
           });
+          // A client opened its PERFORMANCE page: the values it shows, at
+          // once (state only, nothing is sent to the unit)
+          mqtt->subscribeTo(MQTT_PREFIX "/commands/" "publish_performance", [this](char const * _1,uint8_t const * _2, int _3) {
+            this->publishPerformance();
+          });
              Serial.println("MQTT subscriptions complete");
 
       } else {
@@ -826,6 +852,9 @@ namespace comfoair {
       // auto / manual: next frame, poll, re-send
       processModeCommand();
 
+      // Temperature profile asked for after a profile command
+      processProfilePoll();
+
       // Main-screen values after a reconnect and every 60 s (state only)
       processMainState();
 
@@ -895,8 +924,9 @@ namespace comfoair {
                         strlen(decoded_name));
                         */
           
-          // Last value of the on-change-only main-screen topics, see publishMainState()
-          rememberMainState(decoded_name, decoded_val);
+          // Last value of the on-change-only main-screen topics and the
+          // performance values, see publishMainState() / publishPerformance()
+          stateCache.remember(decoded_name, decoded_val);
 
           // Publish to MQTT — only when value CHANGES (reduces broker load ~95%)
           // Uses fixed arrays (zero heap allocation) to avoid ESP32 malloc fragmentation

@@ -33,7 +33,15 @@ WiFiClient wifiClient;
     this->client.setSocketTimeout(2);  // Cap TCP operations at 2s (default 15s blocks main loop)
     this->client.setBufferSize(512);   // Default 256 bytes silently drops larger messages
     this->client.setCallback([this](char* topic, unsigned char* payload, unsigned int length){
-      // Null-terminate payload (PubSubClient buffer has room after payload)
+      // The payload is null-terminated in PubSubClient's buffer. A packet that
+      // fills the buffer exactly leaves no room for the terminator: drop it.
+      // Conservative size: 1 byte type + up to 4 length + 2 topic length +
+      // 2 message id + topic + payload.
+      size_t used = 9 + strlen(topic) + length;
+      if (used >= client.getBufferSize()) {
+        Serial.printf("MQTT: message on %s too large (%u bytes) - dropped\n", topic, length);
+        return;
+      }
       payload[length] = '\0';
 
       // Safe dispatch: only call callback if topic is registered

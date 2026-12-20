@@ -41,14 +41,18 @@ manuals, ComfoSense C manual). See "Languages" in the README.
   NORMAAL fit.
 - **Remote client: the performance values are received only while the
   PERFORMANCE page is shown** (12 topics with several messages a second that
-  the main screen does not need). After opening the page the tiles show `--`
-  for up to about 10 seconds and fill in as the values arrive; bypass and the
-  two yearly figures come at once. A screen wired to the unit is not affected.
+  the main screen does not need). On opening the page the client asks the
+  bridge for the values it knows (`comfoair/commands/publish_performance`,
+  new; the bridge publishes them at once, nothing is sent to the unit), so the
+  tiles fill within a moment; they show `--` until then. With an older bridge
+  nothing answers: the tiles fill as the values change at the unit (bypass and
+  the two yearly figures at once, they are retained). A screen wired to the
+  unit is not affected.
 - Shorter MQTT log lines: one line per received message
   (`MQTT rx <topic> = <value>`) instead of four, none for the performance
   topics, and `MQTT: connected (#n), subscribed X (Y failed)` on every
-  connect. The MQTT lines now also reach the OTA log, which keeps minutes
-  instead of seconds.
+  connect. The MQTT wrapper's lines now also reach the OTA log (before they
+  went to the USB serial port only).
 
 ### Fixed
 - **A remote client no longer stays out of step with the unit.** A client
@@ -68,17 +72,24 @@ manuals, ComfoSense C manual). See "Languages" in the README.
     10 ms) instead of one per loop.
   - A refresh that changes the shown speed or mode is logged
     (`MQTT: refresh corrected fan_speed 0 -> 1 (live update was missed, #1)`).
-  - A speed pressed on the client is no longer flipped back by a report that
-    arrives in the 2 seconds before it is sent. The unit still wins once it is
-    sent.
+  - A speed or temperature profile picked on the client is no longer flipped
+    back by a report that arrives in the 2 seconds before it is sent. The unit
+    still wins once it is sent.
   - An empty `fan_speed` message (a cleared retained topic) is ignored instead
     of being shown as speed 0.
 - **Bridge:** the main screen's values that the unit sends only on change
   (operating mode, ventilation mode, temperature profile, filter days, fan
   speed) are published again, retained, after every MQTT reconnect and every
   60 seconds. A change made while MQTT was down is no longer lost. The fan
-  speed is left out while a speed command is being checked. State topics
-  only, never a command; Home Assistant sees the same value.
+  speed is left out while a speed command is being checked, the temperature
+  profile for 5 seconds after a profile command. State topics only, never a
+  command; Home Assistant sees the same value.
+- **Bridge:** 1.5 seconds after a `temp_profile_*` command the bridge asks the
+  unit for its temperature profile (the unit sends it only on change), so a
+  missed answer no longer leaves the old profile on HA and the clients until
+  the 10-minute poll.
+- An MQTT message that filled the receive buffer exactly was terminated one
+  byte past the end of the buffer; such a message is now dropped and logged.
 
 ## [1.8.0] - 2026-12-19
 

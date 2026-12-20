@@ -238,18 +238,43 @@ extern "C" void screen_page_changed(int page) {
   page_change_pending = true;
 }
 
+#if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+// Connection on which the bridge was last asked for the performance values
+// (0 = not asked since the page was opened)
+static uint32_t performance_asked_on = 0;
+#endif
+
 static void applyPageChange() {
   if (!page_change_pending) return;
   page_change_pending = false;
 #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
   bool performance = (shown_page == GUI_PAGE_ADVANCED);
-  if (mqtt && mqtt->setGroupActive(comfoair::MQTT::GROUP_PERFORMANCE, performance) && !performance) {
-    // Left the page: forget its values, so it never shows old figures. The
-    // tiles show "--" until fresh values arrive after the next opening.
-    if (fanData) fanData->forgetRemoteValues();
+  if (mqtt && mqtt->setGroupActive(comfoair::MQTT::GROUP_PERFORMANCE, performance)) {
+    performance_asked_on = 0;
+    if (!performance) {
+      // Left the page: forget its values, so it never shows old figures. The
+      // tiles show "--" until fresh values arrive after the next opening.
+      if (fanData) fanData->forgetRemoteValues();
+    }
   }
 #endif
 }
+
+#if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+// PERFORMANCE page shown: ask the bridge once per connection for the values
+// it knows (comfoair/commands/publish_performance), so the tiles fill at once
+// and not only when a value changes at the unit. Sent from loop(), after the
+// group was subscribed, so the answers arrive after the subscriptions. An
+// older bridge does not answer; the tiles then fill as the values arrive.
+static void requestPerformanceValues() {
+  if (!mqtt || !mqtt->isConnected()) return;
+  if (!mqtt->isGroupActive(comfoair::MQTT::GROUP_PERFORMANCE)) return;
+  uint32_t connects = mqtt->connectCount();
+  if (performance_asked_on == connects) return;
+  performance_asked_on = connects;
+  mqtt->writeToTopic(MQTT_PREFIX "/commands/publish_performance", "");
+}
+#endif
 
 #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
 // ============================================================================
@@ -1366,6 +1391,7 @@ void loop() {
 
     #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
       runFeedGuard();   // re-read the main screen's retained values every 60 s
+      requestPerformanceValues();   // PERFORMANCE page opened, or reconnected while shown
     #endif
     
     if (ota) ota->loop();
