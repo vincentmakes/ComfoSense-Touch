@@ -243,7 +243,11 @@ export function createSim(manifest) {
       }
       push('mode_' + s.mode, 'profile' + s.profile);
       if (s.pressed && PRESSED_PIECE[s.pressed]) push(PRESSED_PIECE[s.pressed](s));
-      if (s.listOpen) push('list' + s.profile);
+      if (s.listOpen) {
+        push('list' + s.profile);
+        // lv_dropdown.c draw_list(): the option under the finger in the pressed look
+        if (s.pressed && s.pressed.startsWith('item')) push('list' + s.profile + '_p' + s.pressed.slice(4));
+      }
     } else if (page === 'settings') {
       const n = s.night;
       // Switch off: captions, times and steppers in the dimmed look
@@ -356,7 +360,8 @@ export function createSim(manifest) {
   }
 
   function cancel() {
-    const changed = state.pressed !== null && !!PRESSED_PIECE[state.pressed];
+    const p = state.pressed;
+    const changed = p !== null && (!!PRESSED_PIECE[p] || (p.startsWith('item') && state.listOpen));
     state.pressed = null;
     return changed;
   }

@@ -48,6 +48,8 @@ const LANG_KEYS = [
   'mode_auto', 'mode_manual', 'mode_auto_p', 'mode_manual_p',
   'profile0', 'profile1', 'profile2', 'profile0_p', 'profile1_p', 'profile2_p',
   'list0', 'list1', 'list2', 'night_on', 'night_off', 'langbtn_p',
+  // the pressed option of the open list: list<selected>_p<pressed>
+  ...[0, 1, 2].flatMap((s) => [0, 1, 2].map((i) => 'list' + s + '_p' + i)),
 ];
 const CONTRACT_KEYS = new Set([...COMMON_KEYS, ...LANG_KEYS]);
 
@@ -576,6 +578,19 @@ group('draw: piece order for a few states', (check) => {
   check(c2.ops.length === 2 && c2.ops.every((o) => o.op === 'base'), 'empty manifest: base only ' + show(c2.ops));
 });
 
+group('draw: the pressed option of the open list', (check) => {
+  const sim = newSim();
+  click(sim, 'main', 'profile');
+  const [x, y] = centre(rectOf('main', 'item1'));
+  check(sim.down('main', x, y, 0), 'press on an option changes the picture');
+  check(drawnKeys(sim, 'main').join() === 'base,fan2,mode_auto,profile0,list0,list0_p1', 'pressed option after the list ' + drawnKeys(sim, 'main'));
+  check(sim.cancel() === true, 'cancel clears the pressed option');
+  check(drawnKeys(sim, 'main').join() === 'base,fan2,mode_auto,profile0,list0', 'list without the pressed option ' + drawnKeys(sim, 'main'));
+  sim.down('main', x, y, 0);
+  sim.up('main', x, y, 0);
+  check(drawnKeys(sim, 'main').join() === 'base,fan2,mode_auto,profile1', 'after the click: list closed, profile 1 ' + drawnKeys(sim, 'main'));
+});
+
 group('draw: every key the module can draw is a contract key', (check) => {
   // Pieces that answer every key, so the module's lookups can be recorded
   const asked = new Set();
@@ -583,7 +598,7 @@ group('draw: every key the module can draw is a contract key', (check) => {
   const sim = createSim({ ...MANIFEST, pieces: { common: any(), lang: any() } });
   const ctx = { drawImage() {} };
   const s = sim.state;
-  const pressable = { main: ['minus', 'plus', 'boost', 'mode', 'profile', 'item0', 'dot0'], settings: ['startMinus', 'startPlus', 'endMinus', 'endPlus', 'lang', 'switch', 'dot1'] };
+  const pressable = { main: ['minus', 'plus', 'boost', 'mode', 'profile', 'item0', 'item1', 'item2', 'dot0'], settings: ['startMinus', 'startPlus', 'endMinus', 'endPlus', 'lang', 'switch', 'dot1'] };
   for (const speed of [0, 1, 2, 3]) {
     for (const mode of ['auto', 'manual']) {
       for (const profile of [0, 1, 2]) {
@@ -618,7 +633,7 @@ group('draw: every key the module can draw is a contract key', (check) => {
   const unused = [...CONTRACT_KEYS].filter((k) => !asked.has(k));
   check(extra.length === 0, 'keys not in the contract: ' + extra.slice(0, 10).join(', '));
   check(unused.length === 0, 'contract keys never drawn: ' + unused.slice(0, 10).join(', '));
-  check(CONTRACT_KEYS.size === 5 + 99 + 3 + 96 + 96 + 2 + 96 + 4 + 16, 'contract key count ' + CONTRACT_KEYS.size);
+  check(CONTRACT_KEYS.size === 5 + 99 + 3 + 96 + 96 + 2 + 96 + 4 + 16 + 9, 'contract key count ' + CONTRACT_KEYS.size);
 });
 
 console.log((groups - failedGroups) + ' of ' + groups + ' groups passed, ' + checks + ' checks');
