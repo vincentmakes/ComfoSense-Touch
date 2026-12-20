@@ -6,7 +6,7 @@ A touch screen and MQTT bridge for the Zehnder ComfoAir Q ventilation unit, on t
 [![Latest release](https://img.shields.io/github/v/release/vincentmakes/ComfoSense-Touch)](https://github.com/vincentmakes/ComfoSense-Touch/releases/latest)
 [![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/vincentmakes)  
 
-[Documentation](https://docs-comfosense.verdet.me) | [Getting Started](https://docs-comfosense.verdet.me/getting-started/overview/) | [User Guide](https://docs-comfosense.verdet.me/user-guide/main-screen/) | [Home Assistant](https://docs-comfosense.verdet.me/home-assistant/mqtt/) | [Changelog](CHANGELOG.md)
+[Website](https://comfosense-touch.verdet.me) | [Documentation](https://docs-comfosense.verdet.me) | [Getting Started](https://docs-comfosense.verdet.me/getting-started/overview/) | [User Guide](https://docs-comfosense.verdet.me/user-guide/main-screen/) | [Home Assistant](https://docs-comfosense.verdet.me/home-assistant/mqtt/) | [Changelog](CHANGELOG.md)
 
 <img width="869" height="443" alt="Direct mode: the touch screen on the wall in place of the ComfoSense, with its key features" src="https://github.com/user-attachments/assets/0ac9e52d-0ce7-4bae-bc95-ab738f8bc27c" />
 
