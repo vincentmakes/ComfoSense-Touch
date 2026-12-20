@@ -1,0 +1,115 @@
+site_name: ComfoSense Touch Documentation
+site_url: https://docs-comfosense.verdet.me
+site_description: Touch screen and MQTT bridge for the Zehnder ComfoAir Q ventilation unit, on the Waveshare ESP32-S3 boards.
+repo_url: https://github.com/vincentmakes/ComfoSense-Touch
+repo_name: vincentmakes/ComfoSense-Touch
+
+theme:
+  name: material
+  palette:
+    - scheme: default
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - scheme: slate
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.top
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+  icon:
+    repo: fontawesome/brands/github
+    logo: material/fan
+
+# Files in docs/ that are not part of the site: the 3D models, the diagram
+# sources, Zehnder's service manual (not re-published), the older planning
+# notes and the build files of the site itself.
+exclude_docs: |
+  3d models/
+  *.drawio
+  *.pdf
+  UserStories.md
+  claude.md
+  LILYGO-T5-CLIENT-PLAN.md
+  build.sh
+  requirements.txt
+
+markdown_extensions:
+  - admonition
+  - pymdownx.details
+  - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  # The Home Assistant files and the changelog are shown straight from the
+  # repository (--8<-- "docs/haconfig/mqtt.yaml"); a missing file fails the build.
+  - pymdownx.snippets:
+      base_path: ["."]
+      check_paths: true
+  - attr_list
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+
+validation:
+  omitted_files: warn
+  absolute_links: warn
+  unrecognized_links: warn
+  anchors: warn
+
+extra_css:
+  - stylesheets/extra.css
+
+extra:
+  social:
+    - icon: fontawesome/brands/github
+      link: https://github.com/vincentmakes/ComfoSense-Touch
+
+nav:
+  - Home: index.md
+  - Getting Started:
+    - Overview: getting-started/overview.md
+    - Hardware: getting-started/hardware.md
+    - Flashing the Firmware: getting-started/flashing.md
+    - Configuration: getting-started/configuration.md
+    - Mounting: getting-started/mounting.md
+  - User Guide:
+    - Main Screen: user-guide/main-screen.md
+    - Auto and Manual Mode: user-guide/auto-manual.md
+    - Performance Screen: user-guide/performance-screen.md
+    - Settings Screen: user-guide/settings-screen.md
+    - Languages: user-guide/languages.md
+    - Dimming and Night Mode: user-guide/dimming-night-mode.md
+    - Remote Client Mode: user-guide/remote-client.md
+    - Web Log and OTA: user-guide/web-log-ota.md
+  - Home Assistant & MQTT:
+    - MQTT Commands: home-assistant/mqtt.md
+    - Basic Configuration: home-assistant/configuration.md
+    - Ventilation Speed: home-assistant/ventilation-speed.md
+    - Bypass Switch: home-assistant/bypass.md
+    - Dashboard: home-assistant/dashboard.md
+  - How It Works:
+    - "Fan Speed: the Unit Always Wins": how-it-works/fan-speed.md
+    - Mode Commands: how-it-works/mode-commands.md
+    - Remote Client Feed: how-it-works/remote-client-feed.md
+  - Developer Guide:
+    - Build and CI: developer-guide/build-and-ci.md
+    - Display & Touch: developer-guide/display-touch.md
+    - CAN Drivers: developer-guide/can-driver.md
+    - Rev 4 Technical Guide: developer-guide/rev4-technical-guide.md
+    - "SIT: ComfoAir Emulation": developer-guide/can-emulation.md
+    - Documentation: developer-guide/documentation.md
+    - Roadmap: roadmap.md
+    - Release Notes: release-notes.md

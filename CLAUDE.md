@@ -14,7 +14,17 @@ pio device monitor         # Serial monitor
 - `host-test`: the host tests in `test/host/` (fan speed arbiter, mode command, swipe detector, fan stats, fan data, wifi signal, night window, screen texts, MQTT feed guard, state cache) with `-Werror`. The screen texts test compiles `src/ui/i18n/strings.c` as C first (`gcc -std=c11 -c`), then links it. The fan data test compiles `src/comfoair/fan_data.cpp` itself, with `-I test/host/stubs` (a stand-in `Arduino.h`).
 - `firmware`: `pio run -e esp32s3` in bridge and client mode, with `src/secrets_template.h` copied to `src/secrets.h` (client mode sets `REMOTE_CLIENT_MODE true` via `sed`; keep that `#define` line format in the template).
 - `repo-checks`: `bash scripts/ci/repo_checks.sh` — `FIRMWARE_VERSION` in `src/version.h` must equal the top `## [x.y.z]` of `CHANGELOG.md` (a top `## [Unreleased]` skips it), no `secrets.h` tracked, `docs/haconfig/*.yaml` parse. Bump both together.
+- `docs`: `pip install -r docs/requirements.txt`, `mkdocs build --strict` (any warning fails: broken link or anchor, missing image or snippet file, page missing from `nav`).
 - The LilyGo T5 client is maintained in another repository and is not built here.
+
+## Documentation (MkDocs)
+- Site `https://docs-comfosense.verdet.me`: `mkdocs.yml` at the root, pages in `docs/`, Material theme. Built and published by Cloudflare Pages from `main` (build command `bash docs/build.sh`, output `site/`, not committed); no deploy workflow.
+- **README** = pitch, screenshots, what's new, features, what you need, quick start, links. Everything else goes on a page, not in the README. Links from the README to the site use the full `https://docs-comfosense.verdet.me/...` address.
+- **Page map** (a change to a feature updates its page): screens → `user-guide/main-screen.md`, `performance-screen.md`, `settings-screen.md`; mode button → `user-guide/auto-manual.md`; languages → `user-guide/languages.md`; dimming / night mode → `user-guide/dimming-night-mode.md`; remote client → `user-guide/remote-client.md`; OTA / web log → `user-guide/web-log-ota.md`; `secrets_template.h` settings → `getting-started/configuration.md`; MQTT commands → `home-assistant/mqtt.md`; HA setup → `home-assistant/*.md`; speed arbitration → `how-it-works/fan-speed.md`; mode command checks → `how-it-works/mode-commands.md`; client feed / re-publish → `how-it-works/remote-client-feed.md`; CI / host tests → `developer-guide/build-and-ci.md`; Rev 4 bring-up → `developer-guide/rev4-technical-guide.md`; roadmap → `docs/roadmap.md`; release notes include `CHANGELOG.md`.
+- Run `mkdocs build --strict` before every docs commit. A new page goes into `nav` in `mkdocs.yml`.
+- The HA files are shown from `docs/haconfig/*.yaml` with snippets (`--8<-- "docs/haconfig/mqtt.yaml"`): edit the yaml, never paste a copy into a page. `docs/haconfig/` and `docs/images/` keep their paths (CI, README).
+- `exclude_docs` keeps out of the site: `docs/3d models/`, `*.drawio`, `*.pdf` (Zehnder's service manual, not re-published), `UserStories.md`, `claude.md`, `LILYGO-T5-CLIENT-PLAN.md`, `build.sh`, `requirements.txt`.
+- Links from a page to a repository file that is not on the site: full `https://github.com/vincentmakes/ComfoSense-Touch/blob/main/...` URL (`%20` for the space in `docs/3d models`).
 
 ## Architecture
 
