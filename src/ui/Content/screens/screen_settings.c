@@ -343,7 +343,7 @@ static lv_obj_t* create_night_button(lv_obj_t* panel, int32_t x, int which) {
 }
 
 static void create_night_stepper(lv_obj_t* panel, int32_t x, int index, const char* caption) {
-    night_captions[index] = GUI_create_label(panel, &lv_font_montserrat_14, GUI_COLOR_SECONDARY, caption);
+    night_captions[index] = GUI_create_label(panel, &GUI_font_montserrat_14, GUI_COLOR_SECONDARY, caption);
     lv_obj_set_pos(night_captions[index], x, 48);
 
     night_buttons[index * 2] = create_night_button(panel, x, index * 2);

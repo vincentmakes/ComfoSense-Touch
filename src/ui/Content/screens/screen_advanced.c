@@ -154,7 +154,7 @@ static void create_tile(tile_t* tile, int32_t x, int32_t y, const tile_def_t* de
     lv_obj_t* panel = GUI_create_box(GUI_Screen__advanced, x, y, TILE_W, TILE_H, TILE_RADIUS,
                                      GUI_COLOR_PANEL, LV_OPA_COVER);
 
-    lv_obj_t* label = GUI_create_label(panel, &lv_font_montserrat_14, GUI_COLOR_SECONDARY, def->caption);
+    lv_obj_t* label = GUI_create_label(panel, &GUI_font_montserrat_14, GUI_COLOR_SECONDARY, def->caption);
     lv_obj_set_pos(label, 10, TILE_LABEL_Y);
 
     // Bottoms aligned; the unit's 2 px bottom padding puts both on one

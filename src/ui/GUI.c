@@ -1,5 +1,15 @@
 #include "GUI.h"
 
+// lv_font_montserrat_14 (built into LVGL, const) with the companion font of
+// the letters outside ASCII as its fallback. Used for every translated text
+// in Montserrat 14 and as the theme font; ASCII is drawn by the original.
+lv_font_t GUI_font_montserrat_14;
+
+static void GUI_initFonts () {
+    GUI_font_montserrat_14 = lv_font_montserrat_14;
+    GUI_font_montserrat_14.fallback = &lv_font_montserrat_14_extra;
+}
+
 
 
 void GUI_load () {
@@ -37,6 +47,7 @@ void GUI_loadContent () {
 
 
 void GUI_initContent () {
+    GUI_initFonts();
     GUI_initTheme();
     GUI_initGlobalStyles();
     GUI_initScreens();
@@ -46,7 +57,7 @@ void GUI_initContent () {
 
 void GUI_initTheme () {
     lv_display_t* Display = lv_display_get_default();
-    lv_theme_t* Theme = lv_theme_default_init( Display, lv_palette_main(LV_PALETTE_BLUE), lv_palette_main(LV_PALETTE_RED), false, &lv_font_montserrat_14 );
+    lv_theme_t* Theme = lv_theme_default_init( Display, lv_palette_main(LV_PALETTE_BLUE), lv_palette_main(LV_PALETTE_RED), false, &GUI_font_montserrat_14 );
     lv_display_set_theme( Display, Theme );
 }
 

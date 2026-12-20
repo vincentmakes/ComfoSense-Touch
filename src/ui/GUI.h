@@ -25,6 +25,14 @@ extern lv_obj_t*   GUI_Button__screen__BSpeedPlus;
 extern lv_obj_t*    GUI_Image__screen__plus;
 extern lv_obj_t*   GUI_Button__screen__buttonspeedboost;
 LV_FONT_DECLARE( largebold_1 );
+// Companion fonts with the letters outside ASCII (scripts/fonts/), fallback
+// of defaultsmall_1, largebold_1 and GUI_font_montserrat_14
+LV_FONT_DECLARE( defaultsmall_1_extra );
+LV_FONT_DECLARE( largebold_1_extra );
+LV_FONT_DECLARE( lv_font_montserrat_14_extra );
+// lv_font_montserrat_14 with lv_font_montserrat_14_extra as fallback (GUI.c):
+// use it instead of lv_font_montserrat_14 for any translated text
+extern lv_font_t GUI_font_montserrat_14;
 extern lv_obj_t*    GUI_Label__screen__labelboost;
 extern lv_obj_t*  GUI_Label__screen__insideTemp;
 extern lv_obj_t*  GUI_Label__screen__outsideTemp;

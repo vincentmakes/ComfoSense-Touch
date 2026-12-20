@@ -4,9 +4,13 @@
 // C, so it is compiled as C first):
 //   gcc -std=c11 -Wall -Wextra -c -o /tmp/strings.o src/ui/i18n/strings.c
 //   g++ -std=c++11 -Wall -Wextra -o /tmp/strings_test test/host/strings_test.cpp /tmp/strings.o && /tmp/strings_test
+//
+// It also reads the generated companion fonts in src/ui/Content/assets/fonts/,
+// so run it from the repository root.
 
 #include <cstdio>
 #include <cstring>
+#include <string>
 #include <set>
 #include "../../src/ui/i18n/strings.h"
 #include "../../src/ui/i18n/font_chars.h"
@@ -94,6 +98,28 @@ static void collect(const char* what, const char* text) {
   }
 }
 
+// The "Opts:" line of a generated font names the letters it holds
+// (--symbols ...); it must be exactly GUI_FONT_EXTRA_CHARS
+static bool font_file_has_chars(const char* path) {
+  FILE* f = fopen(path, "r");
+  if (!f) {
+    printf("  cannot open %s (run from the repository root)\n", path);
+    return false;
+  }
+  char line[1024];
+  bool ok = false;
+  std::string want = std::string("--symbols ") + GUI_FONT_EXTRA_CHARS + " ";
+  while (fgets(line, sizeof line, f)) {
+    if (strstr(line, " * Opts:") == line) {
+      ok = strstr(line, want.c_str()) != NULL;
+      if (!ok) printf("  %s: %s", path, line);
+      break;
+    }
+  }
+  fclose(f);
+  return ok;
+}
+
 int main() {
   TEST("every language has every text, not empty");
   {
@@ -130,6 +156,13 @@ int main() {
     }
     CHECK(unused == 0);
     printf("  %d letters outside ASCII\n", (int)used_non_ascii.size());
+  }
+
+  TEST("companion fonts are generated from the current character list");
+  {
+    CHECK(font_file_has_chars("src/ui/Content/assets/fonts/defaultsmall_1_extra.c"));
+    CHECK(font_file_has_chars("src/ui/Content/assets/fonts/largebold_1_extra.c"));
+    CHECK(font_file_has_chars("src/ui/Content/assets/fonts/lv_font_montserrat_14_extra.c"));
   }
 
   TEST("filter line: fits its buffer, singular for 1 day");
