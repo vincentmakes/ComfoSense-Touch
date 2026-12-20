@@ -61,6 +61,18 @@ jobs:
       - name: Version sync, no secrets tracked, HA config parses
         run: bash scripts/ci/repo_checks.sh
 
+  docs:
+    name: Documentation site (mkdocs build --strict)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r docs/requirements.txt
+      - name: Build the site, warnings fail
+        run: mkdocs build --strict
+
   firmware:
     name: Firmware build (${{ matrix.mode }})
     runs-on: ubuntu-latest
