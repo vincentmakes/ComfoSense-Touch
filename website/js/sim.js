@@ -67,8 +67,7 @@ export function createSim(manifest) {
 
   let state;
   let lastActivity = null;   // time of the last down / key / slider input, null = idle
-  let lastNow = 0;           // latest time seen: draw() shows the boost minutes of then
-  let drawnLang = LANGS[0];  // language of the last picture: the language button's current one
+  let lastNow = 0;           // latest time seen: draw() without `now` shows the boost minutes of then
   let slider = null;         // { x0, x, moved } while a finger is on the slider
 
   function startState() {
@@ -177,12 +176,6 @@ export function createSim(manifest) {
     return Math.max(BRIGHT_MIN, Math.min(BRIGHT_MAX, v));
   }
 
-  // lv_bar.c: indicator length = w * (value - min) / range; the knob sits on its end
-  function knobX(v) {
-    const [x5, x100] = hit.settings.sliderX;
-    return x5 + Math.trunc(((x100 - x5) * (v - BRIGHT_MIN)) / (BRIGHT_MAX - BRIGHT_MIN));
-  }
-
   // screen_settings.c night_step_event_cb(): start steps against end and the other way round
   function nightStep(which) {
     const n = state.night;
@@ -234,15 +227,16 @@ export function createSim(manifest) {
   // ------------------------------------------------------------ picture
 
   // The pieces of `page` in drawing order: [key, x offset]. The end time is
-  // the start time's picture moved right by draw.timeEndDx.
-  function pieceList(page) {
+  // the start time's picture moved right by draw.timeEndDx. `now` decides the
+  // boost minutes shown.
+  function pieceList(page, now) {
     const s = state;
     const keys = [];
     const push = (...ks) => ks.forEach((k) => keys.push([k, 0]));
     if (page === 'main') {
       if (s.boost) {
         push('fanboost');
-        const m = minutesLeft(lastNow);
+        const m = minutesLeft(now);
         if (m > 0) push('timer' + pad(m, 2));
       } else {
         push('fan' + s.speed);
@@ -257,14 +251,15 @@ export function createSim(manifest) {
       const t = n.on ? 'time' : 'timeoff';
       push(t + hhmm(n.start));
       if (typeof drawCfg.timeEndDx === 'number') keys.push([t + hhmm(n.end), drawCfg.timeEndDx]);
-      push(n.on ? 'sw_on' : 'sw_off', 'pct' + pad(s.brightness, 3));
+      // Value text, then the slider band (track, bar and knob) for that value
+      push(n.on ? 'sw_on' : 'sw_off', 'pct' + pad(s.brightness, 3), 'sl' + pad(s.brightness, 3));
       if (s.pressed && PRESSED_PIECE[s.pressed]) push(PRESSED_PIECE[s.pressed](s));
     }
     return keys;
   }
 
   // What the two pressable pages look like now (to tell whether a call changed the picture)
-  const picture = () => JSON.stringify([pieceList('main'), pieceList('settings'), state.brightness]);
+  const picture = () => JSON.stringify([pieceList('main', lastNow), pieceList('settings', lastNow)]);
 
   function drawPiece(ctx, images, key, dxOffset) {
     let rect = pieces.common && pieces.common[key];
@@ -278,48 +273,10 @@ export function createSim(manifest) {
     ctx.drawImage(img, sx, sy, w, h, dx + dxOffset, dy, w, h);
   }
 
-  function circle(ctx, x, y, r) {
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // Brightness slider as screen_settings.c create_brightness_panel() draws
-  // it: track with round ends, cyan bar from the left end to the knob, white
-  // knob. `bg` (panel colour behind the knob) and `rail` (track colour) erase
-  // the knob of the base picture; without them only bar and knob are drawn.
-  function drawSlider(ctx) {
-    const d = drawCfg.slider;
-    if (!d || !d.track) return;
-    const [x, y, w, h] = d.track;
-    const r = h / 2;
-    const kx = knobX(state.brightness);
-    ctx.save();
-    if (d.bg) {
-      ctx.fillStyle = d.bg;
-      ctx.fillRect(x, d.knobY - d.knobR, w, 2 * d.knobR);
-    }
-    if (d.rail) {
-      ctx.fillStyle = d.rail;
-      ctx.fillRect(x + r, y, w - 2 * r, h);
-      circle(ctx, x + w - r, y + r, r);
-    }
-    ctx.fillStyle = d.bar;
-    circle(ctx, x + r, y + r, r);
-    ctx.fillRect(x + r, y, kx - (x + r), h);
-    ctx.fillStyle = d.knob;
-    circle(ctx, kx, d.knobY, d.knobR);
-    ctx.restore();
-  }
-
-  function draw(ctx, page, lang, images) {
-    drawnLang = lang;
+  // `lang` only names the atlas the caller passes as images.lang
+  function draw(ctx, page, lang, images, now = lastNow) {
     if (images.base) ctx.drawImage(images.base, 0, 0);
-    for (const [key, dx] of pieceList(page)) {
-      drawPiece(ctx, images, key, dx);
-      // Slider after the value text, before the pressed piece
-      if (key.startsWith('pct')) drawSlider(ctx);
-    }
+    for (const [key, dx] of pieceList(page, now)) drawPiece(ctx, images, key, dx);
   }
 
   // ------------------------------------------------------------ input
@@ -344,7 +301,7 @@ export function createSim(manifest) {
   }
 
   // A click: what the firmware's LV_EVENT_CLICKED handler of `name` does
-  function click(page, name, y) {
+  function click(page, name, y, lang) {
     if (name.startsWith('dot')) {
       const target = PAGES[Number(name.slice(3))];
       if (target === page) return {};
@@ -367,7 +324,7 @@ export function createSim(manifest) {
         return { say: state.night.on ? 'Night mode on' : 'Night mode off' };
       case 'lang': {
         // screen_settings.c lang_button_event_cb(): GUI_lang_next()
-        const next = LANGS[(LANGS.indexOf(drawnLang) + 1) % LANGS.length];
+        const next = LANGS[(Math.max(0, LANGS.indexOf(lang)) + 1) % LANGS.length];
         return { lang: next, say: 'Language ' + LANG_NAMES[next] };
       }
       default:
@@ -384,13 +341,13 @@ export function createSim(manifest) {
   // pressed object is clicked wherever the finger is lifted (lv_indev.c
   // indev_proc_release()); only a press turned into a drag (cancel()) is no click.
   // The list picks its item by the release height (list_release_handler()).
-  function up(page, x, y, now) {
+  function up(page, x, y, now, lang) {
     const before = picture();
     lastNow = now;
     const name = state.pressed;
     if (!name) return { changed: picture() !== before };
     state.pressed = null;
-    const res = click(page, name, y);
+    const res = click(page, name, y, lang);
     const out = { changed: picture() !== before };
     if (res.page) out.page = res.page;
     if (res.lang) out.lang = res.lang;
@@ -426,17 +383,17 @@ export function createSim(manifest) {
     return out;
   }
 
-  function sliderStart(page, x, y) {
+  function sliderStart(page, x, y, now) {
     if (page !== 'settings' || hitTest(page, x, y) !== 'slider') return false;
-    lastActivity = lastNow;
+    activity(now);
     slider = { x0: x, x, moved: false };
     return true;
   }
 
   // Returns true when the picture changed
-  function sliderMove(x) {
+  function sliderMove(x, now) {
     if (!slider) return false;
-    lastActivity = lastNow;
+    activity(now);
     slider.x = x;
     if (!slider.moved && Math.abs(x - slider.x0) < SLIDER_DRAG_PX) return false;
     slider.moved = true;
@@ -448,11 +405,11 @@ export function createSim(manifest) {
 
   // Release on the slider: value at the last finger position (lv_slider.c
   // LV_EVENT_RELEASED -> update_knob_pos(obj, false)). Same return as up()
-  function sliderEnd() {
+  function sliderEnd(now) {
     if (!slider) return { changed: false };
+    activity(now);
     const v = sliderValue(slider.x);
     slider = null;
-    lastActivity = lastNow;
     const changed = v !== state.brightness;
     state.brightness = v;
     return { changed, say: 'Brightness ' + v + ' percent' };

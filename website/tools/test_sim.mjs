@@ -39,6 +39,7 @@ const COMMON_KEYS = [
   ...range(1, 99).map((m) => 'timer' + p2(m)),
   'minus_p', 'plus_p', 'boost_p',
   ...range(5, 100).map((v) => 'pct' + p3(v)),
+  ...range(5, 100).map((v) => 'sl' + p3(v)),
   'sw_on', 'sw_off',
   ...TIMES.map((t) => 'time' + t), ...TIMES.map((t) => 'timeoff' + t),
   'startMinus_p', 'startPlus_p', 'endMinus_p', 'endPlus_p',
@@ -81,10 +82,7 @@ const MANIFEST = {
       lang: [300, 320, 140, 34], dots: DOTS,
     },
   },
-  draw: {
-    slider: { track: [54, 57, 346, 12], knobR: 16, knobY: 63, bar: '#00C7FF', knob: '#FFFFFF', bg: '#002138', rail: '#1A3A50' },
-    timeEndDx: TIME_END_DX,
-  },
+  draw: { timeEndDx: TIME_END_DX },
   start: { speed: 2, mode: 'auto', profile: 0, brightness: 60, night: { on: true, start: 1320, end: 360 } },
 };
 const START = JSON.parse(JSON.stringify(MANIFEST.start));
@@ -95,31 +93,22 @@ for (const [atlas, keys] of [['common', COMMON_KEYS], ['lang', LANG_KEYS]]) {
   keys.forEach((k, i) => keyBySource.set(atlas + ':0,' + i, k));
 }
 
-// Recording canvas context with only the calls sim.js may use
+// Recording canvas context: the picture is made of pieces only, so drawImage
+// is the one call it has (any other call throws and fails the group)
 function fakeCtx() {
   const ops = [];
-  let fill = '#000';
   const ctx = {
     ops,
-    globalAlpha: 1,
-    get fillStyle() { return fill; },
-    set fillStyle(v) { fill = v; },
     drawImage(img, ...a) {
       if (img === IMAGES.base) ops.push({ op: 'base' });
       else ops.push({ op: 'piece', key: keyBySource.get(img.name + ':' + a[0] + ',' + a[1]) || '?', dx: a[4], dy: a[5] });
     },
-    fillRect(x, y, w, h) { ops.push({ op: 'rect', x, y, w, h, fill }); },
-    beginPath() {},
-    arc(x, y, r) { ops.push({ op: 'arc', x, y, r, fill }); },
-    fill() {},
-    save() {},
-    restore() {},
   };
   return ctx;
 }
-function drawnKeys(sim, page, lang = 'en') {
+function drawnKeys(sim, page, lang = 'en', now) {
   const ctx = fakeCtx();
-  sim.draw(ctx, page, lang, IMAGES);
+  sim.draw(ctx, page, lang, IMAGES, now);
   return ctx.ops.filter((o) => o.op === 'base' || o.op === 'piece').map((o) => (o.op === 'base' ? 'base' : o.key));
 }
 
@@ -133,10 +122,10 @@ function rectOf(page, name) {
   return h[name];
 }
 // down + up on the centre of a pressable thing
-function click(sim, page, name, now = 0) {
+function click(sim, page, name, now = 0, lang = 'en') {
   const [x, y] = centre(rectOf(page, name));
   sim.down(page, x, y, now);
-  return sim.up(page, x, y, now);
+  return sim.up(page, x, y, now, lang);
 }
 function clickAt(sim, page, x, y, now = 0) {
   sim.down(page, x, y, now);
@@ -334,9 +323,9 @@ group('dots: page wishes', (check) => {
 group('slider: mapping, ends, clamping, drag threshold', (check) => {
   const sim = newSim();
   const slide = (x0, xs) => {
-    check(sim.sliderStart('settings', x0, 63), 'sliderStart at ' + x0);
-    for (const x of xs) sim.sliderMove(x);
-    return sim.sliderEnd();
+    check(sim.sliderStart('settings', x0, 63, 0), 'sliderStart at ' + x0);
+    for (const x of xs) sim.sliderMove(x, 0);
+    return sim.sliderEnd(0);
   };
   let r = slide(70, []);
   check(sim.state.brightness === 5 && r.say === 'Brightness 5 percent', 'tap at x(5%) ' + show(r));
@@ -355,18 +344,29 @@ group('slider: mapping, ends, clamping, drag threshold', (check) => {
   // A move under 10 px does not move the knob; then it follows
   slide(227, []);
   const v = sim.state.brightness;
-  sim.sliderStart('settings', 227, 63);
-  check(!sim.sliderMove(236) && sim.state.brightness === v, 'move of 9 px: no change');
-  check(sim.sliderMove(237) && sim.state.brightness !== v, 'move of 10 px: follows');
-  sim.sliderEnd();
-  check(!sim.sliderStart('settings', 240, 300), 'not on the slider');
-  check(!sim.sliderStart('main', 227, 63), 'not on the main page');
-  check(sim.sliderStart('settings', 227, 40), 'extended press area');
-  sim.sliderEnd();
+  sim.sliderStart('settings', 227, 63, 0);
+  check(!sim.sliderMove(236, 0) && sim.state.brightness === v, 'move of 9 px: no change');
+  check(sim.sliderMove(237, 0) && sim.state.brightness !== v, 'move of 10 px: follows');
+  sim.sliderEnd(0);
+  check(!sim.sliderStart('settings', 240, 300, 0), 'not on the slider');
+  check(!sim.sliderStart('main', 227, 63, 0), 'not on the main page');
+  check(sim.sliderStart('settings', 227, 40, 0), 'extended press area');
+  sim.sliderEnd(0);
+  // The slider band is a piece per value, after the value text
+  slide(227, []);
+  check(drawnKeys(sim, 'settings').slice(-2).join() === 'pct' + p3(sim.state.brightness) + ',sl' + p3(sim.state.brightness),
+    'pct + sl pieces ' + drawnKeys(sim, 'settings'));
   check(sim.down('settings', 227, 63, 0) === false && sim.state.pressed === null, 'down() leaves the slider to sliderStart()');
   sim.up('settings', 227, 63, 0);
   const s2 = newSim();
-  check(s2.sliderMove(100) === false && eq(s2.sliderEnd(), { changed: false }), 'move / end without start');
+  check(s2.sliderMove(100, 0) === false && eq(s2.sliderEnd(0), { changed: false }), 'move / end without start');
+  // Slider input counts as activity at its own time
+  const s3 = newSim();
+  s3.sliderStart('settings', 100, 63, 0);
+  s3.sliderMove(200, 2 * MIN);
+  s3.sliderEnd(4 * MIN);
+  check(!s3.tick(9 * MIN - 1) && s3.state.brightness !== 60, 'no idle reset before 5 min after sliderEnd');
+  check(s3.tick(9 * MIN) && s3.state.brightness === 60, 'idle reset 5 min after sliderEnd');
 });
 
 group('settings: switch, steppers disabled when off', (check) => {
@@ -376,7 +376,7 @@ group('settings: switch, steppers disabled when off', (check) => {
   r = click(sim, 'settings', 'switch');
   check(!sim.state.night.on && r.say === 'Night mode off' && r.changed, 'switch off');
   const keys = drawnKeys(sim, 'settings');
-  check(keys.join() === 'base,night_off,timeoff2230,timeoff0600,sw_off,pct060', 'off look ' + keys);
+  check(keys.join() === 'base,night_off,timeoff2230,timeoff0600,sw_off,pct060,sl060', 'off look ' + keys);
   for (const s of ['startMinus', 'startPlus', 'endMinus', 'endPlus']) {
     const [x, y] = centre(rectOf('settings', s));
     check(sim.hit('settings', x, y) === null, s + ' not pressable while off');
@@ -432,11 +432,12 @@ group('language button: order and wrap', (check) => {
   const order = ['en', 'de', 'fr', 'it', 'nl', 'es'];
   const names = ['English', 'Deutsch', 'Français', 'Italiano', 'Nederlands', 'Español'];
   for (let i = 0; i < 6; i++) {
-    drawnKeys(sim, 'settings', order[i]);
-    const r = click(sim, 'settings', 'lang');
+    const r = click(sim, 'settings', 'lang', 0, order[i]);
     const next = (i + 1) % 6;
     check(r.lang === order[next] && r.say === 'Language ' + names[next], order[i] + ' -> ' + show(r));
   }
+  check(click(sim, 'settings', 'lang', 0, 'es').lang === 'en' && click(sim, 'settings', 'lang', 0, 'nl').lang === 'es',
+    'from the lang argument, not from what was drawn');
   const [x, y] = centre(rectOf('settings', 'lang'));
   sim.down('settings', x, y, 0);
   check(drawnKeys(sim, 'settings').at(-1) === 'langbtn_p', 'pressed language button drawn last');
@@ -480,7 +481,7 @@ group('idle reset after 5 minutes', (check) => {
   click(sim, 'main', 'profile', t0);
   click(sim, 'settings', 'switch', t0);             // closes the list too
   click(sim, 'main', 'boost', t0);
-  sim.sliderStart('settings', 100, 63); sim.sliderMove(200); sim.sliderEnd();
+  sim.sliderStart('settings', 100, 63, t0); sim.sliderMove(200, t0); sim.sliderEnd(t0);
   click(sim, 'main', 'profile', t0);
   sim.tick(t0 + 5 * MIN - 1);                       // the boost minutes change, nothing else
   check(sim.state.listOpen && sim.state.boost && sim.state.speed === 3 && sim.state.mode === 'manual' && !sim.state.night.on,
@@ -537,17 +538,21 @@ group('draw: piece order for a few states', (check) => {
   const ctx = fakeCtx();
   sim.draw(ctx, 'settings', 'en', IMAGES);
   const pieces = ctx.ops.filter((o) => o.op === 'piece');
-  check(pieces.map((o) => o.key).join() === 'night_on,time2200,time0600,sw_on,pct060', 'settings start ' + pieces.map((o) => o.key));
+  check(pieces.map((o) => o.key).join() === 'night_on,time2200,time0600,sw_on,pct060,sl060', 'settings start ' + pieces.map((o) => o.key));
   check(pieces[1].dx === 100 && pieces[2].dx === 100 + TIME_END_DX, 'end time moved by timeEndDx ' + pieces[2].dx);
-  // Slider: after the value text, with the knob at the value
-  const iPct = ctx.ops.findIndex((o) => o.key === 'pct060');
-  const after = ctx.ops.slice(iPct + 1);
-  const knob = after.filter((o) => o.op === 'arc').at(-1);
-  const kx = 70 + Math.floor(314 * 55 / 95);
-  check(knob && knob.x === kx && knob.y === 63 && knob.r === 16 && knob.fill === '#FFFFFF', 'knob ' + show(knob));
-  const bar = after.find((o) => o.op === 'rect' && o.fill === '#00C7FF');
-  check(bar && bar.x === 60 && bar.x + bar.w === kx && bar.y === 57 && bar.h === 12, 'bar ' + show(bar));
-  check(after.some((o) => o.op === 'rect' && o.fill === '#002138'), 'knob band erased with bg');
+  // Stepper pressed: after the slider piece
+  const sp = newSim();
+  sp.down('settings', ...centre(rectOf('settings', 'endPlus')), 0);
+  check(drawnKeys(sp, 'settings').slice(-2).join() === 'sl060,endPlus_p', 'pressed piece after the slider ' + drawnKeys(sp, 'settings'));
+  // Boost minutes from draw()'s own `now`, else from the latest time seen
+  const sb = newSim();
+  click(sb, 'main', 'boost', 0);
+  check(drawnKeys(sb, 'main', 'en', 5 * MIN)[2] === 'timer15', 'draw at +5 min shows 15 without a tick');
+  check(drawnKeys(sb, 'main', 'en', 5 * MIN - 1)[2] === 'timer16', 'draw 1 ms earlier shows 16');
+  check(drawnKeys(sb, 'main')[2] === 'timer20', 'no now: the latest time seen (the press)');
+  sb.tick(3 * MIN);
+  check(drawnKeys(sb, 'main')[2] === 'timer17', 'no now: the latest tick');
+  check(drawnKeys(sb, 'main', 'en', 30 * MIN).join() === 'base,fanboost,mode_auto,profile0', 'past the end, not ticked: no timer piece');
   // Boost, manual, profile 1 pressed, list open
   const t0 = 0;
   click(sim, 'main', 'mode', t0);
@@ -576,7 +581,7 @@ group('draw: every key the module can draw is a contract key', (check) => {
   const asked = new Set();
   const any = () => new Proxy({}, { get(_, k) { if (typeof k === 'string') asked.add(k); return [0, 0, 1, 1, 0, 0]; } });
   const sim = createSim({ ...MANIFEST, pieces: { common: any(), lang: any() } });
-  const ctx = { drawImage() {}, fillRect() {}, beginPath() {}, arc() {}, fill() {}, save() {}, restore() {}, fillStyle: '', globalAlpha: 1 };
+  const ctx = { drawImage() {} };
   const s = sim.state;
   const pressable = { main: ['minus', 'plus', 'boost', 'mode', 'profile', 'item0', 'dot0'], settings: ['startMinus', 'startPlus', 'endMinus', 'endPlus', 'lang', 'switch', 'dot1'] };
   for (const speed of [0, 1, 2, 3]) {
@@ -613,7 +618,7 @@ group('draw: every key the module can draw is a contract key', (check) => {
   const unused = [...CONTRACT_KEYS].filter((k) => !asked.has(k));
   check(extra.length === 0, 'keys not in the contract: ' + extra.slice(0, 10).join(', '));
   check(unused.length === 0, 'contract keys never drawn: ' + unused.slice(0, 10).join(', '));
-  check(CONTRACT_KEYS.size === 5 + 99 + 3 + 96 + 2 + 96 + 4 + 16, 'contract key count ' + CONTRACT_KEYS.size);
+  check(CONTRACT_KEYS.size === 5 + 99 + 3 + 96 + 96 + 2 + 96 + 4 + 16, 'contract key count ' + CONTRACT_KEYS.size);
 });
 
 console.log((groups - failedGroups) + ' of ' + groups + ' groups passed, ' + checks + ' checks');
