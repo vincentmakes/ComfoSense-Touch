@@ -1,0 +1,20 @@
+# The site's screen pictures in this language: website/assets/screens/<page>-nl.png
+# (the same renders as docs/images/screen-*.png). Sample values, the pages
+# reached by swiping as on the device.
+1000 call sample_state
+1000 call wifi 3
+1000 call fan_data
+1000 call device_info
+1000 call lang nl
+1100 shot main-nl.ppm
+1200 touch 400 240
+1210 move 220 240 120
+1400 release
+1800 page performance
+1800 shot performance-nl.ppm
+1900 touch 400 240
+1910 move 220 240 120
+2100 release
+2500 page settings
+2500 shot settings-nl.ppm
+2500 end

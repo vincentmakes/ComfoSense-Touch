@@ -1,0 +1,14 @@
+# Rectangles of the pressable objects (and a few others) of the three pages,
+# one line each: "[coords] NAME X Y W H EXT". Then the open profile list and
+# its three options.
+1000 call sample_state
+1000 call fan_data
+1000 call device_info
+1100 coords all
+1200 call dd_open
+1300 coords list
+1300 coords item0
+1300 coords item1
+1300 coords item2
+1300 call dd_close
+1300 end
