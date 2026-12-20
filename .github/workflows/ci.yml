@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   host-test:
-    name: Host tests (fan speed arbiter, mode command, swipe, fan stats, Wi-Fi signal, night window)
+    name: Host tests (fan speed arbiter, mode command, swipe, fan stats, fan data, Wi-Fi signal, night window, screen texts, MQTT feed guard, state cache)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -35,10 +35,19 @@ jobs:
           ./swipe_test
           g++ -std=c++11 -Wall -Wextra -Werror -o fan_stats_test test/host/fan_stats_test.cpp
           ./fan_stats_test
+          g++ -std=c++11 -Wall -Wextra -Werror -I test/host/stubs -o fan_data_test test/host/fan_data_test.cpp
+          ./fan_data_test
           g++ -std=c++11 -Wall -Wextra -Werror -o wifi_signal_test test/host/wifi_signal_test.cpp
           ./wifi_signal_test
           g++ -std=c++11 -Wall -Wextra -Werror -o night_window_test test/host/night_window_test.cpp
           ./night_window_test
+          gcc -std=c11 -Wall -Wextra -Werror -c -o strings.o src/ui/i18n/strings.c
+          g++ -std=c++11 -Wall -Wextra -Werror -o strings_test test/host/strings_test.cpp strings.o
+          ./strings_test
+          g++ -std=c++11 -Wall -Wextra -Werror -o main_feed_guard_test test/host/main_feed_guard_test.cpp
+          ./main_feed_guard_test
+          g++ -std=c++11 -Wall -Wextra -Werror -o state_cache_test test/host/state_cache_test.cpp
+          ./state_cache_test
 
   repo-checks:
     name: Repository checks

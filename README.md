@@ -1,8 +1,10 @@
 # Zehnder Comfoair Q350 MQTT bridge + Touch Screen
 [![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/vincentmakes)  
 
-## Latest update - v1.8.0
-Night mode can now be set on the touch screen: the SETTINGS page has an on/off switch and the times the screen is off (in 30-minute steps), kept across restarts. The brightness slider no longer goes below 5 %, so the screen cannot be made too dark to find it again by mistake. See [Night Mode](#night-mode), [Settings screen](#settings-screen) and the [changelog](CHANGELOG.md).
+## Latest update - v1.9.0
+The touch screen now speaks six languages: English, German, French, Italian, Dutch and Spanish, with Zehnder's own words. Choose it with the LANGUAGE button on the SETTINGS page (kept across restarts) or with `UI_LANGUAGE` in `secrets.h`. Some English words changed to Zehnder's too (COOL / WARM, EXTRACT, CONSUMPTION, AVOIDED HEAT.). See [Languages](#languages) and the [changelog](CHANGELOG.md).
+
+A remote client now stays in step with the unit by itself: it reads the main screen's values again every minute and reconnects to the broker when the fan speed stays silent. Update bridge and client together (see [Remote Client Mode](#remote-client-mode)).
 
 <table>
   <tr>
@@ -80,7 +82,7 @@ Having this setup will allow you to consume all the sensor data coming from the 
 ## How to use : Flashing the firmware in the ESP32 development board
 
 First, rename the "secrets_template.h" file at the top of this repository into "**secrets.h**" and fill in the configuration: 
-Wifi, MQTT config, Night Time Mode, Dimming, Timezone
+Wifi, MQTT config, Night Time Mode, Dimming, Timezone, screen language
 
 In **platformio.in**i, set the path to your device (by default it is **/dev/cu.usbmodem1101**).
 
@@ -95,7 +97,7 @@ pio device monitor -b 115200
 ```
 ### Continuous integration
 Every pull request and every push to `main` runs [GitHub Actions](.github/workflows/ci.yml):
-* the host tests in `test/host/` (fan speed arbitration, auto / manual mode commands, swipe detection, performance screen figures, Wi-Fi signal level, night mode window; they run on a PC, no hardware);
+* the host tests in `test/host/` (fan speed arbitration, auto / manual mode commands, swipe detection, performance screen figures and values, Wi-Fi signal level, night mode window, screen texts in all languages, the remote client's MQTT feed guard, the bridge's state cache; they run on a PC, no hardware);
 * a firmware build in both modes (bridge and remote client), using the placeholder values of `src/secrets_template.h`. RAM and flash usage are shown in the run summary;
 * repository checks (`scripts/ci/repo_checks.sh`): the version in `src/version.h` matches the top entry of `CHANGELOG.md`, no `secrets.h` is committed, and the Home Assistant files in `docs/haconfig` are valid YAML.
 
@@ -174,7 +176,7 @@ Filter and sensor data are fetched using the CAN command directly (so we don't r
 A warning icon appears if the filters needs to be changed within 21 days. This can be changed in secrets.h through WARNING_THRESHOLD_DAYS value
 
 ### Controls
-Controls are interacting via CAN command directly as well. They are limited for now to : Fan Increase, Fan Decrease, Boost (20min increments) and Change of Temperature profile (normal, cool, heat). To access any other advanced features, one would need to go to the MVHR itself. The [settings screen](#settings-screen) has a brightness slider; other controls (bypass, etc.) may follow later, but those first basic controls are reflecting my usage of the unit thus far. 
+Controls are interacting via CAN command directly as well. They are limited for now to : Fan Increase, Fan Decrease, Boost (20min increments) and Change of Temperature profile (NORMAL, COOL, WARM). To access any other advanced features, one would need to go to the MVHR itself. The [settings screen](#settings-screen) has a brightness slider; other controls (bypass, etc.) may follow later, but those first basic controls are reflecting my usage of the unit thus far. 
 > [!NOTE]
 >Note that the Boost function by 20min increments is on the esp32 side only and we're not using the logic from the ComfoAir which has some limitations. Essentially, it set the fan >speed on 3 for a period of time define by how many times one presses the Boost button. The boost button can be pressed at any time to increase the current count by 20min (capped at 99 min). 
 >Pressing any other fan control interrupts the Boost mode and timer.
@@ -189,33 +191,55 @@ Additional automation should be done through Home Assistant (such as changing fa
 ### Performance screen
 The pages are MAIN → PERFORMANCE → SETTINGS: swipe left for the next page, swipe right for the previous one (no wrap-around). The three dots under the fan (main screen) and at the top right (the other pages) show which page is open.
 
-* **Two fan cards**, SUPPLY (cyan) and EXHAUST (yellow): a gauge with the fan duty, the air flow in m3/h, the duty in % and the fan speed in rpm.
+* **Two fan cards**, SUPPLY (cyan) and EXTRACT (yellow): a gauge with the fan duty, the air flow in m3/h, the duty in % and the fan speed in rpm.
 * **Nine tiles:**
 
 | Tile | What it shows |
 | --- | --- |
-| POWER | Power drawn by the unit (W) |
-| SPECIFIC POWER | Power divided by the mean of supply and exhaust flow (Wh/m3). Needs at least 10 m3/h |
+| CONSUMPTION | Power drawn by the unit (W) |
+| SPECIFIC POWER | Power divided by the mean of supply and extract flow (Wh/m3). Needs at least 10 m3/h |
 | FLOW BALANCE | How much more air is supplied than extracted (%), negative when more is extracted. Needs at least 10 m3/h on both fans |
 | BYPASS | How far the bypass is open (%) |
 | HEAT RECOVERY | How far the supply air is warmed from the outdoor towards the extract air temperature (%). Needs at least 3 °C between extract and outdoor air |
-| SUPPLY AIR | Supply air temperature, after the post heater |
-| HEAT SAVED | Heating power the unit saves now by recovering heat (W) |
+| SUPPLY AIR TEMP. | Supply air temperature, after the post heater |
+| AVOIDED HEAT. | Heating power the unit saves now by recovering heat (W) |
 | USED / YEAR | Electricity used by the unit this year (kWh) |
-| SAVED / YEAR | Heating energy saved by heat recovery this year (kWh) |
+| AVOIDED / YEAR | Heating energy saved by heat recovery this year (kWh) |
 
 * A value shows `--` until the unit has reported it (or while the figure is not meaningful, see the table). The values are updated at most once a second.
 * A swipe, or a slow horizontal drag, that starts on minus, plus, BOOST, the mode button or the temperature profile never presses it. A drag on the brightness panel never changes the page.
 * The screen goes back to the main page after 60 seconds without a touch, and when night mode switches it off.
 * The page slides in; on Rev 3 boards with dimming it changes at once, because the slide would make the software PWM backlight flicker.
 * It works on a screen wired to the unit and in remote client mode. In remote client mode the values come from the bridge's MQTT topics (`supply_fan_duty`, `exhaust_fan_duty`, `supply_fan_flow`, `exhaust_fan_flow`, `supply_fan_speed`, `exhaust_fan_speed`, `power_consumption_current`, `bypass_state`, `post_heater_temp_after`, `extract_air_temp`, `outdoor_air_temp`, `ah_actual`, `power_consumption_ytd`, `ah_ytd`). From bridge v1.7.0 on, `bypass_state`, `power_consumption_ytd` and `ah_ytd` are retained and requested from the unit every 10 minutes, so they show right after boot.
+* From v1.9.0 on, a remote client receives these topics only while the PERFORMANCE page is shown (they come several times a second and the main screen does not need them). On opening the page, and after a reconnect while it is shown, the client sends `comfoair/commands/publish_performance` and the bridge publishes the values it knows at once (nothing is sent to the unit); the tiles show `--` until they arrive. With a bridge older than v1.9.0 nothing answers: the tiles fill as the values change at the unit, bypass and the two yearly figures at once (retained). Extract and outdoor temperature come through the main screen's topics all the time.
 
 ### Settings screen
 The third page, swipe left from PERFORMANCE.
 
 * **Brightness slider** (only with dimming enabled, see [Dimming the screen](#dimming-the-screen)): 5 % to 100 %, applied while dragging, saved when the finger is lifted and kept across restarts. With dimming switched off the panel shows OFF.
 * **NIGHT MODE panel** (see [Night Mode](#night-mode)): an on/off switch and the times the screen is off, SCREEN OFF FROM and UNTIL, each with a minus and a plus button. A tap steps 30 minutes (23:30 wraps to 00:00 and back); a step skips the time that would make both equal. With night mode off, or with `NTM_PERMANENT true` in `secrets.h` (the times do not apply), the times are dimmed and their buttons do nothing. Changes apply at once and are saved 3 seconds after the last tap.
-* **DEVICE panel** (read only): firmware version and mode (bridge or remote client), IP address, Wi-Fi signal strength in dBm, and whether MQTT is connected. Updated every 5 seconds.
+* **DEVICE panel**: firmware version and mode (bridge or remote client), IP address, Wi-Fi signal strength in dBm, and whether MQTT is connected. Updated every 5 seconds. The button in its title line shows the screen language (e.g. ENGLISH); a tap moves to the next one, see [Languages](#languages).
+
+### Languages
+The touch screen shows its texts in English, German, French, Italian, Dutch or Spanish.
+
+* **Choosing:** tap the language button in the title line of the DEVICE panel on the [settings screen](#settings-screen); each tap moves to the next language (ENGLISH, DEUTSCH, FRANÇAIS, ITALIANO, NEDERLANDS, ESPAÑOL, then ENGLISH again) and all screens change at once. `UI_LANGUAGE` in `secrets.h` (`"en"`, `"de"`, `"fr"`, `"it"`, `"nl"` or `"es"`) is the starting value. Once the button has been used, the screen's choice wins and is kept across restarts. Without `UI_LANGUAGE` the screen starts in English. Each display keeps its own setting.
+* **Words:** the terms follow Zehnder's own manuals and unit display (ComfoAir Q user manuals, ComfoSense C manual), so the screen uses the same words as the unit. The BOOST button reads BOOST in every language. Where a tile is too narrow for the full term, it is shortened with a dot, as Zehnder does on its own display (e.g. WÄRMERÜCKG., AVOIDED HEAT.).
+* **Only the screen:** MQTT topics, command names and Home Assistant entities stay in English and did not change.
+* **Known weak spots:** the Dutch words come from Zehnder's Belgian edition, the Spanish words from the 2016 edition. There is no Portuguese, because no Zehnder document in Portuguese was found. Corrections are welcome (open an issue).
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/images/screen-performance-de.png" width="200" alt="Performance screen in German"><br>Deutsch</td>
+    <td align="center"><img src="docs/images/screen-settings-fr.png" width="200" alt="Settings screen in French"><br>Français</td>
+    <td align="center"><img src="docs/images/screen-main-it.png" width="200" alt="Main screen in Italian"><br>Italiano</td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/images/screen-performance-nl.png" width="200" alt="Performance screen in Dutch"><br>Nederlands</td>
+    <td align="center"><img src="docs/images/screen-settings-es.png" width="200" alt="Settings screen in Spanish"><br>Español</td>
+    <td></td>
+  </tr>
+</table>
 
 ### Auto and manual mode
 The unit has two modes, the same as on the ComfoSense C:
@@ -380,6 +404,29 @@ The benefit is the device doesn't have to be hooked up to the Comfonet and can b
 The diagram below illustrates the architecture of the two modes
 
 <img width="800" alt="image" src="https://github.com/user-attachments/assets/d15e320c-76d2-4e3e-8ec3-89ae38b1aeb1" />
+
+#### Staying in step with the unit
+The bridge sends the fan speed, the two mode values, the temperature profile and the filter days only when they change (retained by the broker). A message the client misses would leave an old value on its screen until the next change; before v1.9.0 only a restart of the client repaired it. From v1.9.0 on:
+
+* **The client reads the main screen's values again every 60 seconds**: it subscribes once more to `fan_speed`, `operating_mode`, `ventilation_mode`, `temp_profile`, `remaining_days_filter_replacement`, the two temperatures, the two humidities and the two alarms, and the broker answers each with its stored value. Not while a command of the client is waiting or was sent less than 5 seconds ago (the broker may still hold the value from before it); the refresh follows once the command is through.
+* **The client reconnects when the fan speed stays silent**: if `fan_speed` was received on the connection and then three refreshes in a row bring no `fan_speed` message, the connection is dropped and made again. Never before the first `fan_speed` of a connection, so an empty broker does not cause a reconnect loop.
+* **A subscription that fails is tried again every 5 seconds** (it was given up until the next reconnect).
+* **The bridge re-publishes these values** (retained, the state topics only, never a command) after every MQTT reconnect and every 60 seconds. A value that changed while MQTT was down is no longer lost. `fan_speed` is left out while a speed command is being checked or was sent less than 5 seconds ago. For Home Assistant nothing changes: the same value, no state change.
+* **A pressed speed or a picked temperature profile stays on the screen** for the 2 seconds before the client sends it; a report in that time no longer flips it back. Once the command is sent, the bridge decides as always (the unit wins).
+* **The bridge asks the unit for its temperature profile** 1.5 seconds after a `temp_profile_*` command (the unit sends it only on change), and leaves the profile out of the 60-second re-publish for 5 seconds after such a command.
+
+The client's OTA log:
+
+| Log line | Meaning |
+| --- | --- |
+| `MQTT: connected (#2), subscribed 11 (0 failed)` | Connection number since boot and the subscriptions written (the 12 performance topics only while that page is shown) |
+| `MQTT rx comfoair/fan_speed = 1` | One line per received message (none for the performance topics) |
+| `MQTT: SUBSCRIBE FAILED: comfoair/... (retried every 5 s)` / `MQTT: subscribe comfoair/... done (retry)` | A subscription could not be written, and its retry |
+| `MQTT: group 1 subscribed, 12 topics (0 failed)` / `MQTT: group 1 unsubscribed, 12 topics (0 failed)` | PERFORMANCE page opened / left |
+| `MQTT: refresh corrected fan_speed 0 -> 1 (live update was missed, #1)` | A refresh changed the fan speed (or `ventilation_mode`) on the screen: a live update had been missed and is now repaired. `#` counts them since boot |
+| `MQTT: no fan_speed after 3 refreshes - reconnecting` | The feed was silent; the client connects again |
+| `MQTT: message on comfoair/... too large (N bytes) - dropped` | A message filled the receive buffer (512 bytes) and was not used |
+| `ComfoAir: published 12 performance values on request` (bridge) | Answer to `publish_performance` from a client that opened its PERFORMANCE page |
 
 
 
@@ -557,6 +604,7 @@ This software publishes lots of values to the MQTT broker (nearly 40 in total), 
   * temp_profile_normal
   * temp_profile_cool
   * temp_profile_warm
+  * publish_performance (from v1.9.0: publishes the PERFORMANCE page's 12 values the bridge knows, at once; sent by a remote client when the page is opened; nothing is sent to the unit)
 
 These topics (ie. "comfoair/commands/ventilation_level_3") need no payload to be acted on. There are two additional topics with take a payload as a parameter, namely :
   * ventilation_level : accepts the strings `0` or `1`, `2`, `3` as values, used to set the desired fan speed level (would be equivalent to the "ventilation_level_?" above). This is the topic used by the Home Assistant `select` entity; any other payload is ignored

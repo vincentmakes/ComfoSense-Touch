@@ -10,7 +10,8 @@
 // SETTINGS SCREEN - reached by swiping left on the performance screen
 //
 // From the top: the brightness slider, the night mode panel (switch and the
-// times the screen is off, in 30-minute steps) and a read-only device panel. Built once at
+// times the screen is off, in 30-minute steps) and the device panel (read-only
+// values, the language button in its title line). Built once at
 // start-up and never deleted.
 // ============================================================================
 
@@ -25,6 +26,7 @@ static lv_obj_t* sun_small;
 static lv_obj_t* sun_large;
 static char brightness_text[8];
 static unsigned long brightness_applied_ms;
+static bool brightness_off_shown = false;   // dimming not available: value reads OFF
 
 // Night mode panel
 #define NIGHT_PANEL_Y         164
@@ -48,9 +50,20 @@ static unsigned long night_last_step_ms;
 
 // Device panel: one row per value
 enum { DEVICE_FIRMWARE, DEVICE_IP, DEVICE_WIFI, DEVICE_MQTT, DEVICE_ROWS };
-static const char* const device_captions[DEVICE_ROWS] = { "Firmware", "IP address", "Wi-Fi", "MQTT" };
+// Captions from the word list; MQTT (the last row) is the same in every language
+static const GUI_StringId device_captions[DEVICE_ROWS - 1] = { GUI_STR_FIRMWARE, GUI_STR_IP_ADDRESS, GUI_STR_WIFI };
 static lv_obj_t* device_values[DEVICE_ROWS];
 static char device_texts[DEVICE_ROWS][32];
+static GUI_DeviceInfo_t device_info;   // last values, for a change of language
+static bool device_info_known = false;
+
+// Language button in the title line of the device panel: shows the current
+// language's own name, a tap goes to the next one
+#define LANG_BUTTON_W         150   // NEDERLANDS is 108 px in defaultsmall_1
+#define LANG_BUTTON_H         32
+#define LANG_BUTTON_Y         7     // centred on the panel title (y 14, 17 px high)
+static lv_obj_t* lang_button_label;
+static unsigned long lang_last_tap_ms;
 
 // ----------------------------------------------------------------------------
 // Sun icon drawn with lines and an arc (no image asset): a ring and 8 rays
@@ -154,7 +167,7 @@ static void create_brightness_panel(lv_obj_t* screen) {
     lv_obj_add_flag(panel, LV_OBJ_FLAG_USER_1);
     GUI_Panel__settings__brightness = panel;
 
-    lv_obj_t* label = GUI_create_label(panel, &defaultsmall_1, GUI_COLOR_WHITE, "BRIGHTNESS");
+    lv_obj_t* label = GUI_create_label_tr(panel, &defaultsmall_1, GUI_COLOR_WHITE, GUI_STR_BRIGHTNESS);
     lv_obj_set_pos(label, 20, 14);
 
     strcpy(brightness_text, "--");
@@ -217,8 +230,8 @@ static void create_brightness_panel(lv_obj_t* screen) {
     lv_obj_add_event_cb(slider, brightness_slider_event_cb, LV_EVENT_RELEASED, NULL);
     lv_obj_add_event_cb(slider, brightness_slider_event_cb, LV_EVENT_PRESS_LOST, NULL);
 
-    brightness_off_text = GUI_create_label(panel, &defaultsmall_1, GUI_COLOR_SECONDARY,
-                                           "Dimming is switched off in secrets.h");
+    brightness_off_text = GUI_create_label_tr(panel, &defaultsmall_1, GUI_COLOR_SECONDARY,
+                                              GUI_STR_DIMMING_OFF_NOTE);
     lv_obj_set_pos(brightness_off_text, 20, 54);
     lv_obj_add_flag(brightness_off_text, LV_OBJ_FLAG_HIDDEN);
 }
@@ -226,7 +239,8 @@ static void create_brightness_panel(lv_obj_t* screen) {
 void GUI_settings_init_brightness(void) {
     if (GUI_Screen__settings == NULL) return;
 
-    if (screen_dimming_available()) {
+    brightness_off_shown = !screen_dimming_available();
+    if (!brightness_off_shown) {
         // A DIMMING_DEFAULT_BRIGHTNESS below the minimum (nothing stored yet)
         // is shown as it is, the knob at the minimum until it is touched
         lv_slider_set_value(GUI_Slider__settings__brightness, screen_get_brightness(), LV_ANIM_OFF);
@@ -239,7 +253,7 @@ void GUI_settings_init_brightness(void) {
         lv_obj_remove_flag(sun_large, LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(brightness_off_text, LV_OBJ_FLAG_HIDDEN);
     } else {
-        lv_label_set_text_static(brightness_value, "OFF");
+        lv_label_set_text_static(brightness_value, GUI_tr(GUI_STR_OFF));
         lv_obj_set_style_text_opa(brightness_value, OPA_BRIGHTNESS_OFF, LV_PART_MAIN | LV_STATE_DEFAULT);
         lv_obj_add_flag(GUI_Slider__settings__brightness, LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(brightness_track, LV_OBJ_FLAG_HIDDEN);
@@ -342,8 +356,8 @@ static lv_obj_t* create_night_button(lv_obj_t* panel, int32_t x, int which) {
     return button;
 }
 
-static void create_night_stepper(lv_obj_t* panel, int32_t x, int index, const char* caption) {
-    night_captions[index] = GUI_create_label(panel, &lv_font_montserrat_14, GUI_COLOR_SECONDARY, caption);
+static void create_night_stepper(lv_obj_t* panel, int32_t x, int index, GUI_StringId caption) {
+    night_captions[index] = GUI_create_label_tr(panel, &GUI_font_montserrat_14, GUI_COLOR_SECONDARY, caption);
     lv_obj_set_pos(night_captions[index], x, 48);
 
     night_buttons[index * 2] = create_night_button(panel, x, index * 2);
@@ -363,7 +377,7 @@ static void create_night_stepper(lv_obj_t* panel, int32_t x, int index, const ch
 static void create_night_panel(lv_obj_t* screen) {
     lv_obj_t* panel = GUI_create_box(screen, 9, NIGHT_PANEL_Y, 462, NIGHT_PANEL_H, 20, GUI_COLOR_PANEL, LV_OPA_COVER);
 
-    lv_obj_t* label = GUI_create_label(panel, &defaultsmall_1, GUI_COLOR_WHITE, "NIGHT MODE");
+    lv_obj_t* label = GUI_create_label_tr(panel, &defaultsmall_1, GUI_COLOR_WHITE, GUI_STR_NIGHT_MODE);
     lv_obj_set_pos(label, 20, 14);
 
     night_switch = lv_switch_create(panel);
@@ -381,8 +395,8 @@ static void create_night_panel(lv_obj_t* screen) {
     lv_obj_set_style_outline_width(night_switch, 0, LV_PART_MAIN | LV_STATE_FOCUS_KEY);
     lv_obj_add_event_cb(night_switch, night_switch_event_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
-    create_night_stepper(panel, NIGHT_START_X, 0, "SCREEN OFF FROM");
-    create_night_stepper(panel, NIGHT_END_X, 1, "UNTIL");
+    create_night_stepper(panel, NIGHT_START_X, 0, GUI_STR_SCREEN_OFF_FROM);
+    create_night_stepper(panel, NIGHT_END_X, 1, GUI_STR_UNTIL);
 }
 
 void GUI_settings_init_night_mode(void) {
@@ -401,16 +415,52 @@ void GUI_settings_init_night_mode(void) {
 #define DEVICE_ROW_PITCH    26
 #define DEVICE_VALUE_X      150
 
+// A tap: next language on all three screens at once, stored later by main.cpp.
+// A press that became a swipe gets no click (click-cancel in the touch callback).
+static void lang_button_event_cb(lv_event_t* e) {
+    (void)e;
+    unsigned long now = millis();
+    if (now - lang_last_tap_ms < NIGHT_DEBOUNCE_MS) return;
+    lang_last_tap_ms = now;
+
+    GUI_set_lang(GUI_lang_next(GUI_get_lang()));
+    GUI_apply_language();   // also this button's text, see GUI_apply_language__settings()
+    GUI_request_display_refresh();
+    screen_language_changed();
+}
+
+// Pill in the track colour, white name, no shadow and no pressed zoom. No
+// LV_OBJ_FLAG_USER_1: a swipe may start on it.
+static void create_lang_button(lv_obj_t* panel) {
+    lv_obj_t* button = lv_button_create(panel);
+    lv_obj_remove_flag(button, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_size(button, LANG_BUTTON_W, LANG_BUTTON_H);
+    lv_obj_set_pos(button, 462 - 20 - LANG_BUTTON_W, LANG_BUTTON_Y);
+    lv_obj_set_style_radius(button, LANG_BUTTON_H / 2, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_color(button, GUI_COLOR_TRACK, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_opa(button, LV_OPA_COVER, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_shadow_width(button, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_pad_all(button, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_transform_width(button, 0, LV_PART_MAIN | LV_STATE_PRESSED);
+    lv_obj_set_style_transform_height(button, 0, LV_PART_MAIN | LV_STATE_PRESSED);
+    lv_obj_add_event_cb(button, lang_button_event_cb, LV_EVENT_CLICKED, NULL);
+
+    lang_button_label = GUI_create_label(button, &defaultsmall_1, GUI_COLOR_WHITE, GUI_lang_name(GUI_get_lang()));
+    lv_obj_align(lang_button_label, LV_ALIGN_CENTER, 0, 0);
+}
+
 // Not clickable and without LV_OBJ_FLAG_USER_1: a swipe may start here
 static void create_device_panel(lv_obj_t* screen) {
     lv_obj_t* panel = GUI_create_box(screen, 9, DEVICE_PANEL_Y, 462, DEVICE_PANEL_H, 20, GUI_COLOR_PANEL, LV_OPA_COVER);
 
-    lv_obj_t* label = GUI_create_label(panel, &defaultsmall_1, GUI_COLOR_WHITE, "DEVICE");
+    lv_obj_t* label = GUI_create_label_tr(panel, &defaultsmall_1, GUI_COLOR_WHITE, GUI_STR_DEVICE);
     lv_obj_set_pos(label, 20, 14);
+    create_lang_button(panel);
 
     for (int i = 0; i < DEVICE_ROWS; i++) {
         int32_t y = DEVICE_ROW_Y + i * DEVICE_ROW_PITCH;
-        label = GUI_create_label(panel, &defaultsmall_1, GUI_COLOR_SECONDARY, device_captions[i]);
+        if (i == DEVICE_MQTT) label = GUI_create_label(panel, &defaultsmall_1, GUI_COLOR_SECONDARY, "MQTT");
+        else label = GUI_create_label_tr(panel, &defaultsmall_1, GUI_COLOR_SECONDARY, device_captions[i]);
         lv_obj_set_pos(label, 20, y);
         strcpy(device_texts[i], "--");
         device_values[i] = GUI_create_label(panel, &defaultsmall_1, GUI_COLOR_WHITE, device_texts[i]);
@@ -426,19 +476,37 @@ static bool set_device_text(int row, const char* text) {
     return true;
 }
 
-void GUI_update_device_info(const GUI_DeviceInfo_t* info) {
-    if (GUI_Screen__settings == NULL || info == NULL) return;
-
+// Rows in the current language; true if a text changed
+static bool show_device_info(const GUI_DeviceInfo_t* info) {
     char text[32];
     bool changed = set_device_text(DEVICE_FIRMWARE, info->firmware);
     changed |= set_device_text(DEVICE_IP, info->wifi_connected ? info->ip : "--");
     if (info->wifi_connected) snprintf(text, sizeof(text), "%d dBm", info->rssi);
-    changed |= set_device_text(DEVICE_WIFI, info->wifi_connected ? text : "not connected");
-    changed |= set_device_text(DEVICE_MQTT, info->mqtt_connected ? "connected" : "not connected");
+    changed |= set_device_text(DEVICE_WIFI, info->wifi_connected ? text : GUI_tr(GUI_STR_NOT_CONNECTED));
+    changed |= set_device_text(DEVICE_MQTT, GUI_tr(info->mqtt_connected ? GUI_STR_CONNECTED : GUI_STR_NOT_CONNECTED));
+    return changed;
+}
 
-    if (changed && lv_screen_active() == GUI_Screen__settings) {
+void GUI_update_device_info(const GUI_DeviceInfo_t* info) {
+    if (GUI_Screen__settings == NULL || info == NULL) return;
+
+    device_info = *info;
+    device_info_known = true;
+    if (show_device_info(info) && lv_screen_active() == GUI_Screen__settings) {
         GUI_request_display_refresh();
     }
+}
+
+// ----------------------------------------------------------------------------
+// Language
+// ----------------------------------------------------------------------------
+
+// Texts made from values; the fixed ones are bound (GUI_bind_text)
+void GUI_apply_language__settings(void) {
+    if (GUI_Screen__settings == NULL) return;
+    lv_label_set_text_static(lang_button_label, GUI_lang_name(GUI_get_lang()));
+    if (brightness_off_shown) lv_label_set_text_static(brightness_value, GUI_tr(GUI_STR_OFF));
+    if (device_info_known) show_device_info(&device_info);
 }
 
 // ----------------------------------------------------------------------------
@@ -450,7 +518,7 @@ void GUI_initScreen__settings(void) {
     lv_obj_remove_flag(GUI_Screen__settings, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_style(GUI_Screen__settings, &GUI_Style__class_IjzeXjGNl2hqzr__, LV_PART_MAIN | LV_STATE_DEFAULT);
 
-    GUI_create_header(GUI_Screen__settings, "SETTINGS", GUI_PAGE_SETTINGS);
+    GUI_create_header(GUI_Screen__settings, GUI_STR_SETTINGS, GUI_PAGE_SETTINGS);
     create_brightness_panel(GUI_Screen__settings);
     create_night_panel(GUI_Screen__settings);
     create_device_panel(GUI_Screen__settings);

@@ -41,7 +41,6 @@ private:
     void checkAndSyncDeviceTime();
     void setDeviceTime(time_t ntp_time);
     String getTimeString();
-    String getDateString();
     
     // Helper to convert time_t to seconds since 2000-01-01
     uint32_t timeToDeviceSeconds(time_t unix_time);

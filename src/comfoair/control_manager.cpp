@@ -41,7 +41,9 @@ ControlManager::ControlManager()
       pending_fan_speed(2),
       pending_temp_profile(0),
       fan_speed_command_pending(false),
-      temp_profile_command_pending(false) {
+      temp_profile_command_pending(false),
+      command_sent(false),
+      last_command_sent(0) {
 }
 
 void ControlManager::setup() {
@@ -390,9 +392,22 @@ void ControlManager::processPendingCommands() {
 // CAN FEEDBACK HANDLERS
 // ============================================================================
 
-void ControlManager::updateFanSpeedFromCAN(uint8_t speed) {
+bool ControlManager::updateFanSpeedFromCAN(uint8_t speed) {
     last_can_feedback = millis();
     demo_mode = false;
+
+    #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+        // A press is shown at once and sent after COMMAND_DEBOUNCE_MS. A report
+        // in that time is the speed from before the press: it must not flip the
+        // display back. Once the command is sent, the bridge decides (the unit
+        // wins: if the unit changed meanwhile, the bridge drops the command and
+        // re-publishes the real speed, which is then shown).
+        if (fan_speed_command_pending && speed != pending_fan_speed) {
+            Serial.printf("ControlManager: Fan speed %d reported, %d pressed and not sent yet - kept\n",
+                          speed, pending_fan_speed);
+            return false;
+        }
+    #endif
     
     // Only update if speed actually changed AND we're not in an active boost
     // (During boost, we control the speed locally)
@@ -413,7 +428,26 @@ void ControlManager::updateFanSpeedFromCAN(uint8_t speed) {
         
         // Update display
         updateDisplay();
+        return true;
     }
+    return false;
+}
+
+// Client mode: true while the broker may not yet hold the result of this
+// screen's last command (see the header).
+bool ControlManager::commandInFlight() {
+    #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+        if (fan_speed_command_pending || temp_profile_command_pending) return true;
+        if (modeHoldActive()) return true;
+        return command_sent && millis() - last_command_sent < COMMAND_IN_FLIGHT_MS;
+    #else
+        return false;
+    #endif
+}
+
+void ControlManager::noteCommandSent() {
+    command_sent = true;
+    last_command_sent = millis();
 }
 
 // The unit reports its operating mode (PDO 49 via CAN, or MQTT in client
@@ -450,28 +484,29 @@ void ControlManager::updateOperatingModeFromCAN(uint8_t mode) {
 // The unit reports its ventilation mode (PDO 56 via CAN, or the
 // ventilation_mode topic in client mode): manual or auto. The unit is the
 // authority: this overrides whatever a button press assumed.
-void ControlManager::updateManualModeFromCAN(bool is_manual) {
+bool ControlManager::updateManualModeFromCAN(bool is_manual) {
     last_can_feedback = millis();
     demo_mode = false;
 
     manual_flag_known = true;
-    applyUnitMode(is_manual);
+    return applyUnitMode(is_manual);
 }
 
-void ControlManager::applyUnitMode(bool is_manual) {
+bool ControlManager::applyUnitMode(bool is_manual) {
     unit_mode_known = true;
     unit_reports_manual = is_manual;
 
-    if (mode_shown && is_manual == manual_mode) return;
+    if (mode_shown && is_manual == manual_mode) return false;
 
     if (modeHoldActive()) {
         // Most likely the mode from before the button press. If it is still the
         // unit's answer when the hold ends, reconcileOperatingMode() shows it.
-        return;
+        return false;
     }
 
     Serial.printf("ControlManager: Operating mode reported by unit: %s\n", is_manual ? "manual" : "auto");
     setModeDisplay(is_manual);
+    return true;
 }
 
 // True while a mode command was sent less than MODE_HOLD_MS ago.
@@ -495,6 +530,18 @@ void ControlManager::reconcileOperatingMode() {
 void ControlManager::updateTempProfileFromCAN(uint8_t profile) {
     last_can_feedback = millis();
     demo_mode = false;
+
+    #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+        // As for the fan speed: a profile picked here is shown at once and sent
+        // after COMMAND_DEBOUNCE_MS. A report in that time is the profile from
+        // before the pick (e.g. the bridge's 60 s re-publish): it must not flip
+        // the button back. Once the command is sent, the unit's answer decides.
+        if (temp_profile_command_pending && profile != pending_temp_profile) {
+            Serial.printf("ControlManager: Temp profile %d reported, %d picked and not sent yet - kept\n",
+                          profile, pending_temp_profile);
+            return;
+        }
+    #endif
     
     if (profile != current_temp_profile) {
         current_temp_profile = profile;
@@ -540,6 +587,7 @@ void ControlManager::sendFanSpeedCommand(uint8_t speed) {
             char topic[50];
             snprintf(topic, sizeof(topic), MQTT_PREFIX "/commands/%s", commands[speed]);
             mqtt->writeToTopic(topic, "");
+            noteCommandSent();
         }
     #else
         if (comfoair) {
@@ -562,6 +610,7 @@ void ControlManager::sendModeCommand(bool to_auto) {
             char topic[50];
             snprintf(topic, sizeof(topic), MQTT_PREFIX "/commands/%s", command);
             mqtt->writeToTopic(topic, "");
+            noteCommandSent();
         }
     #else
         if (comfoair) {
@@ -586,6 +635,7 @@ void ControlManager::sendTempProfileCommand(uint8_t profile) {
             char topic[50];
             snprintf(topic, sizeof(topic), MQTT_PREFIX "/commands/%s", commands[profile]);
             mqtt->writeToTopic(topic, "");
+            noteCommandSent();
         }
     #else
         if (comfoair) {
@@ -652,13 +702,24 @@ void GUI_update_temp_profile_display_from_cpp(uint8_t profile) {
     if (!hasDisplay()) return;
     Serial.printf("GUI: Update temp profile display to %d\n", profile);
 
-    // profile: 0=NORMAL, 1=COOLING, 2=HEATING
-    // dropdown options: "NORMAL\nCOOLING\nHEATING" (indices 0, 1, 2)
+    // profile: 0=NORMAL, 1=COOL, 2=WARM
+    // dropdown options in that order (indices 0, 1, 2), see screen.c
     if (profile > 2) return;
 
     lv_dropdown_set_selected(GUI_Dropdown__screen__modedropdown, profile);
     GUI_request_display_refresh();
     lv_obj_invalidate(GUI_Dropdown__screen__modedropdown);
+}
+
+// What the mode button shows: -1 MODE (no report yet), 0 AUTO, 1 MANUAL
+static int mode_button_shown = -1;
+
+// Text in the current language. Static strings: no allocation from the
+// fixed LVGL pool.
+static void show_mode_button_text() {
+    GUI_StringId id = mode_button_shown < 0 ? GUI_STR_MODE
+                    : mode_button_shown ? GUI_STR_MANUAL : GUI_STR_AUTO;
+    lv_label_set_text_static(GUI_Label__screen__autolabel, GUI_tr(id));
 }
 
 // Mode button. AUTO: yellow with black text (like the selected dropdown
@@ -667,8 +728,8 @@ void GUI_update_mode_button_from_cpp(bool is_manual) {
     if (!hasDisplay()) return;
     Serial.printf("GUI: Mode button -> %s\n", is_manual ? "MANUAL" : "AUTO");
 
-    // Static strings: no allocation from the fixed LVGL pool
-    lv_label_set_text_static(GUI_Label__screen__autolabel, is_manual ? "MANUAL" : "AUTO");
+    mode_button_shown = is_manual ? 1 : 0;
+    show_mode_button_text();
     lv_obj_set_style_bg_color(GUI_Button__screen__autobutton,
                               is_manual ? lv_color_make(0, 33, 56) : lv_color_make(255, 200, 2),
                               LV_PART_MAIN | LV_STATE_DEFAULT);
@@ -677,6 +738,13 @@ void GUI_update_mode_button_from_cpp(bool is_manual) {
                                 LV_PART_MAIN | LV_STATE_DEFAULT);
 
     GUI_request_display_refresh();
+    lv_obj_invalidate(GUI_Button__screen__autobutton);
+}
+
+// Change of language: the same state, new text (GUI_apply_language)
+void GUI_apply_language__mode_button(void) {
+    if (!hasDisplay() || GUI_Label__screen__autolabel == nullptr) return;
+    show_mode_button_text();
     lv_obj_invalidate(GUI_Button__screen__autobutton);
 }
 

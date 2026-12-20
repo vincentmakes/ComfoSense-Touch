@@ -8,6 +8,7 @@ extern "C" {
 
 #include "lvgl.h"
 #include "ui_helpers.h"
+#include "i18n/strings.h"
 
 extern lv_obj_t* GUI_Screen__screen;
 extern lv_obj_t*  GUI_Panel__screen__panel;
@@ -25,6 +26,14 @@ extern lv_obj_t*   GUI_Button__screen__BSpeedPlus;
 extern lv_obj_t*    GUI_Image__screen__plus;
 extern lv_obj_t*   GUI_Button__screen__buttonspeedboost;
 LV_FONT_DECLARE( largebold_1 );
+// Companion fonts with the letters outside ASCII (scripts/fonts/), fallback
+// of defaultsmall_1, largebold_1 and GUI_font_montserrat_14
+LV_FONT_DECLARE( defaultsmall_1_extra );
+LV_FONT_DECLARE( largebold_1_extra );
+LV_FONT_DECLARE( lv_font_montserrat_14_extra );
+// lv_font_montserrat_14 with lv_font_montserrat_14_extra as fallback (GUI.c):
+// use it instead of lv_font_montserrat_14 for any translated text
+extern lv_font_t GUI_font_montserrat_14;
 extern lv_obj_t*    GUI_Label__screen__labelboost;
 extern lv_obj_t*  GUI_Label__screen__insideTemp;
 extern lv_obj_t*  GUI_Label__screen__outsideTemp;
@@ -73,8 +82,27 @@ lv_obj_t* GUI_create_box(lv_obj_t* parent, int32_t x, int32_t y, int32_t w, int3
 lv_obj_t* GUI_create_label(lv_obj_t* parent, const lv_font_t* font, lv_color_t color, const char* text);
 // Transparent row that sizes to its children, laid out left to right
 lv_obj_t* GUI_create_row(lv_obj_t* parent, int32_t gap, lv_flex_align_t cross);
+// Label with a text of the word list, registered with GUI_bind_text()
+lv_obj_t* GUI_create_label_tr(lv_obj_t* parent, const lv_font_t* font, lv_color_t color, GUI_StringId id);
 // Header of the performance and settings screens: title at (20, 16), page dots
-void GUI_create_header(lv_obj_t* screen, const char* title, int page);
+void GUI_create_header(lv_obj_t* screen, GUI_StringId title, int page);
+
+// Language (strings in i18n/strings.c). GUI_bind_text() sets the label to the
+// text and registers it (once, at boot; fixed table); GUI_apply_language()
+// gives every registered label and every text made from values the current
+// language (GUI_set_lang()) and asks for a redraw. Call it after GUI_init()
+// and after each change of language; it does nothing without a display.
+void GUI_bind_text(lv_obj_t* label, GUI_StringId id);
+void GUI_apply_language(void);
+// Parts of GUI_apply_language(): main screen (screen.c), settings screen
+// (screen_settings.c), mode button (control_manager.cpp, which owns its state)
+void GUI_apply_language__screen(void);
+void GUI_apply_language__settings(void);
+void GUI_apply_language__mode_button(void);
+// Main screen texts made from values, in the current language (screen.c).
+// They set the label only; the caller asks for the redraw.
+void GUI_set_filter_days(int days);                  // "Filter change\nin N days"
+void GUI_set_date(int day, int month_1_12, int year); // date under the time
 
 // Page indicator: one 8 px dot per page, 16 px apart, the first one's left
 // edge at x; dot `active` (a GUI_Page_t) white, the others at 35 %
@@ -160,47 +188,9 @@ void GUI_init_dropdown_styling(void);
 void GUI_request_display_refresh(void);
 void GUI_process_display_refresh(void);
 
-// Values for the performance screen, filled by FanDataManager (C++).
-// A value is only shown when its GUI_FAN_* bit is set in `valid`.
-enum {
-    GUI_FAN_SUPPLY_DUTY    = 1 << 0,
-    GUI_FAN_EXHAUST_DUTY   = 1 << 1,
-    GUI_FAN_SUPPLY_FLOW    = 1 << 2,
-    GUI_FAN_EXHAUST_FLOW   = 1 << 3,
-    GUI_FAN_SUPPLY_RPM     = 1 << 4,
-    GUI_FAN_EXHAUST_RPM    = 1 << 5,
-    GUI_FAN_POWER          = 1 << 6,
-    GUI_FAN_SPECIFIC_POWER = 1 << 7,
-    GUI_FAN_FLOW_BALANCE   = 1 << 8,
-    GUI_FAN_BYPASS         = 1 << 9,
-    GUI_FAN_HEAT_RECOVERY  = 1 << 10,
-    GUI_FAN_SUPPLY_TEMP    = 1 << 11,
-    GUI_FAN_HEAT_SAVED     = 1 << 12,
-    GUI_FAN_ENERGY_YTD     = 1 << 13,
-    GUI_FAN_HEAT_SAVED_YTD = 1 << 14
-};
+// Values for the performance screen (GUI_FanData_t, GUI_update_fan_data())
+#include "fan_data_view.h"
 
-typedef struct {
-    uint32_t valid;            // GUI_FAN_* bits
-    int32_t  supply_duty;      // %
-    int32_t  exhaust_duty;     // %
-    int32_t  supply_flow;      // m3/h
-    int32_t  exhaust_flow;     // m3/h
-    int32_t  supply_rpm;
-    int32_t  exhaust_rpm;
-    int32_t  power;            // W
-    float    specific_power;   // Wh/m3
-    int32_t  flow_balance;     // %, negative when more air is extracted
-    int32_t  bypass_open;      // %
-    int32_t  heat_recovery;    // %
-    float    supply_air_temp;  // °C
-    int32_t  heat_saved;       // W, avoided heating now (PDO 213)
-    int32_t  energy_used_ytd;  // kWh, power consumption this year (PDO 129)
-    int32_t  heat_saved_ytd;   // kWh, avoided heating this year (PDO 214)
-} GUI_FanData_t;
-
-// Performance screen: shows the values (any time; redrawn only while shown)
-void GUI_update_fan_data(const GUI_FanData_t* data);
 // Brightness slider from the screen manager; call after ScreenManager::begin()
 void GUI_settings_init_brightness(void);
 // Night mode switch and hours from the screen manager; after ScreenManager::begin()
@@ -261,6 +251,13 @@ uint16_t screen_night_start_minute(void);
 uint16_t screen_night_end_minute(void);
 void screen_set_night_window(uint16_t start_min, uint16_t end_min);
 bool screen_night_mode_permanent(void);   // NTM_PERMANENT: the times do not apply
+// Language chosen on the settings screen (GUI_set_lang() already called):
+// stored in NVS 3 s after the last change, by main.cpp
+void screen_language_changed(void);
+// A page (GUI_Page_t) is now shown: swipe, idle / night return to the main
+// page. Called from GUI_process_navigation() (loop()), never from an LVGL
+// event. main.cpp switches the remote client's performance topics with it.
+void screen_page_changed(int page);
 
 #ifdef __cplusplus
 } //extern "C"

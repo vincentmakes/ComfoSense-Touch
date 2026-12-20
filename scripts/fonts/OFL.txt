@@ -1,0 +1,14 @@
+Montserrat (fonts in src/ui/Content/assets/fonts/)
+
+The screen fonts defaultsmall_1, largebold_1, font_1, LVGL's built-in
+lv_font_montserrat_* and the companion fonts *_extra.c made by
+generate_fonts.sh are bitmap conversions of the Montserrat typeface.
+
+Copyright 2011 The Montserrat Project Authors
+(https://github.com/JulietaUla/Montserrat)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+The licence text is available with a FAQ at: https://openfontlicense.org
+
+The font files themselves (TTF / WOFF) are not part of this repository;
+generate_fonts.sh fetches them from the npm package typeface-montserrat 1.1.13.

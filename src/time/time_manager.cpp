@@ -253,20 +253,6 @@ String TimeManager::getTimeString() {
     return String(time_str);
 }
 
-String TimeManager::getDateString() {
-    time_t now;
-    struct tm timeinfo;
-    
-    // Get current time from system clock (no NTP call)
-    time(&now);
-    localtime_r(&now, &timeinfo);
-    
-    char date_str[32];
-    strftime(date_str, sizeof(date_str), "%d %b. %Y", &timeinfo);
-    
-    return String(date_str);
-}
-
 void TimeManager::updateDisplay() {
     if (!time_synced) {
         return;
@@ -274,12 +260,15 @@ void TimeManager::updateDisplay() {
     
     // Get time from local system clock (VERY fast, no NTP calls)
     String timeStr = getTimeString();
-    String dateStr = getDateString();
+    time_t now;
+    struct tm timeinfo;
+    time(&now);
+    localtime_r(&now, &timeinfo);
     
     // ✅ **STRATEGY 5 PATTERN** (but optimized to reduce refresh frequency)
-    // 1. Set the text
+    // 1. Set the text (the date in the screen's language, set only when it changes)
     lv_label_set_text(GUI_Label__screen__time, timeStr.c_str());
-    lv_label_set_text(GUI_Label__screen__date, dateStr.c_str());
+    GUI_set_date(timeinfo.tm_mday, timeinfo.tm_mon + 1, timeinfo.tm_year + 1900);
     
     // 2. Request display refresh (this calls lv_refr_now())
     // ✅ OPTIMIZATION: Only refresh every second (not a problem for time display)

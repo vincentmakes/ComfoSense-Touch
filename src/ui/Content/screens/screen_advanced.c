@@ -43,6 +43,7 @@ static const int32_t card_x[2] = { 9, 246 };   // supply, exhaust
 #define TILE_LABEL_Y    8       // inside a tile
 #define TILE_VALUE_Y    30
 #define TILE_INNER_W    (TILE_W - 2 * 10)   // value + unit clip here (unit first)
+#define TILE_CAPTION_W  (TILE_W - 10 - 4)   // caption: 10 px from the left, may end 4 px before the right edge (134 px)
 static const int32_t tile_x[3] = { 9, 166, 323 };
 
 static const char* const NO_VALUE = "--";
@@ -77,21 +78,22 @@ enum {
 };
 
 typedef struct {
-    const char* caption;
+    GUI_StringId caption;
     const char* unit;       // NULL: the value text carries its unit
+    bool unit_translated;   // the unit is a text of the word list: unit_id
+    GUI_StringId unit_id;
 } tile_def_t;
 
 static const tile_def_t tile_defs[TILE_COUNT] = {
-    [TILE_POWER]          = { "POWER",          "W" },
-    [TILE_SPECIFIC_POWER] = { "SPECIFIC POWER", "Wh/m3" },
-    [TILE_FLOW_BALANCE]   = { "FLOW BALANCE",   "%" },
-    [TILE_BYPASS]         = { "BYPASS",         "% open" },
-    [TILE_HEAT_RECOVERY]  = { "HEAT RECOVERY",  "%" },
-    [TILE_SUPPLY_AIR]     = { "SUPPLY AIR",     NULL },
-    // "SAVED THIS YEAR" is 128 px in montserrat 14, the tile's whole inner width
-    [TILE_HEAT_SAVED]     = { "HEAT SAVED",     "W" },
-    [TILE_ENERGY_YTD]     = { "USED / YEAR",    "kWh" },
-    [TILE_HEAT_SAVED_YTD] = { "SAVED / YEAR",   "kWh" },
+    [TILE_POWER]          = { GUI_STR_POWER,           "W",     false, 0 },
+    [TILE_SPECIFIC_POWER] = { GUI_STR_SPECIFIC_POWER,  "Wh/m3", false, 0 },
+    [TILE_FLOW_BALANCE]   = { GUI_STR_FLOW_BALANCE,    "%",     false, 0 },
+    [TILE_BYPASS]         = { GUI_STR_BYPASS,          NULL,    true,  GUI_STR_UNIT_OPEN },
+    [TILE_HEAT_RECOVERY]  = { GUI_STR_HEAT_RECOVERY,   "%",     false, 0 },
+    [TILE_SUPPLY_AIR]     = { GUI_STR_SUPPLY_AIR_TEMP, NULL,    false, 0 },
+    [TILE_HEAT_SAVED]     = { GUI_STR_AVOIDED_HEATING, "W",     false, 0 },
+    [TILE_ENERGY_YTD]     = { GUI_STR_USED_YEAR,       "kWh",   false, 0 },
+    [TILE_HEAT_SAVED_YTD] = { GUI_STR_AVOIDED_YEAR,    "kWh",   false, 0 },
 };
 
 _Static_assert(TILE_COUNT == 3 * TILE_ROWS, "tile_defs[] must fill TILE_ROWS rows of three");
@@ -105,11 +107,11 @@ static tile_t tiles[TILE_COUNT];
 // ----------------------------------------------------------------------------
 
 // Fan card: title, duty arc, flow, m3/h, duty %, rpm
-static void create_fan_card(fan_card_t* card, int32_t x, const char* title, lv_color_t color) {
+static void create_fan_card(fan_card_t* card, int32_t x, GUI_StringId title, lv_color_t color) {
     lv_obj_t* panel = GUI_create_box(GUI_Screen__advanced, x, CARD_Y, CARD_W, CARD_H, CARD_RADIUS,
                                      GUI_COLOR_PANEL, LV_OPA_COVER);
 
-    lv_obj_t* label = GUI_create_label(panel, &defaultsmall_1, color, title);
+    lv_obj_t* label = GUI_create_label_tr(panel, &defaultsmall_1, color, title);
     lv_obj_set_pos(label, 16, 12);
 
     card->arc = lv_arc_create(panel);
@@ -154,8 +156,12 @@ static void create_tile(tile_t* tile, int32_t x, int32_t y, const tile_def_t* de
     lv_obj_t* panel = GUI_create_box(GUI_Screen__advanced, x, y, TILE_W, TILE_H, TILE_RADIUS,
                                      GUI_COLOR_PANEL, LV_OPA_COVER);
 
-    lv_obj_t* label = GUI_create_label(panel, &lv_font_montserrat_14, GUI_COLOR_SECONDARY, def->caption);
+    lv_obj_t* label = GUI_create_label_tr(panel, &GUI_font_montserrat_14, GUI_COLOR_SECONDARY, def->caption);
     lv_obj_set_pos(label, 10, TILE_LABEL_Y);
+    // Fixed slot: one line, a text longer than the slot is cut at its end and
+    // never draws outside the tile (the renderer's fit check keeps them shorter)
+    lv_label_set_long_mode(label, LV_LABEL_LONG_CLIP);
+    lv_obj_set_width(label, TILE_CAPTION_W);
 
     // Bottoms aligned; the unit's 2 px bottom padding puts both on one
     // baseline (font_1: 5 px below the baseline, defaultsmall_1: 3 px)
@@ -166,8 +172,9 @@ static void create_tile(tile_t* tile, int32_t x, int32_t y, const tile_def_t* de
     lv_obj_set_style_max_width(row, TILE_INNER_W, LV_PART_MAIN | LV_STATE_DEFAULT);
     strcpy(tile->text, NO_VALUE);
     tile->value = GUI_create_label(row, &font_1, GUI_COLOR_WHITE, tile->text);
-    if (def->unit != NULL) {
-        label = GUI_create_label(row, &defaultsmall_1, GUI_COLOR_SECONDARY, def->unit);
+    if (def->unit != NULL || def->unit_translated) {
+        if (def->unit_translated) label = GUI_create_label_tr(row, &defaultsmall_1, GUI_COLOR_SECONDARY, def->unit_id);
+        else label = GUI_create_label(row, &defaultsmall_1, GUI_COLOR_SECONDARY, def->unit);
         lv_obj_set_style_pad_bottom(label, 2, LV_PART_MAIN | LV_STATE_DEFAULT);
     }
 }
@@ -181,10 +188,10 @@ void GUI_initScreen__advanced(void) {
     lv_obj_remove_flag(GUI_Screen__advanced, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_style(GUI_Screen__advanced, &GUI_Style__class_IjzeXjGNl2hqzr__, LV_PART_MAIN | LV_STATE_DEFAULT);
 
-    GUI_create_header(GUI_Screen__advanced, "PERFORMANCE", GUI_PAGE_ADVANCED);
+    GUI_create_header(GUI_Screen__advanced, GUI_STR_PERFORMANCE, GUI_PAGE_ADVANCED);
 
-    create_fan_card(&supply_card, card_x[0], "SUPPLY", GUI_COLOR_SUPPLY);
-    create_fan_card(&exhaust_card, card_x[1], "EXHAUST", GUI_COLOR_EXHAUST);
+    create_fan_card(&supply_card, card_x[0], GUI_STR_FAN_SUPPLY, GUI_COLOR_SUPPLY);
+    create_fan_card(&exhaust_card, card_x[1], GUI_STR_FAN_EXTRACT, GUI_COLOR_EXHAUST);
 
     for (int i = 0; i < TILE_COUNT; i++) {
         create_tile(&tiles[i], tile_x[i % 3], TILE_Y0 + (i / 3) * TILE_PITCH_Y, &tile_defs[i]);

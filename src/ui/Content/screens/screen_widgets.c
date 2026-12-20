@@ -1,5 +1,7 @@
 #include "../../GUI.h"
 
+#include <stdio.h>
+
 // ============================================================================
 // Building blocks shared by the performance and settings screens
 // ============================================================================
@@ -37,9 +39,58 @@ lv_obj_t* GUI_create_row(lv_obj_t* parent, int32_t gap, lv_flex_align_t cross) {
     return row;
 }
 
-void GUI_create_header(lv_obj_t* screen, const char* title, int page) {
-    lv_obj_t* label = GUI_create_label(screen, &largebold_1, GUI_COLOR_WHITE, title);
+lv_obj_t* GUI_create_label_tr(lv_obj_t* parent, const lv_font_t* font, lv_color_t color, GUI_StringId id) {
+    lv_obj_t* label = GUI_create_label(parent, font, color, GUI_tr(id));
+    GUI_bind_text(label, id);
+    return label;
+}
+
+void GUI_create_header(lv_obj_t* screen, GUI_StringId title, int page) {
+    lv_obj_t* label = GUI_create_label_tr(screen, &largebold_1, GUI_COLOR_WHITE, title);
     lv_obj_set_pos(label, 20, 16);
     // Right-aligned: the last dot ends at x 460
     GUI_create_page_dots(screen, 460 - GUI_PAGE_DOTS_WIDTH, 22, page);
+}
+
+
+// ============================================================================
+// Language: labels with a fixed text are registered once at boot and get the
+// text of the current language from GUI_apply_language(). Texts made from
+// values (filter line, date, mode button, device rows, ...) are redone by
+// their owners. No widget is created or deleted; the texts are string
+// literals (lv_label_set_text_static, nothing from the LVGL pool).
+// ============================================================================
+
+#define GUI_BOUND_TEXTS_MAX   40
+
+typedef struct {
+    lv_obj_t* label;
+    GUI_StringId id;
+} bound_text_t;
+
+static bound_text_t bound_texts[GUI_BOUND_TEXTS_MAX];
+static int bound_text_count = 0;
+
+void GUI_bind_text(lv_obj_t* label, GUI_StringId id) {
+    if (label == NULL) return;
+    lv_label_set_text_static(label, GUI_tr(id));
+    if (bound_text_count >= GUI_BOUND_TEXTS_MAX) {
+        printf("GUI_bind_text: table full (%d), text %d stays in this language\n", GUI_BOUND_TEXTS_MAX, (int)id);
+        return;
+    }
+    bound_texts[bound_text_count].label = label;
+    bound_texts[bound_text_count].id = id;
+    bound_text_count++;
+}
+
+void GUI_apply_language(void) {
+    if (GUI_Screen__screen == NULL) return;  // headless, or before GUI_init()
+
+    for (int i = 0; i < bound_text_count; i++) {
+        lv_label_set_text_static(bound_texts[i].label, GUI_tr(bound_texts[i].id));
+    }
+    GUI_apply_language__screen();
+    GUI_apply_language__settings();
+    GUI_apply_language__mode_button();
+    GUI_request_display_refresh();
 }

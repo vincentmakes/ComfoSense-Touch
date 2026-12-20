@@ -5,6 +5,92 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.0] - 2026-12-20
+
+The touch screen speaks six languages: English, German, French, Italian,
+Dutch and Spanish. The words follow Zehnder's own naming (ComfoAir Q user
+manuals, ComfoSense C manual). See "Languages" in the README.
+
+### Added
+- **LANGUAGE button** in the title line of the DEVICE panel on the settings
+  screen. A tap moves to the next language (ENGLISH, DEUTSCH, FRANÇAIS,
+  ITALIANO, NEDERLANDS, ESPAÑOL, then back to ENGLISH). All three screens
+  change at once.
+- The choice is kept across restarts (NVS, saved 3 seconds after the last
+  tap, written only when it changed). `UI_LANGUAGE` in `secrets.h` (`"en"`,
+  `"de"`, `"fr"`, `"it"`, `"nl"` or `"es"`) is the starting value; once the
+  button is used, its choice wins. A `secrets.h` without `UI_LANGUAGE` gives
+  English.
+- The date and the filter line follow the language (month names, "in 87
+  days" / "in 87 Tagen", one day / several days).
+- Companion fonts with the accented letters the six languages need
+  (Montserrat, SIL Open Font License; `scripts/fonts/` makes them again).
+  The original fonts are unchanged.
+
+### Changed
+- Some English words changed to Zehnder's own: temperature profile NORMAL /
+  COOL / WARM (was COOLING / HEATING), the EXTRACT fan (was EXHAUST), the
+  tiles CONSUMPTION (was POWER), SUPPLY AIR TEMP. (was SUPPLY AIR), AVOIDED
+  HEAT. (was HEAT SAVED) and AVOIDED / YEAR (was SAVED / YEAR), and "Filter
+  change" (was "Filter Change"). MQTT topics and Home Assistant names did not
+  change.
+- Where a tile is too narrow for the full term, it is shortened with a dot,
+  as Zehnder does on its own display (e.g. WÄRMERÜCKG., AVOIDED HEAT.). Tile
+  captions may now run to 4 px from the tile's right edge.
+- The temperature profile button shows its text centred, so NORMALE and
+  NORMAAL fit.
+- **Remote client: the performance values are received only while the
+  PERFORMANCE page is shown** (12 topics with several messages a second that
+  the main screen does not need). On opening the page the client asks the
+  bridge for the values it knows (`comfoair/commands/publish_performance`,
+  new; the bridge publishes them at once, nothing is sent to the unit), so the
+  tiles fill within a moment; they show `--` until then. With an older bridge
+  nothing answers: the tiles fill as the values change at the unit (bypass and
+  the two yearly figures at once, they are retained). A screen wired to the
+  unit is not affected.
+- Shorter MQTT log lines: one line per received message
+  (`MQTT rx <topic> = <value>`) instead of four, none for the performance
+  topics, and `MQTT: connected (#n), subscribed X (Y failed)` on every
+  connect. The MQTT wrapper's lines now also reach the OTA log (before they
+  went to the USB serial port only).
+
+### Fixed
+- **A remote client no longer stays out of step with the unit.** A client
+  could keep showing an old fan speed (and miss every change made at the
+  ComfoSense C or from Home Assistant) until it was restarted, while presses
+  on the client still worked. The trigger could not be proven; what the
+  restart did is now done without one:
+  - The client reads the main screen's stored values from the broker again
+    every 60 seconds (fan speed, both modes, temperature profile, filter days,
+    temperatures, humidities, alarms), not while one of its commands is in
+    flight.
+  - If the fan speed stays silent through three of these refreshes, the
+    client drops the MQTT connection and connects again.
+  - A subscription that fails is tried again every 5 seconds instead of being
+    given up until the next reconnect.
+  - The client reads every waiting MQTT message in one pass (at most 16 or
+    10 ms) instead of one per loop.
+  - A refresh that changes the shown speed or mode is logged
+    (`MQTT: refresh corrected fan_speed 0 -> 1 (live update was missed, #1)`).
+  - A speed or temperature profile picked on the client is no longer flipped
+    back by a report that arrives in the 2 seconds before it is sent. The unit
+    still wins once it is sent.
+  - An empty `fan_speed` message (a cleared retained topic) is ignored instead
+    of being shown as speed 0.
+- **Bridge:** the main screen's values that the unit sends only on change
+  (operating mode, ventilation mode, temperature profile, filter days, fan
+  speed) are published again, retained, after every MQTT reconnect and every
+  60 seconds. A change made while MQTT was down is no longer lost. The fan
+  speed is left out while a speed command is being checked, the temperature
+  profile for 5 seconds after a profile command. State topics only, never a
+  command; Home Assistant sees the same value.
+- **Bridge:** 1.5 seconds after a `temp_profile_*` command the bridge asks the
+  unit for its temperature profile (the unit sends it only on change), so a
+  missed answer no longer leaves the old profile on HA and the clients until
+  the 10-minute poll.
+- An MQTT message that filled the receive buffer exactly was terminated one
+  byte past the end of the buffer; such a message is now dropped and logged.
+
 ## [1.8.0] - 2026-12-19
 
 Night mode can be set on the touch screen: the SETTINGS page has an on/off

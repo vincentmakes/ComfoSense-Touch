@@ -4,7 +4,7 @@
 
 Investigate if the switch between modes can be automated upon detection of a CAN message
 
-Since v1.7.0 there are three pages: MAIN, PERFORMANCE (fans, bypass, energy) and SETTINGS (brightness slider, device information). Since v1.8.0 night mode is switched on and off and its times are set on the SETTINGS page, in 30-minute steps (done). Still to add :
+Since v1.7.0 there are three pages: MAIN, PERFORMANCE (fans, bypass, energy) and SETTINGS (brightness slider, device information). Since v1.8.0 night mode is switched on and off and its times are set on the SETTINGS page, in 30-minute steps (done). Since v1.9.0 the screen speaks six languages (English, German, French, Italian, Dutch, Spanish), chosen on the SETTINGS page (done). Still to add :
 
 -Manual Night Time mode (override: screen off now, permanent mode on the screen)
 

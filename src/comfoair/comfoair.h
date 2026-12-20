@@ -3,6 +3,7 @@
 #include "message.h"
 #include "fan_speed_arbiter.h"
 #include "mode_command.h"
+#include "state_cache.h"
 
 // Forward declarations
 namespace comfoair {
@@ -69,6 +70,35 @@ namespace comfoair {
       void onFanSpeedFrame(uint8_t speed);
       // Re-publish the unit's real speed (after dropping or abandoning a command)
       void publishFanSpeed();
+
+      // Last decoded value of the main-screen values the unit sends only on
+      // change (operating_mode, ventilation_mode, temp_profile,
+      // remaining_days_filter_replacement) and of the 12 performance values.
+      // See state_cache.h.
+      StateCache stateCache;
+      // Main-screen values: re-published (retained, state topics only) after
+      // every MQTT (re)connect and every MAIN_STATE_INTERVAL_MS, so a value
+      // published while MQTT was down is not lost. fan_speed through
+      // publishFanSpeed(), not while a speed command is being checked;
+      // temp_profile not for MAIN_STATE_QUIET_MS after a profile command.
+      static const unsigned long MAIN_STATE_INTERVAL_MS = 60000;
+      static const unsigned long MAIN_STATE_QUIET_MS = 5000;  // after a speed / profile command
+      uint32_t mainStateConnects = 0;
+      unsigned long mainStateAt = 0;
+      void processMainState();     // called from loop()
+      void publishMainState();
+      // comfoair/commands/publish_performance: a client opened its
+      // PERFORMANCE page. The 12 values known, at once. No CAN frame.
+      void publishPerformance();
+
+      // temp_profile_*: the unit sends PDO 67 only on change, so ask for it
+      // PROFILE_POLL_AFTER_MS after the command (one-shot)
+      static const unsigned long PROFILE_POLL_AFTER_MS = 1500;
+      bool profile_poll_pending = false;
+      unsigned long profile_poll_due_at = 0;
+      bool profile_command_sent = false;
+      unsigned long profile_command_at = 0;
+      void processProfilePoll();
 
       // Non-speed commands (MQTT and touch): mode commands -> sendModeCommand()
       bool dispatchCommand(const char* command);
