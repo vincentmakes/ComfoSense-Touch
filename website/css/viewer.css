@@ -17,6 +17,8 @@
   -webkit-tap-highlight-color: transparent;
   cursor: grab;
 }
+/* device demo: hand over pressable things of the screen (set by viewer.js) */
+.viewer.is-pressable:not(.is-lost) { cursor: pointer; }
 .viewer.is-dragging { cursor: grabbing; }
 .viewer.is-fallback { cursor: default; }
 .viewer-still,
@@ -149,6 +151,18 @@
 .viewer.is-compact .viewer-marker-num { width: 22px; height: 22px; font-size: 12px; }
 .viewer.is-compact .viewer-marker-title { font-size: 11px; padding: 4px 8px; border-radius: 11px; }
 .viewer-marker.is-bare .viewer-marker-title { display: none; }
+
+/* caption under an interactive viewer: only while the live model shows
+   (nothing is pressable on the still); the space stays, so nothing moves */
+.viewer-hint {
+  margin: 10px 0 0;
+  text-align: center;
+  font-size: var(--fs-xs, 13px);
+  line-height: 1.4;
+  color: var(--text-3, #5b6a75);
+}
+.viewer:not(.is-live) + .viewer-hint,
+.viewer.is-lost + .viewer-hint { visibility: hidden; }
 
 @media (prefers-reduced-motion: reduce) {
   .viewer-marker, .viewer-marker-num { transition: none; }

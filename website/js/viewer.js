@@ -1,5 +1,7 @@
-// 3D device viewers: <div data-viewer data-device data-page data-lang data-markers data-sway>
+// 3D device viewers: <div data-viewer data-device data-page data-lang data-markers data-sway data-interactive>
 // Mounted when near the viewport; a still picture stays without WebGL.
+// data-interactive="true": the screen of the model can be pressed (device
+// demo, js/sim.js and assets/sim/, loaded on the first hover, touch or focus).
 import * as THREE from './vendor/three.module.min.js';
 import { RoomEnvironment } from './vendor/RoomEnvironment.js';
 import { DEVICES, PAGES, LANGS, markerSet, displayMatrixOf, makeMaterials } from './devices.js';
@@ -75,6 +77,7 @@ function readAttrs(v) {
   v.lang = LANGS.includes(d.lang) ? d.lang : 'en';
   v.style = ['labels', 'numbers', 'none'].includes(d.markers) ? d.markers : 'none';
   v.swayWanted = d.sway === 'true';
+  v.interactive = d.interactive === 'true';
 }
 
 function updateControls(v) {
@@ -206,6 +209,7 @@ async function buildLive(v) {
   });
   v.displayMatrix = built.displayMatrix;
   if (built.display) {
+    v.displayMesh = built.display;
     const c = document.createElement('canvas');
     c.width = c.height = 480;
     v.screenCtx = c.getContext('2d');
@@ -215,6 +219,7 @@ async function buildLive(v) {
     built.display.material.emissiveMap = v.screenTex;
     built.display.material.needsUpdate = true;
     v.screenImg = await loadScreen(v.page, v.lang);
+    v.shown = { page: v.page, lang: v.lang };   // page and language of screenImg
     drawScreen(v, v.screenImg, null, 0, 0);
   }
   // soft contact shadow under the model (fixed in the scene)
@@ -258,7 +263,8 @@ async function buildLive(v) {
     });
     v.envTex.dispose();
     v.envTex = env;
-    if (v.screenImg) drawScreen(v, v.screenImg, null, 0, 0);
+    if (v.sim) demoRedraw(v);
+    else if (v.screenImg) drawScreen(v, v.screenImg, null, 0, 0);
     if (v.screenTex) v.screenTex.needsUpdate = true;
     canvas.tabIndex = 0;
     v.el.classList.remove('is-lost');
@@ -510,17 +516,28 @@ async function onAttrs(v) {
   if (v.swayWanted !== prev.sway) { if (!v.swayWanted) stopSway(v); invalidate(v); }
   if (!v.live) { updateStill(v); return; }
   if (v.screenCtx && (v.page !== prev.page || v.lang !== prev.lang)) {
-    const want = v.page + '-' + v.lang;
-    v.wantScreen = want;
-    const img = await loadScreen(v.page, v.lang).catch(() => null);
-    if (!img || v.wantScreen !== want) return;
-    const from = v.slide ? v.slide.to : v.screenImg;
-    v.screenImg = img;
-    const di = PAGES.indexOf(v.page) - PAGES.indexOf(prev.page);
-    if (reduced.matches || di === 0 || !from) { v.slide = null; drawScreen(v, img, null, 0, 0); }
-    else v.slide = { from, to: img, dir: Math.sign(di), start: performance.now() };
-    invalidate(v);
+    // demo: the open profile list does not stay open over another page
+    if (v.sim && v.page !== prev.page) v.sim.closeList();
+    await showScreen(v, prev.page);
   }
+}
+// the screen picture of data-page / data-lang, with the 200 ms slide when the page changed
+async function showScreen(v, prevPage) {
+  const want = v.page + '-' + v.lang;
+  v.wantScreen = want;
+  const img = await loadScreen(v.page, v.lang).catch(() => null);
+  // demo: switch only once the pieces of the new language are there
+  if (img && v.sim && !(await demoAtlasReady(v, v.lang))) return;
+  if (!img || v.wantScreen !== want) return;
+  let from = v.slide ? v.slide.to : v.screenImg, to = img;
+  if (v.sim && !v.slide) from = composePage(v, v.shown.page, v.shown.lang, v.screenImg) || from;
+  v.screenImg = img;
+  v.shown = { page: v.page, lang: v.lang };
+  if (v.sim) to = composePage(v, v.page, v.lang, img) || img;
+  const di = PAGES.indexOf(v.page) - PAGES.indexOf(prevPage);
+  if (reduced.matches || di === 0 || !from) { v.slide = null; drawScreen(v, to, null, 0, 0); }
+  else v.slide = { from, to, dir: Math.sign(di), start: performance.now() };
+  invalidate(v);
 }
 // the still sits in a clipping box, so scaling it never widens the page
 function wrapStill(v) {
@@ -587,26 +604,42 @@ async function mount(v) {
   }
   bindDrag(v);
   bindKeys(v);
+  if (v.interactive && v.displayMesh) bindDemo(v);
   invalidate(v);
 }
 
+// A drag turns the model. On an interactive viewer a press that starts on the
+// display is a press of the demo (press.mode 'tap' or 'slider', see the device
+// demo section): a tap until the pointer has moved TAP_SLOP px, then a drag
+// that turns the model from the down position, as any other drag.
 function bindDrag(v) {
-  let drag = null;
+  let drag = null;   // { id, x, y, yaw, pitch, press }
   v.cancelDrag = () => {
     if (!drag) return;
     try { v.el.releasePointerCapture(drag.id); } catch (e) { /* already released */ }
+    if (drag.press) demoPressEnd(v, drag.press, false);
     drag = null;
     v.el.classList.remove('is-dragging');
   };
+  v.isDragging = () => !!drag;
   v.el.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 || v.contextLost || e.target.closest('.viewer-marker')) return;
     stopSway(v);
-    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, yaw: v.yaw, pitch: v.pitch };
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, yaw: v.yaw, pitch: v.pitch,
+      press: v.interactive ? demoPressStart(v, e) : null };
     v.el.setPointerCapture(e.pointerId);
-    v.el.classList.add('is-dragging');
+    if (!drag.press) v.el.classList.add('is-dragging');
   });
   v.el.addEventListener('pointermove', (e) => {
     if (!drag || e.pointerId !== drag.id) return;
+    const p = drag.press;
+    if (p && p.mode === 'slider') { demoSliderMove(v, e); return; }
+    if (p) {
+      if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) <= (TAP_SLOP[e.pointerType] || TAP_SLOP.touch)) return;
+      demoPressEnd(v, p, false);   // the press became a drag: no click
+      drag.press = null;
+      v.el.classList.add('is-dragging');
+    }
     v.yaw = drag.yaw + (e.clientX - drag.x) * 0.45;
     v.pitch = Math.max(-30, Math.min(30, drag.pitch + (e.clientY - drag.y) * 0.3));
     invalidate(v);
@@ -615,6 +648,7 @@ function bindDrag(v) {
     if (!drag || e.pointerId !== drag.id) return;
     // the browser took the touch to scroll the page: undo the turn it started
     if (e.type === 'pointercancel') { v.yaw = drag.yaw; v.pitch = drag.pitch; invalidate(v); }
+    if (drag.press) demoPressEnd(v, drag.press, e.type === 'pointerup');
     drag = null;
     v.el.classList.remove('is-dragging');
   };
@@ -629,7 +663,8 @@ function bindKeys(v) {
   const alt = (v.el.querySelector('.viewer-still') || {}).alt || v.dev.title;
   c.tabIndex = 0;
   c.setAttribute('role', 'img');
-  c.setAttribute('aria-label', alt.replace(/\.?\s*$/, '') + '. Arrow keys turn the model.');
+  c.setAttribute('aria-label', alt.replace(/\.?\s*$/, '') + '. Arrow keys turn the model.'
+    + (v.interactive ? ' Plus and minus change the fan speed, B boost, M mode, P profile.' : ''));
   c.addEventListener('keydown', (e) => {
     if (v.contextLost || e.altKey || e.ctrlKey || e.metaKey) return;
     let yaw = v.yaw, pitch = v.pitch;
@@ -639,7 +674,9 @@ function bindKeys(v) {
       case 'ArrowUp': pitch -= 10; break;
       case 'ArrowDown': pitch += 10; break;
       case 'Home': yaw = v.dev.startYaw; pitch = v.dev.startPitch; break;
-      default: return;
+      default:
+        if (v.interactive && demoKey(v, e.key)) { e.preventDefault(); stopSway(v); }
+        return;
     }
     e.preventDefault();
     stopSway(v);
@@ -647,6 +684,317 @@ function bindKeys(v) {
     v.pitch = Math.max(-30, Math.min(30, pitch));
     invalidate(v);
   });
+}
+
+// ---------------------------------------------------------------- device demo
+// Interactive viewers only (data-interactive="true"). The rules and the
+// picture are js/sim.js; this section maps the pointer to screen pixels,
+// loads the demo files on the first intent, composes the screen texture and
+// runs the timers. Non-interactive viewers never reach any of it.
+//
+// Press: pointerdown -> demoPressStart() casts a ray through the pointer; only
+// when the display is the first thing hit, the hit becomes screen pixels
+// (0..480, the texture's own mapping, so the desktop tilt is included).
+// 'slider': sim.sliderStart() took it, the pointer moves the slider (projected
+// on the display plane, also off the display), the model does not turn.
+// 'tap': sim.down() (pressed look); bindDrag() turns it into a drag after
+// TAP_SLOP px (sim.cancel()), a release before that is sim.up().
+
+const TAP_SLOP = { mouse: 6, pen: 8, touch: 10 };   // px before a press on the screen becomes a drag
+const DEMO_IDLE_MS = 5 * 60 * 1000;                   // sim.js: idle reset after 5 minutes without input
+const BRIGHT_MIN = 5, BRIGHT_MAX = 100;               // slider range (sim.js, firmware)
+const SIM_DIR = 'sim/';                               // under assets/: sim.json and the atlases
+
+let demoLib = null;              // Promise of { createSim, manifest }
+const atlasCache = new Map();    // key ('common' | lang) -> Promise of the image
+const atlasImages = new Map();   // key -> loaded image (synchronous access while drawing)
+
+function loadDemo() {
+  if (!demoLib) {
+    demoLib = Promise.all([
+      import('./sim.js'),
+      fetch(asset(SIM_DIR + 'sim.json')).then((r) => {
+        if (!r.ok) throw new Error('sim.json: ' + r.status);
+        return r.json();
+      }),
+    ]).then(([mod, manifest]) => ({ createSim: mod.createSim, manifest })).catch((e) => {
+      // not cached: the next hover, touch or focus tries again
+      demoLib = null;
+      console.warn('viewer: device demo not loaded (' + e.message + ')');
+      throw e;
+    });
+  }
+  return demoLib;
+}
+function loadAtlas(manifest, key) {
+  if (!atlasCache.has(key)) {
+    atlasCache.set(key, new Promise((resolve, reject) => {
+      const file = manifest.atlases && manifest.atlases[key];
+      if (!file) { reject(new Error('no atlas ' + key)); return; }
+      const img = new Image();
+      img.decoding = 'async';
+      img.onload = () => { atlasImages.set(key, img); resolve(img); };
+      img.onerror = () => reject(new Error('atlas ' + key));
+      img.src = asset(SIM_DIR + file);
+    }).catch((e) => {
+      atlasCache.delete(key);
+      console.warn('viewer: demo picture ' + key + ' not loaded');
+      throw e;
+    }));
+  }
+  return atlasCache.get(key);
+}
+// true once the atlas of `lang` is there (loads it), false when it failed
+function demoAtlasReady(v, lang) {
+  return loadAtlas(v.demoManifest, lang).then(() => true, () => false);
+}
+
+// first hover, touch or focus: manifest, sim.js, common atlas, atlas of the shown language
+function ensureDemo(v) {
+  if (v.sim || v.demoLoading || !v.live) return;
+  v.demoLoading = true;
+  loadDemo().then(({ createSim, manifest }) => {
+    v.demoManifest = manifest;
+    return Promise.all([loadAtlas(manifest, 'common'), loadAtlas(manifest, v.shown.lang)])
+      .then(() => createSim(manifest));
+  }).then((sim) => {
+    v.demoLoading = false;
+    v.sim = sim;
+    v.brightStart = sim.state.brightness;
+    demoRedraw(v);
+    // a tap or key made while loading
+    const q = v.demoQueued;
+    v.demoQueued = null;
+    if (q && q.page === v.shown.page) q.key ? demoKey(v, q.key) : demoTap(v, q.page, q.x, q.y);
+  }, () => { v.demoLoading = false; });
+}
+
+const demoNow = (v) => performance.now() + (v.demoSkew || 0);
+
+// brightness on the model: 0.35 at 5 %, 1 at 100 %, normalised so that the
+// start value (the brightness the screen pictures were made at) is the picture
+// as it is; never above 1 (a brighter value than the start shows as the start)
+function brightFactor(b) { return 0.35 + 0.65 * (b - BRIGHT_MIN) / (BRIGHT_MAX - BRIGHT_MIN); }
+function applyBrightness(v) {
+  const k = Math.min(1, brightFactor(v.sim.state.brightness) / brightFactor(v.brightStart));
+  const m = v.displayMesh.material;
+  if (m.emissiveIntensity !== k) m.emissiveIntensity = k;
+}
+
+// the picture of `page` in the current state, on that page's own canvas;
+// null while the atlas of `lang` is missing (it is loaded, then redrawn)
+function composePage(v, page, lang, base) {
+  const common = atlasImages.get('common'), atlas = atlasImages.get(lang);
+  if (!common || !atlas) {
+    loadAtlas(v.demoManifest, lang).then(() => demoRedraw(v), () => {});
+    return null;
+  }
+  v.pageCanvas = v.pageCanvas || {};
+  let c = v.pageCanvas[page];
+  if (!c) { c = v.pageCanvas[page] = document.createElement('canvas'); c.width = c.height = 480; }
+  const g = c.getContext('2d');
+  g.imageSmoothingEnabled = false;   // pieces 1:1: the firmware frame pixel for pixel
+  g.fillStyle = '#000';
+  g.fillRect(0, 0, 480, 480);
+  v.sim.draw(g, page, lang, { base, common, lang: atlas }, demoNow(v));
+  return c;
+}
+// the state changed: compose the shown page again (a running slide picks up
+// its canvas on the next frame), brightness, timers
+function demoRedraw(v) {
+  if (!v.sim || !v.screenCtx || !v.screenImg) return;
+  applyBrightness(v);
+  const pic = composePage(v, v.shown.page, v.shown.lang, v.screenImg);
+  if (pic && !v.slide) drawScreen(v, pic, null, 0, 0);
+  invalidate(v);
+  scheduleDemo(v);
+}
+
+// One timer, for the next change the picture makes by itself: the next
+// boost minute (or its end), the idle reset. Nothing is pending otherwise.
+function atStart(v) {
+  const s = v.sim.state, st = v.demoManifest.start;
+  return !s.boost && !s.listOpen && s.speed === st.speed && s.mode === st.mode && s.profile === st.profile
+    && s.brightness === st.brightness && s.night.on === st.night.on && s.night.start === st.night.start && s.night.end === st.night.end;
+}
+function scheduleDemo(v) {
+  clearTimeout(v.demoTimer);
+  v.demoTimer = 0;
+  const s = v.sim.state, now = demoNow(v);
+  let next = Infinity;
+  if (s.boost) {
+    // shown minutes = ceil(left / 1 min), at most 99: the next change is
+    // when the time left reaches the next whole minute below
+    const shown = Math.floor((s.boost.until - now + 59999) / 60000);
+    next = shown <= 1 ? s.boost.until : s.boost.until - Math.min(shown - 1, 99) * 60000;
+  }
+  if (v.demoLastInput != null && !v.demoPress && !atStart(v)) next = Math.min(next, v.demoLastInput + DEMO_IDLE_MS);
+  if (next === Infinity) return;
+  v.demoTimer = setTimeout(() => { v.demoTimer = 0; demoTick(v); }, Math.max(0, next - now) + 20);
+}
+function demoTick(v) {
+  const now = demoNow(v);
+  const changed = v.sim.tick(now);
+  if (v.demoLastInput != null && !v.demoPress && now - v.demoLastInput >= DEMO_IDLE_MS) v.demoLastInput = null;
+  if (changed) demoRedraw(v); else scheduleDemo(v);
+}
+
+function demoInput(v) {
+  const now = demoNow(v);
+  v.demoLastInput = now;
+  return now;
+}
+// result of sim.up() / key() / sliderEnd(): picture, page and language wishes, live region
+function demoApply(v, res) {
+  if (res.changed) demoRedraw(v); else scheduleDemo(v);
+  if (res.say) {
+    const r = v.sayEl;
+    r.textContent = '';
+    // set after a moment, so the same text twice is announced twice
+    setTimeout(() => { r.textContent = res.say; }, 30);
+  }
+  if (res.page && PAGES.includes(res.page) && res.page !== v.page) v.el.dataset.page = res.page;
+  if (res.lang && LANGS.includes(res.lang) && res.lang !== v.lang) v.el.dataset.lang = res.lang;
+}
+// a whole tap at once (one made while the demo was loading)
+function demoTap(v, page, x, y) {
+  const now = demoInput(v);
+  if (v.sim.sliderStart(page, x, y, now)) { demoApply(v, v.sim.sliderEnd(now)); return; }
+  v.sim.down(page, x, y, now);
+  demoApply(v, v.sim.up(page, x, y, now, v.lang));
+}
+
+// pointer -> ray through the camera (client coordinates)
+const _ray = new THREE.Raycaster(), _ndc = new THREE.Vector2(), _plane = new THREE.Plane(),
+  _hitP = new THREE.Vector3(), _nrm = new THREE.Vector3(), _inv = new THREE.Matrix4();
+function rayAt(v, cx, cy) {
+  const r = v.el.getBoundingClientRect();
+  _ndc.set((cx - r.left) / r.width * 2 - 1, -((cy - r.top) / r.height) * 2 + 1);
+  v.pitchGroup.updateMatrixWorld(true);
+  _ray.setFromCamera(_ndc, v.camera);
+  _ray.far = Infinity;
+  return _ray;
+}
+// screen pixel under the pointer, or null when the display is not the first thing hit
+function screenPixelAt(v, cx, cy) {
+  const ray = rayAt(v, cx, cy);
+  const d = ray.intersectObject(v.displayMesh, false)[0];
+  if (!d || !d.uv) return null;
+  ray.far = d.distance;
+  const front = ray.intersectObject(v.content, true).some((h) => h.object !== v.displayMesh);
+  ray.far = Infinity;
+  if (front) return null;
+  return { x: d.uv.x * 480, y: (1 - d.uv.y) * 480 };
+}
+// screen x of the pointer projected on the display plane (slider), or null
+function screenXOnPlane(v, cx, cy) {
+  const ray = rayAt(v, cx, cy);
+  const m = v.displayMesh.matrixWorld;
+  _plane.setFromNormalAndCoplanarPoint(_nrm.set(0, 0, 1).transformDirection(m), _hitP.setFromMatrixPosition(m));
+  if (!ray.ray.intersectPlane(_plane, _hitP)) return null;
+  _hitP.applyMatrix4(_inv.copy(m).invert());
+  return (_hitP.x / v.displayMesh.geometry.parameters.width + 0.5) * 480;
+}
+// client coordinates of a screen pixel at the current pose (tests)
+function screenPixelToClient(v, px, py) {
+  v.pitchGroup.updateMatrixWorld(true);
+  const g = v.displayMesh.geometry.parameters;
+  const p = new THREE.Vector3((px / 480 - 0.5) * g.width, (0.5 - py / 480) * g.height, 0).applyMatrix4(v.displayMesh.matrixWorld).project(v.camera);
+  const r = v.el.getBoundingClientRect();
+  return { x: r.left + (p.x + 1) / 2 * r.width, y: r.top + (1 - p.y) / 2 * r.height };
+}
+
+// pointerdown (from bindDrag): a press object when it starts on the display, else null
+function demoPressStart(v, e) {
+  const p = screenPixelAt(v, e.clientX, e.clientY);
+  if (!p) return null;
+  ensureDemo(v);
+  const press = { mode: 'tap', page: v.shown.page, x: p.x, y: p.y, sim: !!v.sim };
+  if (v.sim) {
+    const now = demoInput(v);
+    v.demoPress = true;
+    if (v.sim.sliderStart(press.page, p.x, p.y, now)) {
+      press.mode = 'slider';
+      press.bright = v.sim.state.brightness;
+    } else if (v.sim.down(press.page, p.x, p.y, now)) demoRedraw(v);
+    else scheduleDemo(v);
+  }
+  return press;
+}
+function demoSliderMove(v, e) {
+  const x = screenXOnPlane(v, e.clientX, e.clientY);
+  if (x == null) return;
+  if (v.sim.sliderMove(x, demoInput(v))) demoRedraw(v);
+}
+// release (click = true) or cancel (drag, scroll, context lost)
+function demoPressEnd(v, press, click) {
+  v.demoPress = false;
+  if (!press.sim) {
+    // pressed before the demo was there: a tap is applied now or when it arrives
+    if (!click) return;
+    if (v.sim) demoTap(v, press.page, press.x, press.y);
+    else v.demoQueued = { page: press.page, x: press.x, y: press.y };
+    return;
+  }
+  const now = demoInput(v);
+  if (press.mode === 'slider') {
+    const res = v.sim.sliderEnd(now);
+    if (!click) {
+      // the browser took the touch to scroll: the slider keeps its value.
+      // sim.js has no slider cancel, so the value from before is put back
+      v.sim.state.brightness = press.bright;
+      demoApply(v, { changed: true });
+      return;
+    }
+    demoApply(v, res);
+  } else if (click) demoApply(v, v.sim.up(press.page, press.x, press.y, now, v.lang));
+  else if (v.sim.cancel()) demoRedraw(v); else scheduleDemo(v);
+}
+
+// keys on the focused canvas (main page): + / =, - / _, b, m, p; true when taken
+const DEMO_KEYS = { '+': '+', '=': '+', '-': '-', _: '-', b: 'b', m: 'm', p: 'p' };
+function demoKey(v, key) {
+  const k = DEMO_KEYS[key.length === 1 ? key.toLowerCase() : ''];
+  if (!k || !v.shown || v.shown.page !== 'main') return false;
+  if (!v.sim) { ensureDemo(v); v.demoQueued = { page: 'main', key: k }; return true; }
+  demoApply(v, v.sim.key('main', k, demoInput(v)));
+  return true;
+}
+
+// hand cursor over pressable things (mouse): at most one ray per frame, none while a drag runs
+function demoHover(v, e) {
+  if (e.pointerType !== 'mouse') return;
+  v.hoverAt = e.target.closest('.viewer-marker') ? null : { x: e.clientX, y: e.clientY };
+  if (v.hoverRaf) return;
+  v.hoverRaf = requestAnimationFrame(() => {
+    v.hoverRaf = 0;
+    let on = false;
+    if (v.hoverAt && v.sim && !v.contextLost && !v.isDragging()) {
+      const p = screenPixelAt(v, v.hoverAt.x, v.hoverAt.y);
+      on = !!(p && v.sim.hit(v.shown.page, p.x, p.y));
+    }
+    v.el.classList.toggle('is-pressable', on);
+  });
+}
+
+function bindDemo(v) {
+  v.sayEl = document.createElement('div');
+  v.sayEl.className = 'sr-only';
+  v.sayEl.setAttribute('aria-live', 'polite');
+  v.el.append(v.sayEl);
+  const intent = () => {
+    ensureDemo(v);
+    // a language whose pieces failed to load: try again, then show it
+    if (v.sim && v.shown && v.lang !== v.shown.lang && !atlasImages.has(v.lang) && !v.screenRetry) {
+      v.screenRetry = true;
+      demoAtlasReady(v, v.lang).then((ok) => { v.screenRetry = false; if (ok) showScreen(v, v.shown.page); });
+    }
+  };
+  v.el.addEventListener('pointerenter', intent);
+  v.el.addEventListener('touchstart', intent, { passive: true });
+  v.el.addEventListener('focusin', intent);
+  v.el.addEventListener('pointermove', (e) => { if (!v.isDragging()) demoHover(v, e); });
+  v.el.addEventListener('pointerleave', () => { v.hoverAt = null; v.el.classList.remove('is-pressable'); });
 }
 
 // ---------------------------------------------------------------- init
@@ -701,6 +1049,15 @@ function init(el) {
         });
         return out;
       },
+      // device demo (interactive viewers): the simulation (null until loaded),
+      // client coordinates of a screen pixel at the current pose, demo state,
+      // and a clock jump for timer tests (runs the timer check at once)
+      get sim() { return v.sim || null; },
+      screenToClient(px, py) { return v.displayMesh ? screenPixelToClient(v, px, py) : null; },
+      demo: () => ({ interactive: !!v.interactive, loaded: !!v.sim, loading: !!v.demoLoading, queued: !!v.demoQueued,
+        timer: !!v.demoTimer, brightness: v.displayMesh ? v.displayMesh.material.emissiveIntensity : null,
+        shownPage: v.shown && v.shown.page, shownLang: v.shown && v.shown.lang, now: demoNow(v) }),
+      advance(ms) { v.demoSkew = (v.demoSkew || 0) + ms; if (v.sim) demoTick(v); },
       // projection of a point in device coordinates (mm) to viewer pixels, for tests
       project(x, y, z) {
         applyPose(v); v.content.updateMatrixWorld(true);
