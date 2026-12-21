@@ -484,6 +484,11 @@ namespace comfoair {
   int WiFi::portalClients() { return ap_clients; }
   const char* WiFi::apName() { return ap_name; }
   const char* WiFi::apPassword() { return ap_pass; }
+  void WiFi::apAddress(char* out, size_t size) {
+    if (!out || size == 0) return;
+    IPAddress ip = ap_up ? ::WiFi.softAPIP() : IPAddress(192, 168, 4, 1);
+    snprintf(out, size, "%u.%u.%u.%u", ip[0], ip[1], ip[2], ip[3]);
+  }
   bool WiFi::networkUp() { return connected || ap_up; }
   bool WiFi::radioOn() { return radio != RADIO_OFF; }
 

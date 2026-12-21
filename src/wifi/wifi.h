@@ -44,6 +44,8 @@ namespace comfoair {
       int portalClients();              // phones on the access point
       const char* apName();             // "ComfoSense-XXXX"
       const char* apPassword();         // "" until the radio was started once (screen board)
+      // Address of the access point as text into out ("192.168.4.1" while it is not up)
+      void apAddress(char* out, size_t size);
 
       // The station has an IP address or the access point is up: a web
       // server can serve

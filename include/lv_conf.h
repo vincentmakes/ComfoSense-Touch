@@ -692,8 +692,9 @@
 /*RLE decompress library*/
 #define LV_USE_RLE 0
 
-/*QR code library*/
-#define LV_USE_QRCODE 0
+/*QR code library: the setup Wi-Fi on the NETWORK screen (one lv_qrcode made
+ *at boot, screen_network.c)*/
+#define LV_USE_QRCODE 1
 
 /*Barcode code library*/
 #define LV_USE_BARCODE 0

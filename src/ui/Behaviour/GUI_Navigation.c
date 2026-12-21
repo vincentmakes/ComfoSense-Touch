@@ -3,7 +3,8 @@
 #include <Arduino.h>
 
 // ============================================================================
-// PAGE NAVIGATION - main screen, performance screen, settings screen
+// PAGE NAVIGATION - main screen, performance screen, settings screen,
+// network screen
 //
 // The touch callback recognises a swipe (SwipeDetector in main.cpp) and asks
 // for the next / previous page with GUI_request_page_step(); the screen is
@@ -36,6 +37,7 @@ static lv_obj_t** const page_screens[GUI_PAGE_COUNT] = {
     &GUI_Screen__screen,
     &GUI_Screen__advanced,
     &GUI_Screen__settings,
+    &GUI_Screen__network,
 };
 
 static lv_obj_t* page_screen(GUI_Page_t page) {
@@ -96,7 +98,10 @@ static void show_page(GUI_Page_t page, bool animate) {
     // The slide follows the page order: a later page comes in from the right
     bool forward = page > current_page;
     bool changed = page != current_page;
+    GUI_Page_t left = current_page;
     current_page = page;
+    // Its message never waits on a page that is not shown
+    if (changed && left == GUI_PAGE_NETWORK) GUI_network_page_left();
     // Once per page change, at the start of the slide (or the instant change)
     if (changed) screen_page_changed((int)page);
     if (target == NULL || target == active) return;
@@ -164,6 +169,13 @@ void GUI_process_navigation(void) {
         GUI_Page_t page = (GUI_Page_t)requested_page;
         requested_page = -1;
         show_page(page, true);
+        return;
+    }
+
+    // First start: the setup portal stays shown while it is open; the idle
+    // time counts from its end
+    if (current_page == GUI_PAGE_NETWORK && GUI_network_holds_page()) {
+        last_touch_ms = millis();
         return;
     }
 

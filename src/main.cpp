@@ -678,6 +678,57 @@ static void updateDeviceInfo() {
   GUI_update_device_info(&info);
 }
 
+// NETWORK screen: carries out the screen's request (Wi-Fi switch, portal
+// START / STOP), then hands over what it shows, every 500 ms and at once
+// after a request. Called from loop() with a display, never from LVGL. At the
+// first call of an unconfigured device the NETWORK page is asked for once, so
+// the access point's name, password and QR code are shown at once.
+static void updateNetworkScreen() {
+  static unsigned long last_update = 0;
+  static bool first = true;
+  if (!wifi) return;
+
+  bool now_due = first;
+  if (first && !comfoair::config().configured) GUI_request_page(GUI_PAGE_NETWORK);
+  first = false;
+
+  switch (GUI_take_network_request()) {
+    case GUI_NET_REQ_WIFI_ON:      wifi->setEnabled(true);     now_due = true; break;
+    case GUI_NET_REQ_WIFI_OFF:     wifi->setEnabled(false);    now_due = true; break;
+    case GUI_NET_REQ_PORTAL_START: wifi->requestPortal(true);  now_due = true; break;
+    case GUI_NET_REQ_PORTAL_STOP:  wifi->requestPortal(false); now_due = true; break;
+    default: break;
+  }
+
+  unsigned long now = millis();
+  if (!now_due && now - last_update < 500) return;
+  last_update = now;
+
+  const comfoair::DeviceConfig& cfg = comfoair::config();
+  GUI_NetworkView_t v;
+  memset(&v, 0, sizeof(v));
+  v.wifi_on = wifi->isEnabled();
+  v.wifi_locked = comfoair::clientMode();
+  if (!v.wifi_on) v.wifi_state = GUI_NET_WIFI_OFF;
+  else if (!cfg.wifi_ssid[0]) v.wifi_state = GUI_NET_WIFI_NOT_SET;
+  else if (wifi->isConnected()) v.wifi_state = GUI_NET_WIFI_CONNECTED;
+  else v.wifi_state = GUI_NET_WIFI_NOT_CONNECTED;
+  snprintf(v.ssid, sizeof(v.ssid), "%s", cfg.wifi_ssid);
+  v.portal_open = wifi->portalOpen();
+  bool user_portal = wifi->portalReason() == comfoair::NetPolicy::REASON_USER;
+  v.portal_can_stop = user_portal;
+  if (user_portal) v.portal_minutes_left = (uint16_t)((wifi->portalSecondsLeft() + 59) / 60);
+  snprintf(v.ap_name, sizeof(v.ap_name), "%s", wifi->apName());
+  snprintf(v.ap_pass, sizeof(v.ap_pass), "%s", wifi->apPassword());
+  wifi->apAddress(v.portal_addr, sizeof(v.portal_addr));
+  v.client_mode = comfoair::clientMode();
+  comfoair::timesrc::Source src = timeMgr ? timeMgr->source() : comfoair::timesrc::NONE;
+  v.time_source = src == comfoair::timesrc::NET  ? GUI_NET_TIME_INTERNET
+                : src == comfoair::timesrc::UNIT ? GUI_NET_TIME_UNIT
+                                                 : GUI_NET_TIME_NONE;
+  GUI_update_network_view(&v);
+}
+
 // ============================================================================
 // SETUP - WITH AUTO BOARD DETECTION!
 // ============================================================================
@@ -1381,6 +1432,7 @@ void loop() {
     GUI_process_navigation();
     applyPageChange();   // remote client: performance topics on / off
     updateDeviceInfo();
+    updateNetworkScreen();   // NETWORK page: its requests, then what it shows
     
     // ✅ PRIORITY 2: Process display refreshes (instant for button presses)
     GUI_process_display_refresh();

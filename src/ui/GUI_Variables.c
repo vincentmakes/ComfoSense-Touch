@@ -37,6 +37,8 @@ lv_obj_t* GUI_Screen__settings;              // settings screen
 lv_obj_t*  GUI_Panel__settings__brightness;
 lv_obj_t*   GUI_Slider__settings__brightness;
 
+lv_obj_t* GUI_Screen__network;               // network screen
+
 
 lv_style_t GUI_Style__class_IjzeXjGNl2hqzr__;
 lv_style_t GUI_Style__class_YGYDXpOgt1PZ82__;

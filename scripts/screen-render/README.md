@@ -1,6 +1,6 @@
 # Screen renderer (PC)
 
-This tool runs the firmware's touch screen on a PC and saves pictures of it. It compiles every `.c` file under `src/ui` (the three pages, the fonts, the images, the word lists) together with LVGL 9.1.0 and the repository's own `include/lv_conf.h`, draws into a 480 × 480 frame buffer in memory, and writes screenshots. A small script says what to show and when to take a picture. Touches and swipes go through a copy of the firmware's touch handling, so a script can press buttons and change pages as a finger would.
+This tool runs the firmware's touch screen on a PC and saves pictures of it. It compiles every `.c` file under `src/ui` (the four pages, the fonts, the images, the word lists) together with LVGL 9.1.0 and the repository's own `include/lv_conf.h`, draws into a 480 × 480 frame buffer in memory, and writes screenshots. A small script says what to show and when to take a picture. Touches and swipes go through a copy of the firmware's touch handling, so a script can press buttons and change pages as a finger would.
 
 It made the 18 screen pictures of the website (`website/assets/screens/<page>-<lang>.png`), which are the same renders as `docs/images/screen-*.png`.
 
@@ -46,6 +46,17 @@ done
 
 This writes `main-<lang>.png`, `performance-<lang>.png` and `settings-<lang>.png` for the six languages. Each script sets the sample values, takes the main page, then swipes to the performance page and to the settings page as a finger would. The files are byte for byte the ones in `website/assets/screens/` (Pillow 13.0.0, `optimize=True`). To update the site and the documentation after a change of a screen, copy them to `website/assets/screens/` and the matching ones to `docs/images/`.
 
+## The NETWORK page
+
+```bash
+for l in en de fr it nl es; do
+  make -C scripts/screen-render run SCRIPT=scripts/network_states.txt OUT=/tmp/network/$l RUNFLAGS="--lang=$l"
+done
+make -C scripts/screen-render run SCRIPT=scripts/network_touch.txt OUT=/tmp/network/touch
+```
+
+`network_states.txt` shows the page in each state of the design (`design/network-setup/screen/`: idle, portal open, first start, Wi-Fi off, not set, the two messages, remote client) with the fit and glyph checks in each. `network_touch.txt` swipes through the four pages and back and checks what the switch, START / STOP and the messages ask for, that a swipe starting on a message changes nothing, the idle return held at the first start and a change of language while the portal is open. The QR code of `network-portal.png` decodes to `WIFI:T:WPA;S:ComfoSense-A1B2;P:7KQ4-MXWP;;` (e.g. `zbarimg`). `settings_dim_off.txt` checks the dimming note of the SETTINGS page (inside the panel, at most two lines).
+
 ## Script language
 
 One command per line: `<t> <command> [arguments]`. `t` is the simulated time in milliseconds at which the command runs; it must not go backwards, and the program starts at `t` = 1000. Between two commands the main loop runs once per simulated millisecond. Lines starting with `#` and empty lines are skipped.
@@ -76,7 +87,7 @@ The firmware does not redraw the screen when a finger goes down; a button is dra
 | `mode_unknown` | The mode button as MODE (before the unit's first report). |
 | `profile N` | Temperature profile 0 NORMAL, 1 COOL, 2 WARM on the profile button. |
 | `dd_open`, `dd_close` | Opens or closes the profile list. |
-| `goto PAGE` | Shows `main`, `performance` or `settings` at once, without a swipe and without the slide (the firmware's own instant page change). Fails while a slide runs. |
+| `goto PAGE` | Shows `main`, `performance`, `settings` or `network` at once, without a swipe and without the slide (the firmware's own instant page change). Fails while a slide runs. |
 | `lang CODE` | Language `en`, `de`, `fr`, `it`, `nl` or `es`, as at start-up. |
 | `filter DAYS` | The filter line. |
 | `date D M Y` | The date line. |
@@ -92,6 +103,7 @@ The firmware does not redraw the screen when a finger goes down; a button is dra
 | `screen_on`, `screen_off` | The screen on or off (night mode); a touch turns it on. |
 | `pwm_on`, `pwm_off` | Software PWM dimming (Rev 3): pages then change without the slide. |
 | `refresh` | Asks for a redraw (`GUI_request_display_refresh()`). |
+| `net KEY=VALUE ...` | Changes fields of the network view and hands it to `GUI_update_network_view()`, as `main.cpp` would. Keys: `on`, `locked`, `state` (0 off, 1 not set, 2 not connected, 3 connected), `ssid`, `portal`, `stop` (`portal_can_stop`), `min`, `ap`, `pass`, `addr`, `client`, `time` (0 none, 1 internet, 2 ventilation unit); `ssid=` is empty. `net zero ...` starts from the zeroed view. |
 
 ### Checks and measurements
 
@@ -99,8 +111,14 @@ A check prints `[check] ... ok` or `FAIL`; a failed check makes the program end 
 
 | Command | What it does |
 | --- | --- |
-| `page NAME` | Check: the shown page is `main`, `performance` or `settings`. |
-| `pagehook CALLS LAST` | Check: `screen_page_changed()` was called CALLS times, the last time for page LAST (0, 1, 2). |
+| `page NAME` | Check: the shown page is `main`, `performance`, `settings` or `network`. |
+| `pagehook CALLS LAST` | Check: `screen_page_changed()` was called CALLS times, the last time for page LAST (0, 1, 2, 3). |
+| `netreq NAME` | Takes the network screen's request (`GUI_take_network_request()`, as `loop()` will) and checks it: `none`, `wifi_on`, `wifi_off`, `start`, `stop`. |
+| `netmsg NAME` | Check: the message shown on the network page, `none`, `off` (Turn Wi-Fi off?) or `client` (Wi-Fi stays on). |
+| `netswitch 0\|1` | Check: the Wi-Fi switch shows off or on. |
+| `netshown OBJ 0\|1` | Check: a named object (below) is shown, no hidden parent. |
+| `holds 0\|1` | Check: `GUI_network_holds_page()`. |
+| `maxlines OBJ N` | Check: a named label (e.g. `dimnote`, the brightness panel's note) is shown, inside its parent, in at most N lines. |
 | `stubs N` | Check: N calls of the control manager (minus, plus, BOOST, mode, profile) since the start or the last `reset`. |
 | `night ON HH:MM HH:MM ENABLE WINDOW` | Check: night mode on (1) or off (0), the window, and the number of switch and window changes the screen made. |
 | `nighttext HH:MM HH:MM` | Check: the two time texts, and that each fits its slot. |
@@ -108,9 +126,9 @@ A check prints `[check] ... ok` or `FAIL`; a failed check makes the program end 
 | `britext TEXT` | Check: the brightness text (e.g. `25 %`). |
 | `brimin N` | Check: no brightness below N was ever set. |
 | `langis CODE [CHANGES]` | Check: the language, and how many times the screen changed it. |
-| `textis OBJ TEXT` | Check: the text of `mode`, `boost`, `timer`, `filter`, `date`, `langbtn`, `dropdown` (all options) or `ddsel` (the selected option); `\|` stands for a line break. |
+| `textis OBJ TEXT` | Check: the text of `mode`, `boost`, `timer`, `filter`, `date`, `langbtn`, `dropdown` (all options) or `ddsel` (the selected option), or of a named label or button below (e.g. `setupbtn`, `netstatus`, `netcloses`); `\|` stands for a line break. |
 | `ddopen 0\|1` | Check: the profile list is closed (0) or open (1). |
-| `fitcheck` | Check: every language-dependent text of the three pages fits its place, also the mode button in its three states, the filter line for several day counts and the date for all months. |
+| `fitcheck` | Check: every language-dependent text of the four pages (on the network page every text) fits its place (a wrapped text: its lines, 12 px above its box's bottom and 8 px above what lies under it; 8 px from the QR code), also the mode button in its three states, the filter line for several day counts and the date for all months. |
 | `glyphcheck` | Check: every letter of every shown text and of the whole word list of all languages is in the fonts. |
 | `pressed OBJ` | Prints whether the object is in the pressed state (1), not (0), or not found (-1). |
 | `coords NAME` | Prints `[coords] NAME X Y W H EXT`: the object's rectangle in screen pixels and its extended click area (pixels added on each side by the firmware). |
@@ -123,7 +141,7 @@ A check prints `[check] ... ok` or `FAIL`; a failed check makes the program end 
 | `reset` | Sets the counters of the checks above back to 0. |
 | `state` | Prints `[state] t=… page P lang L fan F timer T mode M profile N list 0\|1 bri B night 0\|1 HH:MM HH:MM`: what the screen shows now (fan `0`…`3`, `boost` or `none`; timer text or `-`; mode `auto`, `manual` or `unknown`). No check. `website/tools/render_sim.py` reads the start state of the site's pictures with it. |
 
-`coords` names: `minus`, `plus`, `boost`, `mode`, `profile` (also `dropdown`), `list` (the open profile list), `item0` … `item2` (the part of the open list each option takes), `dot0` … `dot2` (page dots of the shown page), `main.dot0` … `settings.dot2` (of a given page), `fan`, `hub`, `timer`, `insideTemp`, `outsideTemp`, `insideHum`, `outsideHum`, `wifi`, `toppanel`, `brightpanel`, `slider`, `pct` (brightness text), `nightpanel`, `switch`, `startMinus`, `startPlus`, `endMinus`, `endPlus`, `startTime`, `endTime`, `lang` (language button), `langlabel`. `scripts/coords_all.txt` prints them all.
+`coords` names: `minus`, `plus`, `boost`, `mode`, `profile` (also `dropdown`), `list` (the open profile list), `item0` … `item2` (the part of the open list each option takes), `dot0` … `dot3` (page dots of the shown page), `main.dot0` … `network.dot3` (of a given page), `fan`, `hub`, `timer`, `insideTemp`, `outsideTemp`, `insideHum`, `outsideHum`, `wifi`, `toppanel`, `brightpanel`, `slider`, `pct` (brightness text), `nightpanel`, `switch`, `startMinus`, `startPlus`, `endMinus`, `endPlus`, `startTime`, `endTime`, `lang` (language button), `langlabel`; network page: `netswitch`, `setupbtn`, `qrbox`, `qr`, `msgshade`, `msgbox`, `msgbtn0`, `msgbtn1`, and the labels `netssid`, `netstatus`, `nethint2`, `netapname`, `netcloses`, `netmode`, `nettime`, `netmsgtitle`. `scripts/coords_all.txt` prints them all.
 
 The program also prints what the screen does: `[stub]` lines for each call to the firmware's C++ side, `[input]` lines for the touches, and `[warn]` when an animation is waiting outside a page slide (it would only play during the next slide, since nothing drives LVGL's tick).
 
@@ -135,6 +153,7 @@ The firmware's C++ side is not compiled. `harness.c` and `shim.cpp` stand in for
 - `harness_touch_read_state()` in `harness.c` follows `touch_read_state()` in `src/main.cpp` (the touch controller, 20 ms release delay, the Rev 4 flip). The main loop of `harness.c` follows `loop()`: `lv_timer_handler()`, `GUI_process_navigation()`, `GUI_process_display_refresh()`, and every 5 ms `lv_indev_read()`.
 - `GUI_update_fan_speed_display_from_cpp()`, `GUI_update_mode_button_from_cpp()`, `GUI_update_temp_profile_display_from_cpp()`, `GUI_update_boost_timer_display()` and `GUI_apply_language__mode_button()` are copies of the ones in `src/comfoair/control_manager.cpp`.
 - The control manager itself (`control_manager_increase_fan_speed()` and the others) only prints a line: a click on minus, plus, BOOST, the mode button or a profile changes nothing on the screen by itself. The script sets the state it wants to show with the actions above.
+- The network view (`net`) stands for what `main.cpp` will fill from the Wi-Fi, portal and time code; the requests are only read and checked.
 - The `screen_*` functions (brightness, night mode, screen on/off, page and language hooks) keep their values in `harness.c` instead of the `ScreenManager` and NVS.
 - `stubs/Arduino.h` gives the UI sources `millis()` and `delay()`, which run on the simulated clock.
 

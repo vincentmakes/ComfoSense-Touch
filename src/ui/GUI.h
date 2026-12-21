@@ -58,6 +58,9 @@ extern lv_obj_t* GUI_Screen__settings;
 extern lv_obj_t*  GUI_Panel__settings__brightness;    // a drag starting here never changes page
 extern lv_obj_t*   GUI_Slider__settings__brightness;
 
+// Network screen (swipe left from the settings screen)
+extern lv_obj_t* GUI_Screen__network;
+
 
 // Screen-specific function declarations
 void GUI_initScreen__screen ();
@@ -65,8 +68,9 @@ void GUI_initScreenTexts__screen ();
 void GUI_initScreenStyles__screen ();
 void GUI_initScreen__advanced (void);
 void GUI_initScreen__settings (void);
+void GUI_initScreen__network (void);
 
-// Colours of the performance and settings screens
+// Colours of the performance, settings and network screens
 #define GUI_COLOR_PANEL      lv_color_make(0, 33, 56)
 #define GUI_COLOR_TRACK      lv_color_make(10, 58, 92)
 #define GUI_COLOR_SUPPLY     lv_color_make(0, 199, 255)
@@ -84,8 +88,16 @@ lv_obj_t* GUI_create_label(lv_obj_t* parent, const lv_font_t* font, lv_color_t c
 lv_obj_t* GUI_create_row(lv_obj_t* parent, int32_t gap, lv_flex_align_t cross);
 // Label with a text of the word list, registered with GUI_bind_text()
 lv_obj_t* GUI_create_label_tr(lv_obj_t* parent, const lv_font_t* font, lv_color_t color, GUI_StringId id);
-// Header of the performance and settings screens: title at (20, 16), page dots
+// Header of the performance, settings and network screens: title at (20, 16), page dots
 void GUI_create_header(lv_obj_t* screen, GUI_StringId title, int page);
+// On/off switch, GUI_SWITCH_W x GUI_SWITCH_H, in the panel colours, without
+// the theme's knob animation (no LVGL tick)
+#define GUI_SWITCH_W  56
+#define GUI_SWITCH_H  30
+lv_obj_t* GUI_create_switch(lv_obj_t* parent, int32_t x, int32_t y);
+// Button with round ends (radius h / 2) in one colour: no shadow, no padding,
+// no pressed zoom. The caller adds the label and the event.
+lv_obj_t* GUI_create_pill_button(lv_obj_t* parent, int32_t x, int32_t y, int32_t w, int32_t h, lv_color_t color);
 
 // Language (strings in i18n/strings.c). GUI_bind_text() sets the label to the
 // text and registers it (once, at boot; fixed table); GUI_apply_language()
@@ -95,9 +107,11 @@ void GUI_create_header(lv_obj_t* screen, GUI_StringId title, int page);
 void GUI_bind_text(lv_obj_t* label, GUI_StringId id);
 void GUI_apply_language(void);
 // Parts of GUI_apply_language(): main screen (screen.c), settings screen
-// (screen_settings.c), mode button (control_manager.cpp, which owns its state)
+// (screen_settings.c), network screen (screen_network.c), mode button
+// (control_manager.cpp, which owns its state)
 void GUI_apply_language__screen(void);
 void GUI_apply_language__settings(void);
+void GUI_apply_language__network(void);
 void GUI_apply_language__mode_button(void);
 // Main screen texts made from values, in the current language (screen.c).
 // They set the label only; the caller asks for the redraw.
@@ -191,6 +205,10 @@ void GUI_process_display_refresh(void);
 // Values for the performance screen (GUI_FanData_t, GUI_update_fan_data())
 #include "fan_data_view.h"
 
+// Network screen: view from the firmware, requests back (GUI_NetworkView_t,
+// GUI_update_network_view(), GUI_take_network_request())
+#include "network_view.h"
+
 // Brightness slider from the screen manager; call after ScreenManager::begin()
 void GUI_settings_init_brightness(void);
 // Night mode switch and hours from the screen manager; after ScreenManager::begin()
@@ -219,16 +237,20 @@ typedef enum {
     GUI_PAGE_MAIN = 0,
     GUI_PAGE_ADVANCED = 1,   // performance screen
     GUI_PAGE_SETTINGS = 2,
+    GUI_PAGE_NETWORK = 3,
     GUI_PAGE_COUNT
 } GUI_Page_t;
 // Ask for a page. False if it is already shown or asked for, or while a slide
-// runs. The screen is loaded by GUI_process_navigation().
+// runs. The screen is loaded by GUI_process_navigation(), as after a swipe
+// (the firmware shows NETWORK with it at the first start).
 bool GUI_request_page(GUI_Page_t page);
 // From the touch callback: the page `step` (+1 next, -1 previous) away from
 // the shown (or already asked for) page. False if there is none.
 bool GUI_request_page_step(int step);
 // From loop(), right after lv_timer_handler()
 void GUI_process_navigation(void);
+// The network page was left (GUI_Navigation.c): its message is hidden
+void GUI_network_page_left(void);
 // A press at (x, y) on the active screen hits an object flagged
 // LV_OBJ_FLAG_USER_1 (brightness panel and slider): no swipe for that press
 bool GUI_swipe_blocked_at(int32_t x, int32_t y);

@@ -1,0 +1,62 @@
+# NETWORK page in each state of the design (design/network-setup/screen):
+# run with RUNFLAGS="--lang=XX" for each language. Fit and glyph checks in
+# every state; the two messages are opened with a tap on the switch.
+1000 mem boot
+1000 call sample_state
+1000 call goto network
+1010 page network
+# Wi-Fi connected, portal closed (idle)
+1010 call net zero on=1 state=3 ssid=MyHome ap=ComfoSense-A1B2 pass=7KQ4-MXWP addr=192.168.4.1 time=1
+1020 shot network-idle.ppm
+1020 fitcheck
+1020 glyphcheck
+# Portal open with QR code and "Closes in 9 min"
+1030 call net portal=1 stop=1 min=9
+1040 mem portal open
+1040 shot network-portal.ppm
+1040 fitcheck
+1040 netshown qr 1
+1040 netshown setupbtn 1
+# First start: no STOP, no "Closes in", the page is held
+1050 call net on=1 state=1 ssid= portal=1 stop=0 min=0 time=2
+1060 shot network-first.ppm
+1060 fitcheck
+1060 netshown setupbtn 0
+1060 holds 1
+# Wi-Fi off
+1070 call net on=0 state=0 ssid=MyHome portal=0 stop=1 time=2
+1080 shot network-off.ppm
+1080 fitcheck
+1080 holds 0
+# Wi-Fi on, no network set
+1090 call net on=1 state=1 ssid= time=0
+1100 shot network-notset.ppm
+1100 fitcheck
+# Message "Turn Wi-Fi off?" (tap on the switch)
+1110 call net on=1 state=3 ssid=MyHome time=1
+1120 touch 423 76
+1140 release
+1200 netmsg off
+1200 shot network-dialog.ppm
+1200 fitcheck
+1200 glyphcheck
+1200 netswitch 1
+1200 netreq none
+1210 touch 155 332
+1230 release
+1300 netmsg none
+1300 netreq none
+# Remote client: the switch dimmed, the tap explains
+1310 call net client=1 locked=1
+1320 shot network-client.ppm
+1320 fitcheck
+1330 touch 423 76
+1350 release
+1400 netmsg client
+1400 netreq none
+1400 shot network-client-dialog.ppm
+1400 fitcheck
+1400 glyphcheck
+1400 scrollcheck
+1400 mem end
+1400 end

@@ -9,7 +9,8 @@
  * loop_once() follows loop() there, and the stand-ins below (control_manager_*,
  * screen_*, GUI_update_*_from_cpp, GUI_update_boost_timer_display) follow the
  * firmware's C++ side (src/main.cpp, src/comfoair/control_manager.cpp,
- * src/screen/screen_manager.cpp). The compiler cannot check them against it:
+ * src/screen/screen_manager.cpp); net_view below stands for the network
+ * view main.cpp fills (GUI_update_network_view(), GUI_take_network_request()). The compiler cannot check them against it:
  * when that code changes, change them too.
  *
  * Time is simulated: each main-loop pass is 1 ms. As in the firmware, the
@@ -156,6 +157,37 @@ void GUI_update_boost_timer_display(int minutes_remaining) {
     lv_obj_invalidate(GUI_Label__screen__boosttimer);
 }
 
+/* ---- network view (main.cpp fills it from the Wi-Fi, portal and time code) ---- */
+static GUI_NetworkView_t net_view;
+static const char* const net_req_names[] = { "none", "wifi_on", "wifi_off", "start", "stop" };
+/* "net key=value ...": changes the given fields of the view and hands it over.
+ * Keys: on locked state(0-3) ssid portal stop min ap pass addr client time(0-2);
+ * ssid= (nothing after =) is "". "net zero" starts from the zeroed view. */
+static bool net_set(const char* args) {
+    char buf[256]; snprintf(buf, sizeof buf, "%s", args);
+    for (char* tok = strtok(buf, " "); tok; tok = strtok(NULL, " ")) {
+        if (!strcmp(tok, "zero")) { memset(&net_view, 0, sizeof net_view); continue; }
+        char* eq = strchr(tok, '=');
+        if (!eq) return false;
+        *eq = 0; const char* v = eq + 1; int n = atoi(v);
+        if (!strcmp(tok, "on")) net_view.wifi_on = n != 0;
+        else if (!strcmp(tok, "locked")) net_view.wifi_locked = n != 0;
+        else if (!strcmp(tok, "state")) net_view.wifi_state = (uint8_t)n;
+        else if (!strcmp(tok, "ssid")) snprintf(net_view.ssid, sizeof net_view.ssid, "%s", v);
+        else if (!strcmp(tok, "portal")) net_view.portal_open = n != 0;
+        else if (!strcmp(tok, "stop")) net_view.portal_can_stop = n != 0;
+        else if (!strcmp(tok, "min")) net_view.portal_minutes_left = (uint16_t)n;
+        else if (!strcmp(tok, "ap")) snprintf(net_view.ap_name, sizeof net_view.ap_name, "%s", v);
+        else if (!strcmp(tok, "pass")) snprintf(net_view.ap_pass, sizeof net_view.ap_pass, "%s", v);
+        else if (!strcmp(tok, "addr")) snprintf(net_view.portal_addr, sizeof net_view.portal_addr, "%s", v);
+        else if (!strcmp(tok, "client")) net_view.client_mode = n != 0;
+        else if (!strcmp(tok, "time")) net_view.time_source = (uint8_t)n;
+        else return false;
+    }
+    GUI_update_network_view(&net_view);
+    return true;
+}
+
 /* ---- frame buffer ---- */
 static uint16_t fb[480 * 480];
 static int flushes = 0;
@@ -224,11 +256,12 @@ static unsigned long anim_warnings = 0;
 static uint32_t last_tick = 0;
 static unsigned long tick_moves = 0;
 
-static lv_obj_t* const* const screens[3] = { &GUI_Screen__screen, &GUI_Screen__advanced, &GUI_Screen__settings };
-static const char* const page_names[3] = { "main", "performance", "settings" };
+#define PAGES 4
+static lv_obj_t* const* const screens[PAGES] = { &GUI_Screen__screen, &GUI_Screen__advanced, &GUI_Screen__settings, &GUI_Screen__network };
+static const char* const page_names[PAGES] = { "main", "performance", "settings", "network" };
 
 static bool slide_anim_running(void) {
-    for (int i = 0; i < 3; i++) if (*screens[i] && lv_anim_get(*screens[i], NULL)) return true;
+    for (int i = 0; i < PAGES; i++) if (*screens[i] && lv_anim_get(*screens[i], NULL)) return true;
     return false;
 }
 
@@ -258,12 +291,12 @@ static void loop_once(void) {
 }
 
 static int page_index(const char* name) {
-    for (int i = 0; i < 3; i++) if (!strcmp(name, page_names[i])) return i;
+    for (int i = 0; i < PAGES; i++) if (!strcmp(name, page_names[i])) return i;
     return -1;
 }
 static const char* page_name(void) {
     lv_obj_t* a = lv_screen_active();
-    for (int i = 0; i < 3; i++) if (a == *screens[i]) return page_names[i];
+    for (int i = 0; i < PAGES; i++) if (a == *screens[i]) return page_names[i];
     return "?";
 }
 
@@ -408,6 +441,22 @@ static lv_obj_t* page_dot(lv_obj_t* scr, int n) {
         if (lv_obj_get_x(dots[b]) < lv_obj_get_x(dots[a])) { lv_obj_t* t = dots[a]; dots[a] = dots[b]; dots[b] = t; }
     return n < k ? dots[n] : NULL;
 }
+/* Network screen objects (static in screen_network.c), found by the tree:
+ * the message is the screen's last child (shade > box > title, body, two
+ * buttons); the setup button is the screen's first lv_button */
+static lv_obj_t* net_shade(void) { return GUI_Screen__network ? lv_obj_get_child(GUI_Screen__network, -1) : NULL; }
+static lv_obj_t* net_msg_button(int i) {
+    lv_obj_t* sh = net_shade(); lv_obj_t* box = sh ? lv_obj_get_child(sh, 0) : NULL;
+    return box ? lv_obj_get_child(box, 2 + i) : NULL;
+}
+static lv_obj_t* net_qr(void) { return find_class(GUI_Screen__network, &lv_qrcode_class); }
+/* none, off (Turn Wi-Fi off?) or client (Wi-Fi stays on) */
+static const char* net_msg_kind(void) {
+    lv_obj_t* sh = net_shade();
+    if (!sh || lv_obj_has_flag(sh, LV_OBJ_FLAG_HIDDEN)) return "none";
+    return lv_obj_has_flag(net_msg_button(1), LV_OBJ_FLAG_HIDDEN) ? "client" : "off";
+}
+
 static lv_obj_t* open_list(void) {
     lv_obj_t* list = lv_dropdown_is_open(GUI_Dropdown__screen__modedropdown) ? lv_dropdown_get_list(GUI_Dropdown__screen__modedropdown) : NULL;
     return list && obj_shown(list) ? list : NULL;
@@ -442,6 +491,37 @@ static lv_obj_t* named(const char* n) {
     if (!strcmp(n, "endTime")) return night_child(&lv_label_class, &font_1, 1);
     if (!strcmp(n, "lang")) { lv_obj_t* l = find_lang_label(GUI_Screen__settings); return l ? lv_obj_get_parent(l) : NULL; }
     if (!strcmp(n, "langlabel")) return find_lang_label(GUI_Screen__settings);
+    if (!strcmp(n, "dimnote")) {   /* the note of the brightness panel while dimming is not available */
+        lv_obj_t* p = GUI_Panel__settings__brightness;
+        for (uint32_t i = 0; p && i < lv_obj_get_child_count(p); i++) {
+            lv_obj_t* o = lv_obj_get_child(p, i);
+            if (lv_obj_check_type(o, &lv_label_class) && lv_label_get_text(o) == GUI_tr(GUI_STR_DIMMING_OFF_NOTE)) return o;
+        }
+        return NULL;
+    }
+    if (!strcmp(n, "netswitch")) return find_class(GUI_Screen__network, &lv_switch_class);
+    if (!strcmp(n, "setupbtn")) return find_class(GUI_Screen__network, &lv_button_class);
+    if (!strcmp(n, "qr")) return net_qr();
+    if (!strcmp(n, "qrbox")) { lv_obj_t* q = net_qr(); return q ? lv_obj_get_parent(q) : NULL; }
+    if (!strcmp(n, "msgshade")) return net_shade();
+    if (!strcmp(n, "msgbox")) { lv_obj_t* sh = net_shade(); return sh ? lv_obj_get_child(sh, 0) : NULL; }
+    if (!strcmp(n, "msgbtn0")) return net_msg_button(0);
+    if (!strcmp(n, "msgbtn1")) return net_msg_button(1);
+    /* labels of the network panels, by their place in the tree (screen_network.c):
+     * screen: title, 4 dots, WI-FI, SETUP, OPERATION panel, message */
+    if (GUI_Screen__network && !strncmp(n, "net", 3)) {
+        lv_obj_t* wifi = lv_obj_get_child(GUI_Screen__network, 1 + GUI_PAGE_COUNT);
+        lv_obj_t* setup = lv_obj_get_child(GUI_Screen__network, 2 + GUI_PAGE_COUNT);
+        lv_obj_t* oper = lv_obj_get_child(GUI_Screen__network, 3 + GUI_PAGE_COUNT);
+        if (!strcmp(n, "netssid")) return lv_obj_get_child(wifi, 3);
+        if (!strcmp(n, "netstatus")) return lv_obj_get_child(wifi, 5);
+        if (!strcmp(n, "nethint2")) return lv_obj_get_child(lv_obj_get_child(setup, 2), 1);
+        if (!strcmp(n, "netapname")) return lv_obj_get_child(lv_obj_get_child(setup, 3), 2);
+        if (!strcmp(n, "netcloses")) return lv_obj_get_child(lv_obj_get_child(setup, 3), 8);
+        if (!strcmp(n, "netmode")) return lv_obj_get_child(oper, 2);
+        if (!strcmp(n, "nettime")) return lv_obj_get_child(oper, 4);
+        if (!strcmp(n, "netmsgtitle")) return lv_obj_get_child(lv_obj_get_child(net_shade(), 0), 0);
+    }
     /* dotN: page dot N of the shown page; PAGE.dotN: of that page */
     const char* dot = strstr(n, "dot");
     if (dot && dot[3] >= '0' && dot[3] < '0' + GUI_PAGE_COUNT && !dot[4]) {
@@ -458,11 +538,14 @@ static lv_obj_t* named(const char* n) {
 /* Names "coords all" reports, in this order */
 static const char* const coord_names[] = {
     "minus", "plus", "boost", "mode", "profile", "list", "item0", "item1", "item2",
-    "main.dot0", "main.dot1", "main.dot2", "performance.dot0", "performance.dot1", "performance.dot2",
-    "settings.dot0", "settings.dot1", "settings.dot2",
+    "main.dot0", "main.dot1", "main.dot2", "main.dot3",
+    "performance.dot0", "performance.dot1", "performance.dot2", "performance.dot3",
+    "settings.dot0", "settings.dot1", "settings.dot2", "settings.dot3",
+    "network.dot0", "network.dot1", "network.dot2", "network.dot3",
     "fan", "hub", "timer", "insideTemp", "outsideTemp", "insideHum", "outsideHum", "wifi", "toppanel",
     "brightpanel", "slider", "pct", "nightpanel", "switch", "startMinus", "startPlus", "endMinus", "endPlus",
     "startTime", "endTime", "lang", "langlabel",
+    "netswitch", "setupbtn", "qrbox", "qr", "msgshade", "msgbox", "msgbtn0", "msgbtn1",
 };
 
 /* [coords] NAME X Y W H EXT: the object's rectangle and its extended click
@@ -557,22 +640,34 @@ static int fit_label(lv_obj_t* l, const char* screen) {
         if (inset > 0 && x2_max > bc.x2 - inset) x2_max = bc.x2 - inset;
     }
     const lv_font_t* f = lv_obj_get_style_text_font(l, 0);
-    int tw = text_w(t, f, lv_obj_get_style_text_letter_space(l, 0));
+    /* a text that wraps (fixed width): its lines fit the width; it ends 12 px
+     * above its box's bottom and 8 px above what lies under it (the mock's
+     * limits for the setup hints and the message body) */
+    bool wrap = lv_label_get_long_mode(l) == LV_LABEL_LONG_WRAP && lv_obj_get_style_width(l, 0) != LV_SIZE_CONTENT;
+    int tw = wrap ? (int)lv_obj_get_content_width(l) : text_w(t, f, lv_obj_get_style_text_letter_space(l, 0));
     bool ok = a.x1 >= x1_min && a.x2 <= x2_max;
     char why[200] = "";
     if (!ok) snprintf(why, sizeof why, "outside its box x %d..%d", x1_min, x2_max);
     /* label narrower than its text (fixed width): would wrap or clip */
-    {
+    if (!wrap) {
         int32_t cw = lv_obj_get_content_width(l);
         if (cw < tw) { ok = false; snprintf(why + strlen(why), sizeof why - strlen(why), " text %d px > label %d px", tw, (int)cw); }
+    } else {
+        lv_point_t sz;
+        lv_text_get_size(&sz, t, f, lv_obj_get_style_text_letter_space(l, 0), lv_obj_get_style_text_line_space(l, 0),
+                         lv_obj_get_content_width(l), LV_TEXT_FLAG_NONE);
+        if (sz.y > lv_obj_get_content_height(l)) { ok = false; snprintf(why + strlen(why), sizeof why - strlen(why), " text %d px high > label %d px", (int)sz.y, (int)lv_obj_get_content_height(l)); }
+        if (a.y2 > bc.y2 - 12) { ok = false; snprintf(why + strlen(why), sizeof why - strlen(why), " ends at y %d, less than 12 px above its box (%d)", (int)a.y2, (int)bc.y2); }
     }
     lv_obj_t* sp = lv_obj_get_parent(self);
     for (uint32_t i = 0; sp && i < lv_obj_get_child_count(sp); i++) {
         lv_obj_t* o = lv_obj_get_child(sp, i);
         if (o == self || !obj_shown(o)) continue;
         lv_area_t b; lv_obj_get_coords(o, &b);
-        bool vert = !(b.y2 < sc.y1 || b.y1 > sc.y2);
-        bool horiz = !(b.x2 + 4 < sc.x1 || b.x1 > sc.x2 + 4);
+        /* 8 px from the QR code (mock), 4 px from anything else */
+        int gap = lv_obj_get_child_count(o) == 1 && lv_obj_check_type(lv_obj_get_child(o, 0), &lv_qrcode_class) ? 8 : 4;
+        bool vert = !(b.y2 < sc.y1 || b.y1 > sc.y2 + (wrap ? 8 : 0));
+        bool horiz = !(b.x2 + gap < sc.x1 || b.x1 > sc.x2 + gap);
         /* a full-size background box (same size as the parent) is not a neighbour */
         if (lv_obj_get_width(o) >= lv_obj_get_width(sp) - 1) continue;
         if (vert && horiz) {
@@ -590,7 +685,12 @@ static int fit_label(lv_obj_t* l, const char* screen) {
  * language button. Numbers and units alone are the same everywhere. */
 static bool language_text(lv_obj_t* l) {
     if (l == GUI_Label__screen__filter || l == GUI_Label__screen__date || l == GUI_Label__screen__autolabel) return true;
+    /* the network screen: every text (word list, composed lines, names) */
+    if (GUI_Screen__network && lv_obj_get_screen(l) == GUI_Screen__network) return true;
     const char* t = lv_label_get_text(l);
+    /* "--" (no time source) is in the word list, but it is no word: the
+     * performance tiles' "--" are not checked */
+    if (!strcmp(t, GUI_tr(GUI_STR_NET_TIME_NONE))) return false;
     for (int id = 0; id < GUI_STR_COUNT; id++) if (!strcmp(t, GUI_tr((GUI_StringId)id))) return true;
     for (int i = 0; i < GUI_LANG_COUNT; i++) if (!strcmp(t, GUI_lang_name((GUI_Lang)i))) return true;
     return false;
@@ -749,7 +849,7 @@ int main(int argc, char** argv) {
             else if (!strcmp(arg, "mode_unknown")) { mode_button_shown = -1; show_mode_button_text(); GUI_request_display_refresh(); }
             else if (!strncmp(arg, "goto ", 5)) {
                 int p = page_index(arg + 5);
-                if (p < 0) { fprintf(stderr, "script:%d: goto main|performance|settings\n", ln); return 1; }
+                if (p < 0) { fprintf(stderr, "script:%d: goto main|performance|settings|network\n", ln); return 1; }
                 if (!goto_page(p)) { printf("[check] t=%lu goto %s refused (slide running): FAIL\n", now_ms, arg + 5); failures++; }
             }
             else if (!strcmp(arg, "fan_data")) fan_data(true);
@@ -783,6 +883,9 @@ int main(int argc, char** argv) {
                 ntm_start = (uint16_t)s; ntm_end = (uint16_t)e; init_night();
             }
             else if (!strncmp(arg, "bri ", 4)) { bri = (uint8_t)atoi(arg + 4); init_brightness(); GUI_request_display_refresh(); }
+            else if (!strncmp(arg, "net ", 4)) {   /* net key=value ...: the network view (see net_set) */
+                if (!net_set(arg + 4)) { fprintf(stderr, "script:%d: net key=value ...\n", ln); return 1; }
+            }
             else if (!strncmp(arg, "wifi ", 5)) {   /* wifi -1..3, as WiFi::updateWiFiIcon() would */
                 if (GUI_set_wifi_level(atoi(arg + 5))) GUI_request_display_refresh();
             }
@@ -900,7 +1003,7 @@ int main(int argc, char** argv) {
         } else if (!strcmp(cmd, "fitcheck")) {   /* every shown label of the three screens, the dropdown */
             int fails = 0;
             printf("[fitcheck] t=%lu language %s\n", now_ms, GUI_lang_code(GUI_get_lang()));
-            for (int i = 0; i < 3; i++) if (*screens[i]) fails += fit_tree(*screens[i], page_names[i]);
+            for (int i = 0; i < PAGES; i++) if (*screens[i]) fails += fit_tree(*screens[i], page_names[i]);
             fails += fit_dropdown();
             /* the value texts in every state: mode button, filter line, date */
             int saved_mode = mode_button_shown;
@@ -915,7 +1018,7 @@ int main(int argc, char** argv) {
             if (fails) failures++;
         } else if (!strcmp(cmd, "glyphcheck")) {   /* glyphcheck: every label, dropdown, all months, all strings */
             int fails = 0, n = 0;
-            for (int i = 0; i < 3; i++) if (*screens[i]) fails += glyph_tree(*screens[i], page_names[i], &n);
+            for (int i = 0; i < PAGES; i++) if (*screens[i]) fails += glyph_tree(*screens[i], page_names[i], &n);
             fails += glyph_tree(lv_layer_top(), "top layer", &n);
             /* each text of the word list against each font that shows translated text */
             const lv_font_t* fonts[3] = { &defaultsmall_1, &largebold_1, &GUI_font_montserrat_14 };
@@ -944,7 +1047,9 @@ int main(int argc, char** argv) {
             lv_obj_t* o = !strcmp(on, "langbtn") ? named("langlabel") : !strcmp(on, "mode") ? GUI_Label__screen__autolabel
                         : !strcmp(on, "boost") ? GUI_Label__screen__labelboost : !strcmp(on, "timer") ? GUI_Label__screen__boosttimer
                         : !strcmp(on, "filter") ? GUI_Label__screen__filter : !strcmp(on, "date") ? GUI_Label__screen__date : NULL;
-            const char* got = o ? lv_label_get_text(o) : "?";
+            if (!o) o = named(on);   /* any named label, or a button's label */
+            if (o && lv_obj_check_type(o, &lv_button_class) && lv_obj_get_child_count(o) > 0) o = lv_obj_get_child(o, 0);
+            const char* got = o && lv_obj_check_type(o, &lv_label_class) ? lv_label_get_text(o) : "?";
             if (!strcmp(on, "dropdown")) got = lv_dropdown_get_options(GUI_Dropdown__screen__modedropdown);
             if (!strcmp(on, "ddsel")) { static char sel[32]; lv_dropdown_get_selected_str(GUI_Dropdown__screen__modedropdown, sel, sizeof sel); got = sel; }
             bool ok = !strcmp(got, want);
@@ -956,6 +1061,55 @@ int main(int argc, char** argv) {
             bool shown = list && obj_shown(list);
             bool ok = open == (atoi(arg) != 0) && shown == open;
             printf("[check] t=%lu dropdown open %d, list shown %d, expected %d: %s\n", now_ms, open, shown, atoi(arg), ok ? "ok" : "FAIL");
+            if (!ok) failures++;
+        } else if (!strcmp(cmd, "netreq")) {   /* netreq NAME: takes the screen's request (as loop()), checks it */
+            GUI_NetRequest_t r = GUI_take_network_request();
+            const char* got = (int)r >= 0 && (int)r < 5 ? net_req_names[r] : "?";
+            bool ok = !strcmp(got, arg);
+            printf("[check] t=%lu network request %s, expected %s: %s\n", now_ms, got, arg, ok ? "ok" : "FAIL");
+            if (!ok) failures++;
+        } else if (!strcmp(cmd, "netmsg")) {   /* netmsg none|off|client: the message shown */
+            bool ok = !strcmp(net_msg_kind(), arg);
+            printf("[check] t=%lu network message %s, expected %s: %s\n", now_ms, net_msg_kind(), arg, ok ? "ok" : "FAIL");
+            if (!ok) failures++;
+        } else if (!strcmp(cmd, "netswitch")) {   /* netswitch 0|1: the Wi-Fi switch shows off / on */
+            lv_obj_t* sw = named("netswitch");
+            int on = sw ? lv_obj_has_state(sw, LV_STATE_CHECKED) : -1;
+            bool ok = on == atoi(arg);
+            printf("[check] t=%lu network switch %d, expected %d: %s\n", now_ms, on, atoi(arg), ok ? "ok" : "FAIL");
+            if (!ok) failures++;
+        } else if (!strcmp(cmd, "netshown")) {   /* netshown OBJ 0|1: a named object is shown (no hidden parent) */
+            char on[16] = ""; int want = -1;
+            sscanf(arg, "%15s %d", on, &want);
+            lv_obj_t* o = named(on);
+            int shown = o ? obj_shown(o) : -1;
+            bool ok = shown == want;
+            printf("[check] t=%lu %s shown %d, expected %d: %s\n", now_ms, on, shown, want, ok ? "ok" : "FAIL");
+            if (!ok) failures++;
+        } else if (!strcmp(cmd, "maxlines")) {   /* maxlines OBJ N: a shown label inside its parent, at most N lines */
+            char on[16] = ""; int most = 0;
+            sscanf(arg, "%15s %d", on, &most);
+            lv_obj_t* o = named(on);
+            bool ok = o && obj_shown(o) && lv_obj_check_type(o, &lv_label_class);
+            int lines = 0, w = 0;
+            lv_area_t a = { 0, 0, 0, 0 }, pa = { 0, 0, 0, 0 };
+            if (ok) {
+                lv_obj_update_layout(o);
+                const lv_font_t* fnt = lv_obj_get_style_text_font(o, 0);
+                int32_t ls = lv_obj_get_style_text_line_space(o, 0);
+                lv_point_t sz;
+                lv_text_get_size(&sz, lv_label_get_text(o), fnt, 0, ls, lv_obj_get_content_width(o), LV_TEXT_FLAG_NONE);
+                lines = (int)((sz.y + ls) / (lv_font_get_line_height(fnt) + ls));
+                w = text_w(lv_label_get_text(o), fnt, 0);
+                lv_obj_get_coords(o, &a); lv_obj_get_coords(lv_obj_get_parent(o), &pa);
+                ok = lines <= most && a.x1 >= pa.x1 && a.x2 <= pa.x2 && a.y1 >= pa.y1 && a.y2 <= pa.y2;
+            }
+            printf("[check] t=%lu %s: %d line(s) (one line would be %d px), (%d,%d)-(%d,%d) in (%d,%d)-(%d,%d), at most %d lines inside its panel: %s\n",
+                   now_ms, on, lines, w, (int)a.x1, (int)a.y1, (int)a.x2, (int)a.y2, (int)pa.x1, (int)pa.y1, (int)pa.x2, (int)pa.y2, most, ok ? "ok" : "FAIL");
+            if (!ok) failures++;
+        } else if (!strcmp(cmd, "holds")) {   /* holds 0|1: GUI_network_holds_page() */
+            bool ok = GUI_network_holds_page() == (atoi(arg) != 0);
+            printf("[check] t=%lu network holds page %d, expected %d: %s\n", now_ms, GUI_network_holds_page(), atoi(arg), ok ? "ok" : "FAIL");
             if (!ok) failures++;
         } else if (!strcmp(cmd, "end")) {
             break;

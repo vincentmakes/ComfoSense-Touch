@@ -1,4 +1,4 @@
-# Rectangles of the pressable objects (and a few others) of the three pages,
+# Rectangles of the pressable objects (and a few others) of the four pages,
 # one line each: "[coords] NAME X Y W H EXT". Then the open profile list and
 # its three options.
 1000 call sample_state

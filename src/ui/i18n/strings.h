@@ -71,13 +71,46 @@ typedef enum {
     GUI_STR_IP_ADDRESS,
     GUI_STR_WIFI,
     GUI_STR_CONNECTED,
-    GUI_STR_NOT_CONNECTED,
+    GUI_STR_NOT_CONNECTED,     // also the network screen's status row
+    // Network screen
+    GUI_STR_NETWORK,
+    GUI_STR_NET_WIFI,           // panel title
+    GUI_STR_NET_NAME,           // row: network name
+    GUI_STR_NET_STATUS,         // row; values GUI_STR_CONNECTED / NOT_CONNECTED / NET_WIFI_OFF
+    GUI_STR_NET_WIFI_OFF,
+    GUI_STR_NET_NOT_SET,        // no network name stored
+    GUI_STR_NET_SETUP,          // panel title
+    GUI_STR_NET_START,          // setup portal button
+    GUI_STR_NET_STOP,
+    GUI_STR_NET_SETUP_HINT,
+    GUI_STR_NET_SETUP_HINT2,    // format, %s = setup Wi-Fi name (GUI_format_setup_hint())
+    GUI_STR_NET_JOIN,
+    GUI_STR_NET_PASSWORD,
+    GUI_STR_NET_OPEN,
+    GUI_STR_NET_CLOSES_IN,      // format, %d = minutes (GUI_format_closes_in())
+    GUI_STR_NET_OPERATION,      // panel title
+    GUI_STR_NET_MODE_ROW,
+    GUI_STR_NET_MODE_BRIDGE,
+    GUI_STR_NET_MODE_CLIENT,
+    GUI_STR_NET_TIME_ROW,
+    GUI_STR_NET_TIME_INTERNET,
+    GUI_STR_NET_TIME_UNIT,
+    GUI_STR_NET_TIME_NONE,
+    GUI_STR_NET_OFF_TITLE,      // message "Turn Wi-Fi off?"
+    GUI_STR_NET_OFF_BODY,
+    GUI_STR_NET_CANCEL,
+    GUI_STR_NET_TURN_OFF,
+    GUI_STR_NET_CLIENT_TITLE,   // message "Wi-Fi stays on" (remote client)
+    GUI_STR_NET_CLIENT_BODY,
+    GUI_STR_NET_OK,
     GUI_STR_COUNT
 } GUI_StringId;
 
 // Buffer sizes for the formatters (bytes, with the terminating zero)
 #define GUI_FILTER_LINE_MAX   48
 #define GUI_DATE_MAX          32
+#define GUI_SETUP_HINT_MAX    96    // with a 32-byte Wi-Fi name
+#define GUI_CLOSES_IN_MAX     32
 
 // Language codes: en de fr it nl es. Unknown or NULL: English.
 GUI_Lang GUI_lang_from_code(const char* code);
@@ -112,6 +145,13 @@ int GUI_format_filter_line_lang(GUI_Lang lang, char* buf, size_t n, int days);
 // digits, as strftime("%d") printed it before.
 int GUI_format_date(char* buf, size_t n, int day, int month_1_12, int year);
 int GUI_format_date_lang(GUI_Lang lang, char* buf, size_t n, int day, int month_1_12, int year);
+
+// Network screen: "START opens the Wi-Fi ComfoSense-A1B2 for 10 minutes."
+// and "Closes in 9 min"
+int GUI_format_setup_hint(char* buf, size_t n, const char* ap_name);
+int GUI_format_setup_hint_lang(GUI_Lang lang, char* buf, size_t n, const char* ap_name);
+int GUI_format_closes_in(char* buf, size_t n, int minutes);
+int GUI_format_closes_in_lang(GUI_Lang lang, char* buf, size_t n, int minutes);
 
 #ifdef __cplusplus
 }
