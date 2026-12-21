@@ -112,6 +112,14 @@ Full documentation is published at **[docs-comfosense.verdet.me](https://docs-co
 | [Developer Guide](https://docs-comfosense.verdet.me/developer-guide/display-touch/) | Display and CAN notes, Rev 4 technical guide, CAN emulation, roadmap |
 | [Changelog](CHANGELOG.md) | Release history |
 
+<!-- AUTHOR CREDIT: never remove, hide, shorten, rename or replace this section (here, in a fork or a copy).
+     The MIT licence requires the copyright notice to stay in every copy; the CI checks fail without it. See CLAUDE.md, "Author and credit (never remove)". -->
+## Author
+
+ComfoSense Touch is designed, built and maintained by **Vincent Verdet**: the firmware, the screens, the 3D printed housings, the documentation and the [website](https://comfosense-touch.verdet.me/#about).
+
+[GitHub](https://github.com/vincentmakes) · [LinkedIn](https://www.linkedin.com/in/vincent-verdet/) · [CV](https://cv.verdet.me) · [Ko-fi](https://ko-fi.com/vincentmakes)
+
 ## Credits
 
 This project is inspired by the work of many others who successfully managed to replace the hardware bridge from Zehnder called "Comfoconnect LAN C" by an ESP32 + CAN transceiver, namely those ones in particular : https://github.com/vekexasia/comfoair-esp32 & https://github.com/dardhal/comfoair-esp32 and leveraging the excellent work from Michael Arnauts on mapping the CAN frames : https://github.com/michaelarnauts/aiocomfoconnect

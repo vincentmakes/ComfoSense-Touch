@@ -820,6 +820,77 @@ html:not(.js) .feature-list::before {
   height: 16px;
 }
 
+/* ---------- about (the author, #about) ---------- */
+/* Photo and links left, text right; one column below 860 px. */
+.about-split {
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr);
+  gap: 64px;
+  align-items: start;
+}
+
+.about-photo-link {
+  display: block;
+  border-radius: var(--r-lg);
+}
+
+.about-photo {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: var(--r-lg);
+  border: 1px solid var(--border-1);
+  box-shadow: var(--shadow-card);
+}
+
+.about-links {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  margin: 24px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.about-links a {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14.5px;
+  font-weight: 600;
+}
+
+.about-links svg {
+  width: 18px;
+  height: 18px;
+}
+
+.about-body p {
+  margin: 18px 0 0;
+  max-width: 64ch;
+  font-size: 17px;
+  color: var(--text-2);
+}
+
+.about-body p:first-of-type { margin-top: 22px; }
+.about-body strong { color: var(--text-1); }
+.about-body a { font-weight: 500; }
+
+/* Footer line "Made by ..." (both pages; the footer is always dark) */
+.footer-made a {
+  color: var(--dark-text-2);
+  text-decoration: underline;
+  text-decoration-color: rgba(164, 183, 197, 0.4);
+  text-underline-offset: 3px;
+}
+
+.footer-made a:hover {
+  color: #ffffff;
+}
+
 /* ---------- install page (install/index.html) ---------- */
 /* Same parts as the main page (.hero, .frule, .steps, .btn); these
    rules only set the sizes of its title and the install messages. */
@@ -902,6 +973,7 @@ ewt-no-port-picked-dialog {
   .hero-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 480px); gap: 32px; }
 
   .screens-split { gap: 48px; }
+  .about-split { grid-template-columns: 220px minmax(0, 1fr); gap: 40px; }
 
   .hairline { grid-template-columns: repeat(2, 1fr); }
   .split-2 { gap: 48px; }
@@ -955,6 +1027,11 @@ ewt-no-port-picked-dialog {
 
   .hairline { grid-template-columns: minmax(0, 1fr); }
   .cell { padding: 26px 22px; }
+
+  .about-split { grid-template-columns: minmax(0, 1fr); gap: 32px; }
+  .about-photo-link { max-width: 220px; }
+  .about-links { flex-direction: row; flex-wrap: wrap; gap: 12px 20px; margin-top: 20px; }
+  .about-body p { font-size: 16px; }
 
   .faq-head { margin-top: 44px; }
   .faq-item summary { padding: 18px 20px; font-size: 16px; }

@@ -24,9 +24,9 @@
 //     hero-markers-<page>-1440 (hero viewer with the named markers, the
 //     picture as wide as the viewer and every label),
 //     devices-1440, features-1440 (every reveal-on-scroll card shown),
-//     faq-1440 (all questions open), bar-1081, phone-hero-390,
-//     phone-menu-390 (phone menu open), footer-1440, and dark-* versions of
-//     hero and FAQ;
+//     faq-1440 (all questions open), about-1440 (the author), bar-1081,
+//     phone-hero-390, phone-menu-390 (phone menu open), phone-about-390,
+//     footer-1440, and dark-* versions of hero, FAQ and About;
 //   - fails (exit 1, one line per problem) on: a console error or page
 //     error, a request to another host, not exactly one <h1>, <html lang>
 //     not the language, a page wider than the window (1440, 1200, 1081,
@@ -36,7 +36,7 @@
 //     hero viewer; on the English page itself only the cut check), the hero and
 //     Screens viewers not showing the screen in the language (texture or
 //     still), the spoken hint of BOOST (device demo) not from the page's
-//     table.
+//     table, the author's photo in the About section not loaded (500 px).
 // Without WebGL the viewers show their stills: the checks of the drawn
 // screen are then made on the still's address.
 const http = require('http');
@@ -337,6 +337,18 @@ async function layoutChecks(page, label) {
     const r = document.querySelector(q).getBoundingClientRect();
     return { x: r.left + window.scrollX, y: r.top + window.scrollY, width: r.width, height: r.height };
   }, sel);
+  // the About section (the author): its photo loaded (lazy, so scrolled to first), then the picture
+  const aboutShot = async (page, name) => {
+    await page.locator('#about').scrollIntoViewIfNeeded();
+    const photo = await page.evaluate(async () => {
+      const img = document.querySelector('#about img.about-photo');
+      if (!img) return 0;
+      for (let i = 0; i < 100 && !(img.complete && img.naturalWidth); i++) await new Promise((r) => setTimeout(r, 50));
+      return img.naturalWidth;
+    });
+    if (photo !== 500) fail(`${name}: the author's photo in #about is not loaded (natural width ${photo}, expected 500)`);
+    await shot(page, name, { clip: await pageBox(page, '#about'), fullPage: true });
+  };
 
   // ---------- desktop, light
   if (!INSTALL) {
@@ -458,6 +470,7 @@ async function layoutChecks(page, label) {
     // FAQ: every question open
     await page.evaluate(() => document.querySelectorAll('[data-faq] details').forEach((d) => { d.open = true; }));
     await shot(page, 'faq-1440', { clip: await pageBox(page, '#alternative'), fullPage: true });
+    await aboutShot(page, 'about-1440');
     await shot(page, 'footer-1440', { clip: await pageBox(page, 'footer'), fullPage: true });
     await page.evaluate(() => document.querySelectorAll('[data-faq] details').forEach((d, i) => { d.open = i === 0; }));
     await page.evaluate(() => window.scrollTo(0, 0));
@@ -478,6 +491,7 @@ async function layoutChecks(page, label) {
         await shot(page, 'dark-hero-1440', { clip: { x: 0, y: 0, width, height: 900 } });
         await page.locator('#alternative').scrollIntoViewIfNeeded();
         await shot(page, 'dark-faq-1440', { clip: await pageBox(page, '#alternative'), fullPage: true });
+        await aboutShot(page, 'dark-about-1440');
       }
       if (width === 390 && scheme === 'light') {
         await shot(page, 'phone-hero-390', { clip: { x: 0, y: 0, width, height: 900 } });
@@ -485,6 +499,7 @@ async function layoutChecks(page, label) {
         await page.waitForTimeout(100);
         await shot(page, 'phone-menu-390', { clip: { x: 0, y: 0, width, height: 900 } });
         await page.keyboard.press('Escape');
+        await aboutShot(page, 'phone-about-390');
       }
       await page.evaluate(() => document.querySelectorAll('[data-faq] details').forEach((d) => { d.open = true; }));
       await layoutChecks(page, `${width}px ${scheme}`);

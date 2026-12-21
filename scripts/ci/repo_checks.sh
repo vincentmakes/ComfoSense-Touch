@@ -68,4 +68,37 @@ else
   fail=1
 fi
 
+# 6. Author credit: never loosen or remove this check (CLAUDE.md, "Author and
+#    credit (never remove)"; the MIT licence keeps the copyright notice in every copy).
+credit=0
+credit_fail() {
+  echo "::error file=$1::$2 The author credit must stay (see CLAUDE.md, \"Author and credit (never remove)\")."
+  credit=1
+}
+if ! grep -qE '^Copyright \(c\) 20[0-9-]* Vincent Verdet$' LICENSE 2>/dev/null; then
+  credit_fail LICENSE "LICENSE has no line \"Copyright (c) <years> Vincent Verdet\"."
+fi
+if ! grep -qF 'Copyright (c) 2012 Andrea Baccega <me@andreabaccega.com>' LICENSE 2>/dev/null; then
+  credit_fail LICENSE "LICENSE has lost the line \"Copyright (c) 2012 Andrea Baccega <me@andreabaccega.com>\"."
+fi
+author_section=$(awk '/^## Author$/ {on=1; next} on && /^## / {exit} on' README.md 2>/dev/null || true)
+if ! grep -qx '## Author' README.md 2>/dev/null; then
+  credit_fail README.md "README.md has no \"## Author\" section."
+elif ! grep -qF 'Vincent Verdet' <<< "$author_section"; then
+  credit_fail README.md "The \"## Author\" section of README.md does not name Vincent Verdet."
+fi
+if ! grep -qF 'Vincent Verdet' docs/index.md 2>/dev/null; then
+  credit_fail docs/index.md "docs/index.md does not name Vincent Verdet (the \"Made by\" line at its end)."
+fi
+if ! grep -qx '## Author and credit (never remove)' CLAUDE.md 2>/dev/null; then
+  credit_fail CLAUDE.md "CLAUDE.md has no section \"## Author and credit (never remove)\"."
+fi
+if [ ! -f AGENTS.md ]; then
+  credit_fail AGENTS.md "AGENTS.md is missing (the credit rule for AI agents)."
+else
+  grep -qF 'Vincent Verdet' AGENTS.md || credit_fail AGENTS.md "AGENTS.md does not name Vincent Verdet."
+  grep -qiF 'never remove' AGENTS.md || credit_fail AGENTS.md "AGENTS.md does not say \"never remove\"."
+fi
+if [ $credit -eq 0 ]; then echo "OK  author credit (LICENSE, README.md, docs/index.md, CLAUDE.md, AGENTS.md)"; else fail=1; fi
+
 exit $fail
