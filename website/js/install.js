@@ -1,18 +1,26 @@
 /* ============================================================
    ComfoSense Touch - install page (install/index.html).
    The page as written shows the "not on this page" message. This
-   script reads the manifest named by <esp-web-install-button>
+   script reads the manifest named by the first <esp-web-install-button>
    (../firmware/manifest.json, written by tools/fetch_firmware.py at
    build time) and then shows one of:
-     ready      the install button (ESP Web Tools), when the browser
-                has Web Serial; ESP Web Tools is loaded only then;
+     ready      the two choices (ESP Web Tools), when the browser has
+                Web Serial; ESP Web Tools is loaded only then:
+                New device (that manifest: the factory image, the board
+                is always erased) and Update or repair (the second
+                button's manifest, ../firmware/manifest-update.json: the
+                installer asks before erasing, the settings are kept);
+                the second only when its manifest was read too and has
+                the same version;
      no-serial  the sentence about the browser.
+   Both manifest addresses are in the HTML only (manifest attribute).
    With the installer loaded, the emoji of its dialog are replaced by
    pictures in the site's look (DIALOG_ICONS, "Dialog pictures").
    With the manifest read, the page counts (see "Install counter"):
-   a completed install and a click on the update file link, each one
-   POST to /api/installed (functions/api/[[path]].js); the counter note
-   is shown then.
+   a completed install (kind "install" from New device, "update" from
+   Update or repair) and a click on the update file link ("update"), each
+   one POST to /api/installed (functions/api/[[path]].js); the counter
+   note is shown then.
    Without the manifest (or if it does not parse) nothing changes.
    Only one of the three messages is ever shown.
    ============================================================ */
@@ -68,7 +76,12 @@ function count(kind, version) {
 let firmwareVersion = null; // the manifest's version, once read
 
 const box = document.getElementById('install-box');
+// New device: the first button. Update or repair: the button in
+// [data-install-choice="update"], shown only with its manifest read.
 const installer = box ? box.querySelector('esp-web-install-button') : null;
+const updateChoice = box ? box.querySelector('[data-install-choice="update"]') : null;
+const updater = updateChoice ? updateChoice.querySelector('esp-web-install-button') : null;
+let updateManifestUrl = null; // its manifest, once read
 
 function show(state) {
   box.querySelectorAll('[data-install-state]').forEach(function (el) {
@@ -136,6 +149,19 @@ function isInstallComplete(message) {
     (message.getAttribute('label') === INSTALL_COMPLETE || message.label === INSTALL_COMPLETE);
 }
 
+// Which button opened a dialog: ESP Web Tools gives the dialog the
+// button's manifest attribute (manifestPath). Update or repair counts
+// "update", anything else "install".
+function dialogKind(dialog) {
+  try {
+    if (updateManifestUrl && typeof dialog.manifestPath === 'string' &&
+        new URL(dialog.manifestPath, document.baseURI).href === updateManifestUrl.href) {
+      return 'update';
+    }
+  } catch (e) { /* counted as an install */ }
+  return 'install';
+}
+
 // One count per "Installation complete!" page shown, however often the
 // observers run while it is shown.
 function countIfComplete(dialog) {
@@ -147,7 +173,7 @@ function countIfComplete(dialog) {
     countedDialogs.delete(dialog);
   } else if (!countedDialogs.has(dialog)) {
     countedDialogs.add(dialog);
-    if (firmwareVersion) count('install', firmwareVersion);
+    if (firmwareVersion) count(dialogKind(dialog), firmwareVersion);
   }
 }
 const seenMessages = new WeakSet();
@@ -282,7 +308,27 @@ async function start() {
   } catch (e) {
     // no pictures: the dialog keeps its emoji
   }
+  await showUpdateChoice(manifest.version);
   show('ready');
+}
+
+// Update or repair: shown when its manifest can be read and has the same
+// version; otherwise only New device shows (as before this choice).
+async function showUpdateChoice(version) {
+  if (!updateChoice || !updater) return;
+  try {
+    const url = new URL(updater.getAttribute('manifest'), document.baseURI);
+    const manifest = await readManifest(url);
+    if (manifest.version !== version) return;
+    updateManifestUrl = url;
+  } catch (e) {
+    return;
+  }
+  updateChoice.hidden = false;
+  // "Over USB" in the update section: straight to this choice
+  document.querySelectorAll('a[href="#install"][data-usb-update]').forEach(function (link) {
+    link.setAttribute('href', '#update-usb');
+  });
 }
 
 start();

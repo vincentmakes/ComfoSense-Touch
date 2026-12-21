@@ -33,8 +33,19 @@ root, website/; it is never served). When firmware/
 exists (build with FIRMWARE_DIR, or CF_PAGES=1 and a release with the
 files): manifest.json and firmware.json parse, their versions are equal,
 the manifest has one build, chip family ESP32-S3, with one part at
-offset 0, and that part and the update file exist with the size and sha256
-firmware.json gives. Without firmware/ the summary says "no firmware".
+offset 0, and no new_install_prompt_erase (a new device is always erased),
+and that part and the update file exist with the size and sha256
+firmware.json gives; manifest-update.json ("Update or repair") parses, has
+the version of firmware.json, new_install_prompt_erase true, one build
+ESP32-S3 with exactly four parts at 0, 32768, 57344 and 65536, the last one
+the update file of firmware.json, every part file there and not empty, the
+three cut files of 0x8000, 0x1000 and 0x2000 bytes, and no part starting in
+or reaching into the settings area 0x9000-0xdfff (offset + file size).
+Without firmware/ the summary says "no firmware". Always: install/index.html
+has the two <esp-web-install-button> elements, manifest
+../firmware/manifest.json and ../firmware/manifest-update.json, and
+_headers has "Access-Control-Allow-Origin: *" in the /firmware/* block and
+in no other block (the device's own setup page fetches from there).
 The checks below for screen pictures, models and the device demo belong to
 the main page (index.html).
 The device demo (js/sim.js) needs assets/sim/sim.json: it must parse, every
@@ -1060,6 +1071,131 @@ def file_matches(path, size, digest):
     return None
 
 
+# The settings (NVS) of the boards: no part of an update may touch them.
+SETTINGS_AREA = (0x9000, 0xe000)
+# manifest-update.json: (offset, file size or None for the update file)
+UPDATE_PARTS = ((0, 0x8000), (32768, 0x1000), (57344, 0x2000), (65536, None))
+
+
+def check_update_manifest(folder, version, entries, problems):
+    """manifest-update.json of firmware/ ("Update or repair", keeps the
+    settings): see the module text."""
+    rel = 'firmware/manifest-update.json'
+    try:
+        with open(os.path.join(folder, 'manifest-update.json'), encoding='utf-8') as fh:
+            manifest = json.load(fh)
+    except OSError:
+        problems.append(f'{rel}: missing')
+        return
+    except (ValueError, UnicodeDecodeError) as exc:
+        problems.append(f'{rel}: not valid JSON ({exc})')
+        return
+    if not isinstance(manifest, dict):
+        problems.append(f'{rel}: must be a JSON object')
+        return
+    if manifest.get('version') != version:
+        problems.append(f'{rel}: version {manifest.get("version")!r} differs from '
+                        f'firmware.json ({version!r})')
+    if manifest.get('new_install_prompt_erase') is not True:
+        problems.append(f'{rel}: new_install_prompt_erase must be true (the installer asks '
+                        'before erasing; unticked keeps the settings)')
+    builds = manifest.get('builds')
+    if not isinstance(builds, list) or len(builds) != 1 or not isinstance(builds[0], dict):
+        problems.append(f'{rel}: must have exactly one build')
+        return
+    if builds[0].get('chipFamily') != 'ESP32-S3':
+        problems.append(f'{rel}: chipFamily {builds[0].get("chipFamily")!r} is not \'ESP32-S3\'')
+    parts = builds[0].get('parts')
+    if not isinstance(parts, list) or len(parts) != len(UPDATE_PARTS):
+        problems.append(f'{rel}: must have exactly {len(UPDATE_PARTS)} parts')
+        return
+    for n, (part, (offset, size)) in enumerate(zip(parts, UPDATE_PARTS), 1):
+        if not isinstance(part, dict):
+            problems.append(f'{rel}: part {n} is not an object')
+            continue
+        path, got = part.get('path'), part.get('offset')
+        if not isinstance(got, int) or isinstance(got, bool):
+            problems.append(f'{rel}: part {n} ({path!r}) has no offset')
+            continue
+        if got != offset:
+            problems.append(f'{rel}: part {n} ({path!r}) at offset {got}, expected {offset}')
+        if not isinstance(path, str) or not path or '/' in path or path.startswith('.'):
+            problems.append(f'{rel}: part {n} has no file name in firmware/')
+            continue
+        if size is None and 'update' in entries and path != entries['update']['file']:
+            problems.append(f'{rel}: last part {path!r} is not the update file '
+                            f'{entries["update"]["file"]!r} of firmware.json')
+        target = os.path.join(folder, path)
+        if not os.path.isfile(target):
+            problems.append(f'{rel}: part {n} firmware/{path} missing')
+            continue
+        length = os.path.getsize(target)
+        if length == 0:
+            problems.append(f'{rel}: part {n} firmware/{path} is empty')
+        elif size is not None and length != size:
+            problems.append(f'{rel}: part {n} firmware/{path} is {length} bytes, expected {size}')
+        start, end = SETTINGS_AREA
+        if got < end and got + length > start:
+            problems.append(f'{rel}: part {n} firmware/{path} (0x{got:x} to 0x{got + length:x}) '
+                            f'reaches into the settings area 0x{start:x}-0x{end - 1:x}')
+
+
+class InstallButtons(HTMLParser):
+    """The manifest attribute of every <esp-web-install-button>."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.manifests = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag == 'esp-web-install-button':
+            self.manifests.append(dict(attrs).get('manifest'))
+
+
+INSTALL_MANIFESTS = ['../firmware/manifest.json', '../firmware/manifest-update.json']
+
+
+def check_install_buttons(site, problems):
+    rel = 'install/index.html'
+    try:
+        with open(os.path.join(site, rel), encoding='utf-8') as fh:
+            parser = InstallButtons()
+            parser.feed(fh.read())
+    except OSError:
+        return  # reported as missing above
+    if parser.manifests != INSTALL_MANIFESTS:
+        problems.append(f'{rel}: <esp-web-install-button> manifests {parser.manifests}, '
+                        f'expected {INSTALL_MANIFESTS} (New device, Update or repair)')
+
+
+CORS_LINE = 'Access-Control-Allow-Origin: *'
+
+
+def check_headers(site, problems):
+    """_headers: the CORS line in the /firmware/* block and nowhere else."""
+    try:
+        with open(os.path.join(site, '_headers'), encoding='utf-8') as fh:
+            lines = fh.read().splitlines()
+    except OSError:
+        problems.append('_headers: missing (build.sh copies it)')
+        return
+    block, found = None, []
+    for line in lines:
+        if not line.strip() or line.lstrip().startswith('#'):
+            continue
+        if not line[0].isspace():
+            block = line.strip()
+        elif line.strip().lower().startswith('access-control-'):
+            found.append((block, line.strip()))
+    if (('/firmware/*', CORS_LINE) not in found):
+        problems.append(f'_headers: no "{CORS_LINE}" in the /firmware/* block (the device\'s '
+                        'setup page fetches firmware.json and the update file)')
+    for where, line in found:
+        if (where, line) != ('/firmware/*', CORS_LINE):
+            problems.append(f'_headers: "{line}" in the {where} block (only /firmware/* '
+                            f'has "{CORS_LINE}")')
+
+
 def check_firmware(site, problems):
     """Checks firmware/ (install page) when it exists. Returns its version,
     or None when there is no firmware/ (or it is broken)."""
@@ -1111,6 +1247,11 @@ def check_firmware(site, problems):
         elif 'factory' in entries and parts[0].get('path') != entries['factory']['file']:
             problems.append(f'firmware/manifest.json: part {parts[0].get("path")!r} is not '
                             f'the factory file {entries["factory"]["file"]!r} of firmware.json')
+
+    if 'new_install_prompt_erase' in manifest:
+        problems.append('firmware/manifest.json: must not have new_install_prompt_erase '
+                        '(New device: the board is always erased)')
+    check_update_manifest(folder, version, entries, problems)
 
     for part, entry in sorted(entries.items()):
         wrong = file_matches(os.path.join(folder, entry['file']), entry['size'],
@@ -1275,6 +1416,8 @@ def main(argv):
     # Install page: the vendored installer and, when present, the firmware
     installer = check_installer(site, problems)
     check_routes(site, problems)
+    check_install_buttons(site, problems)
+    check_headers(site, problems)
     firmware = check_firmware(site, problems)
     has_firmware = os.path.isdir(os.path.join(site, 'firmware'))
 
@@ -1289,7 +1432,8 @@ def main(argv):
           f'{models} model file(s) parse, '
           f'{pieces} demo piece(s) fit their atlas and the screen, installer {installer}, '
           'author credit ok, _routes.json ok, '
-          + (f'firmware {firmware} (files match firmware.json)' if has_firmware
+          + 'two install buttons, _headers ok, '
+          + (f'firmware {firmware} (files match firmware.json, update manifest ok)' if has_firmware
              else 'no firmware'))
     return 0
 

@@ -19,8 +19,13 @@
 
 # The firmware files (install page) keep their names from one release to
 # the next: five minutes, so a new release reaches visitors soon.
+# Access-Control-Allow-Origin: the device's own setup page (an http page on
+# the home network) fetches firmware.json and the update file from here.
+# These are public release files; nothing else on the site gets this header
+# (tools/check_site.py fails otherwise).
 /firmware/*
   Cache-Control: public, max-age=300
+  Access-Control-Allow-Origin: *
 
 # Keep the Cloudflare Pages hostnames (project and preview addresses) out of
 # search results: they serve the same page as comfosense-touch.verdet.me.

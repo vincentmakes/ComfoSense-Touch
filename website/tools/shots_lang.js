@@ -85,7 +85,7 @@ async function newPage(browser, base, width, height, scheme, extra = {}) {
   page.on('console', (m) => {
     if (m.type() !== 'error') return;
     // the install page asks for firmware/manifest.json: 404 on a site built without firmware
-    if (INSTALL && /\/firmware\/manifest\.json$/.test((m.location() || {}).url || '')) return;
+    if (INSTALL && /\/firmware\/manifest(-update)?\.json$/.test((m.location() || {}).url || '')) return;
     fail(`${width}px ${scheme}: console error: ${m.text()}`);
   });
   page.on('pageerror', (e) => fail(`${width}px ${scheme}: page error: ${e.message}`));
