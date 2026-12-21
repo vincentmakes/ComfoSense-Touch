@@ -305,11 +305,18 @@ html.js .fade-in[data-stagger].visible > * {
    ------------------------------------------------------------ */
 /* The sticky element is the <header> around the bar: sticky on .nav itself
    did nothing, its parent is only as tall as the bar. Without JavaScript the
-   bar wraps below the collapse breakpoint (up to 232 px high): it sticks
-   there only with JavaScript (collapsed menu) or from 1200 px.
-   Collapse breakpoint: 1199 px and less (here, below and in js/main.js);
-   raised from 1080 px for the language menu and the longer labels of the
-   other languages (German needs about 1175 px on one row). */
+   bar wraps below 1200 px: it sticks there only with JavaScript (menu
+   button) or from 1200 px.
+   Breakpoints (here, below and in js/main.js), measured on the widest
+   language, German:
+   - from 1200 px everything on one row (German needs about 1185 px);
+   - 860 to 1199 px: the five section links go into a sheet under the bar
+     (menu button), Docs, GitHub, Install, Get started, theme and language
+     stay in the bar (German: about 750 px);
+   - 720 to 859 px: Get started moves into the sheet too (German: about
+     640 px);
+   - below 720 px: only logo, language and menu button stay in the bar, the
+     menu is the full height of the window. */
 html.js .site-header {
   position: sticky;
   top: 0;
@@ -356,10 +363,12 @@ html.js .site-header {
   box-shadow: 0 8px 24px -16px rgba(0, 0, 0, 0.8);
 }
 
+/* 14 px between the parts of the bar (the gap of .nav-actions), 40 px
+   between the logo and the section links (margin of .nav-links). */
 .nav-inner {
   display: flex;
   align-items: center;
-  gap: var(--sp-5);
+  gap: 14px;
   height: var(--nav-h);
   max-width: var(--shell);
   margin-inline: auto;
@@ -387,7 +396,19 @@ html.js .site-header {
   flex: 1;
   align-items: center;
   gap: var(--sp-3);
+  margin-left: calc(var(--sp-5) - 14px);
 }
+
+.nav-sections {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+
+/* The second "Get started" (end of the section links) is the menu's: only
+   one of the two is shown at any width (shown from 720 to 859 px, see
+   below). */
+.nav-sections .nav-cta-menu { display: none; }
 
 .nav-link {
   position: relative;
@@ -600,13 +621,111 @@ html.light .theme-toggle .theme-icon-sun { display: none; }
 @media (max-width: 1199px) {
   .nav-toggle {
     display: inline-flex;
-    margin-left: auto;
   }
 
-  /* Without JavaScript the menu cannot open: show the links as a row
-     under the bar instead. */
+  /* Without JavaScript the menu cannot open: the bar wraps instead, every
+     link shown (the language list opens as a native <details>). */
   html:not(.js) .nav-toggle { display: none; }
 
+  html.js .nav-links a,
+  html.js .nav-links button {
+    scroll-margin-top: 0;
+  }
+
+  html.js .nav-link {
+    font-size: 1.125rem;
+    padding: 10px 0;
+    width: 100%;
+  }
+
+  html.js .nav-cta {
+    height: 44px;
+    justify-content: center;
+    font-size: 1rem;
+  }
+
+  html:not(.js) .nav-inner {
+    flex-wrap: wrap;
+    height: auto;
+    padding-block: 14px;
+    row-gap: 10px;
+  }
+
+  html:not(.js) .nav-links {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    gap: 10px 20px;
+    margin-left: 0;
+  }
+
+  html:not(.js) .nav-sections {
+    flex-wrap: wrap;
+    gap: 4px 20px;
+  }
+
+  html:not(.js) .nav-actions {
+    flex-wrap: wrap;
+    margin-left: 0;
+  }
+
+  /* the language button starts its own row at the left: its list opens
+     to the right */
+  html:not(.js) .lang-list {
+    left: 0;
+    right: auto;
+  }
+}
+
+/* Tablet (720 to 1199 px, with JavaScript): the actions stay in the bar,
+   the section links are a sheet under it, as high as its content. It hangs
+   from .nav (positioned): .nav-links and .nav-inner are not. */
+@media (min-width: 720px) and (max-width: 1199px) {
+  html.js .nav-links {
+    margin-left: 0;
+  }
+
+  html.js .nav-sections {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    display: none;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--sp-1);
+    padding: var(--sp-2) var(--pad) var(--sp-3);
+    background: var(--dark-surface);
+    border-bottom: 1px solid var(--dark-border);
+    box-shadow: 0 12px 28px -12px rgba(0, 0, 0, 0.8);
+  }
+
+  html.js .nav-links.open .nav-sections {
+    display: flex;
+  }
+
+  /* the bar's buttons keep their bar size */
+  html.js .nav-actions .nav-cta {
+    height: 36px;
+    font-size: var(--fs-xs);
+  }
+}
+
+@media (min-width: 720px) and (max-width: 859px) {
+  html.js .nav-actions .nav-cta:not(.nav-cta-outline) {
+    display: none;
+  }
+
+  html.js .nav-cta-menu {
+    display: inline-flex;
+    margin-top: var(--sp-2);
+    padding: 0 var(--sp-3);
+  }
+}
+
+/* Phone (below 720 px, with JavaScript): the menu is the full height of the
+   window, section links first, then the actions, the theme button last.
+   The language button stays in the bar (its list a drop-down). */
+@media (max-width: 719px) {
   html.js .nav-links {
     position: absolute;
     top: 100%;
@@ -617,7 +736,8 @@ html.light .theme-toggle .theme-icon-sun { display: none; }
     display: none;
     flex-direction: column;
     align-items: flex-start;
-    gap: var(--sp-1);
+    gap: 0;
+    margin-left: 0;
     padding: var(--sp-4) var(--pad);
     background: var(--dark-surface);
     border-bottom: 1px solid var(--dark-border);
@@ -628,14 +748,10 @@ html.light .theme-toggle .theme-icon-sun { display: none; }
     display: flex;
   }
 
-  html.js .nav-links a,
-  html.js .nav-links button {
-    scroll-margin-top: 0;
-  }
-
-  html.js .nav-link {
-    font-size: 1.125rem;
-    padding: 10px 0;
+  html.js .nav-sections {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--sp-1);
     width: 100%;
   }
 
@@ -659,54 +775,16 @@ html.light .theme-toggle .theme-icon-sun { display: none; }
     gap: 10px;
   }
 
-  html.js .nav-cta {
-    height: 44px;
-    justify-content: center;
-    font-size: 1rem;
-  }
-
   html.js .nav-actions .theme-toggle {
     margin-top: var(--sp-2);
     align-self: center;
   }
 
-  /* In the phone menu the language list opens in the flow, under its button */
-  html.js .lang-summary {
-    width: 100%;
-    height: 44px;
-    padding: 0 var(--sp-2);
-    border-color: var(--dark-border);
-    font-size: 1.0625rem;
-    gap: 10px;
-  }
-
-  html.js .lang-list {
-    position: static;
-    margin-top: var(--sp-1);
-    box-shadow: none;
-  }
-
-  html.js .lang-list a {
-    font-size: 1.0625rem;
-  }
-
-  html:not(.js) .nav-inner {
-    flex-wrap: wrap;
-    height: auto;
-    padding-block: 14px;
-    row-gap: 10px;
-  }
-
-  html:not(.js) .nav-links {
-    flex: 1 1 100%;
-    flex-wrap: wrap;
-    gap: 4px 20px;
-  }
-
-  html:not(.js) .nav-actions {
-    flex-wrap: wrap;
-    margin-left: 0;
-    width: 100%;
+  /* pushed right: the language button, or the menu button without one
+     (install page) */
+  html.js .nav-links + .lang-menu,
+  html.js .nav-links + .nav-toggle {
+    margin-left: auto;
   }
 }
 
@@ -813,5 +891,23 @@ html.light .theme-toggle .theme-icon-sun { display: none; }
 @media (max-width: 860px) {
   :root {
     --pad: 20px;
+  }
+}
+
+/* Small phones: logo, language and menu button fit in 320 px. */
+@media (max-width: 359px) {
+  .nav-inner {
+    gap: 8px;
+    padding-inline: 12px;
+  }
+
+  .nav-logo {
+    gap: 7px;
+    font-size: 0.9375rem;
+  }
+
+  .nav-logo svg {
+    width: 22px;
+    height: 22px;
   }
 }

@@ -101,11 +101,14 @@
           ComfoSense Touch
         </a>
         <div class="nav-links" id="nav-links">
-          <a data-i18n="nav.screens" href="#screens" class="nav-link">Screens</a>
-          <a data-i18n="nav.devices" href="#devices" class="nav-link">Devices</a>
-          <a data-i18n="nav.features" href="#features" class="nav-link">Features</a>
-          <a data-i18n="nav.ha" href="#home-assistant" class="nav-link">Home Assistant</a>
-          <a data-i18n="nav.faq" href="#alternative" class="nav-link">FAQ</a>
+          <div class="nav-sections">
+            <a data-i18n="nav.screens" href="#screens" class="nav-link">Screens</a>
+            <a data-i18n="nav.devices" href="#devices" class="nav-link">Devices</a>
+            <a data-i18n="nav.features" href="#features" class="nav-link">Features</a>
+            <a data-i18n="nav.ha" href="#home-assistant" class="nav-link">Home Assistant</a>
+            <a data-i18n="nav.faq" href="#alternative" class="nav-link">FAQ</a>
+            <a data-i18n="nav.start" href="https://docs-comfosense.verdet.me/getting-started/overview/" class="nav-cta nav-cta-menu" target="_blank" rel="noopener">Get started</a>
+          </div>
           <div class="nav-actions">
             <a href="https://docs-comfosense.verdet.me" class="nav-utility" target="_blank" rel="noopener">
               <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-book"/></svg>
@@ -117,27 +120,27 @@
             </a>
             <a data-i18n="nav.install" href="install/" class="nav-cta nav-cta-outline">Install</a>
             <a data-i18n="nav.start" href="https://docs-comfosense.verdet.me/getting-started/overview/" class="nav-cta" target="_blank" rel="noopener">Get started</a>
-            <details class="lang-menu" data-lang-menu>
-              <summary class="lang-summary">
-                <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-globe"/></svg>
-                <span class="lang-code" aria-hidden="true" data-lang-current>EN</span>
-                <span class="sr-only" data-i18n="lang.label">Language</span>
-              </summary>
-              <div class="lang-list">
-                <a class="lang-link" href="./" hreflang="en" lang="en" data-lang-link="en" aria-current="true">English</a>
-                <a class="lang-link" href="de/" hreflang="de" lang="de" data-lang-link="de">Deutsch</a>
-                <a class="lang-link" href="fr/" hreflang="fr" lang="fr" data-lang-link="fr">Français</a>
-                <a class="lang-link" href="it/" hreflang="it" lang="it" data-lang-link="it">Italiano</a>
-                <a class="lang-link" href="nl/" hreflang="nl" lang="nl" data-lang-link="nl">Nederlands</a>
-                <a class="lang-link" href="es/" hreflang="es" lang="es" data-lang-link="es">Español</a>
-              </div>
-            </details>
             <button data-i18n-attr="aria-label:nav.theme_label;title:nav.theme_title" class="theme-toggle" id="theme-toggle" type="button" aria-label="Switch between light and dark theme" title="Switch theme">
               <svg class="icon theme-icon-sun" aria-hidden="true" focusable="false"><use href="#i-sun"/></svg>
               <svg class="icon theme-icon-moon" aria-hidden="true" focusable="false"><use href="#i-moon"/></svg>
             </button>
           </div>
         </div>
+        <details class="lang-menu" data-lang-menu>
+          <summary class="lang-summary">
+            <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-globe"/></svg>
+            <span class="lang-code" aria-hidden="true" data-lang-current>EN</span>
+            <span class="sr-only" data-i18n="lang.label">Language</span>
+          </summary>
+          <div class="lang-list">
+            <a class="lang-link" href="./" hreflang="en" lang="en" data-lang-link="en" aria-current="true">English</a>
+            <a class="lang-link" href="de/" hreflang="de" lang="de" data-lang-link="de">Deutsch</a>
+            <a class="lang-link" href="fr/" hreflang="fr" lang="fr" data-lang-link="fr">Français</a>
+            <a class="lang-link" href="it/" hreflang="it" lang="it" data-lang-link="it">Italiano</a>
+            <a class="lang-link" href="nl/" hreflang="nl" lang="nl" data-lang-link="nl">Nederlands</a>
+            <a class="lang-link" href="es/" hreflang="es" lang="es" data-lang-link="es">Español</a>
+          </div>
+        </details>
         <button data-i18n-attr="aria-label:nav.menu" class="nav-toggle" id="nav-toggle" type="button" aria-label="Menu" aria-controls="nav-links" aria-expanded="false">
           <svg class="icon nav-toggle-open" aria-hidden="true" focusable="false"><use href="#i-menu"/></svg>
           <svg class="icon nav-toggle-close" aria-hidden="true" focusable="false"><use href="#i-close"/></svg>

@@ -81,6 +81,12 @@ has none; every version's <url> in sitemap.xml has the same alternates.
 With English only: no language links. No page keeps a build attribute
 (data-i18n, data-i18n-attr, data-lang-link, data-lang-menu,
 data-lang-current), and no page but the main page has language links.
+Top bar (every version of the main page and install/index.html): every
+section link (class nav-link) is inside .nav-sections, inside #nav-links;
+two "Get started" links with the same address, one in .nav-actions, one
+with class nav-cta-menu at the end of .nav-sections (css/shell.css shows
+one of them at any width); on the main page versions the language menu
+(details.lang-menu) is not inside #nav-links.
 Passes with a one-line summary. Python 3, standard library only.
 """
 
@@ -691,6 +697,83 @@ def check_languages(site, pages, langs, problems):
     return built
 
 
+class NavParser(HTMLParser):
+    """The top bar's links and where they are: for every <a> and <details>
+    inside <nav id="nav">, its classes, href and the classes and ids of the
+    elements around it."""
+
+    VOID = {'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta',
+            'source', 'track', 'wbr', 'use', 'path', 'circle', 'rect', 'line'}
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.stack = []           # (tag, classes, id) of the open elements
+        self.items = []           # (line, tag, classes, href, [(classes, id) around])
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        classes = set((a.get('class') or '').split())
+        around = [(c, i) for _, c, i in self.stack]
+        if any(i == 'nav' for _, i in around) and tag in ('a', 'details'):
+            self.items.append((self.getpos()[0], tag, classes, a.get('href'), around))
+        if tag not in self.VOID:
+            self.stack.append((tag, classes, a.get('id')))
+
+    def handle_startendtag(self, tag, attrs):
+        self.handle_starttag(tag, attrs)
+        if tag not in self.VOID and self.stack:
+            self.stack.pop()
+
+    def handle_endtag(self, tag):
+        for n in range(len(self.stack) - 1, -1, -1):
+            if self.stack[n][0] == tag:
+                del self.stack[n:]
+                return
+
+
+def check_nav(site, pages, problems):
+    """The top bar of the main page versions and the install page (see the
+    module text)."""
+    for page in pages:
+        source = os.path.relpath(page, site).replace(os.sep, '/')
+        main_page = source == 'index.html' or bool(MAIN_LANG_PAGE.match(source))
+        if not main_page and source != 'install/index.html':
+            continue
+        p = NavParser()
+        with open(page, encoding='utf-8') as fh:
+            p.feed(fh.read())
+
+        def inside(around, cls=None, ident=None):
+            return any((cls and cls in c) or (ident and ident == i) for c, i in around)
+
+        links = [x for x in p.items if x[1] == 'a' and 'nav-link' in x[2]]
+        if not links:
+            problems.append(f'{source}: no section link (a.nav-link) in the top bar')
+        for line, _, _, _, around in links:
+            if not (inside(around, 'nav-sections') and inside(around, ident='nav-links')):
+                problems.append(f'{source}:{line}: section link outside #nav-links .nav-sections')
+        starts = [x for x in p.items if x[1] == 'a' and 'nav-cta' in x[2] and 'nav-cta-outline' not in x[2]]
+        menu = [x for x in starts if 'nav-cta-menu' in x[2]]
+        bar = [x for x in starts if 'nav-cta-menu' not in x[2]]
+        if len(menu) != 1 or len(bar) != 1:
+            problems.append(f'{source}: {len(bar)} "Get started" link(s) without nav-cta-menu and {len(menu)} with '
+                            'nav-cta-menu, expected one of each')
+        else:
+            if not inside(bar[0][4], 'nav-actions'):
+                problems.append(f'{source}:{bar[0][0]}: the bar\'s "Get started" is not in .nav-actions')
+            if not inside(menu[0][4], 'nav-sections'):
+                problems.append(f'{source}:{menu[0][0]}: the menu\'s "Get started" (nav-cta-menu) is not in .nav-sections')
+            elif menu[0] is not [x for x in p.items if inside(x[4], 'nav-sections')][-1]:
+                problems.append(f'{source}:{menu[0][0]}: the menu\'s "Get started" is not the last link of .nav-sections')
+            if bar[0][3] != menu[0][3]:
+                problems.append(f'{source}: the two "Get started" links lead to {bar[0][3]!r} and {menu[0][3]!r}')
+        if main_page:
+            for line, tag, classes, _, around in p.items:
+                if tag == 'details' and 'lang-menu' in classes and inside(around, ident='nav-links'):
+                    problems.append(f'{source}:{line}: the language menu is inside #nav-links '
+                                    '(it stays in the bar at every width: after #nav-links)')
+
+
 def check_sitemap_alternates(site, built, problems):
     """With more than one language every language page's <url> in
     sitemap.xml has the same xhtml:link alternates as the pages."""
@@ -1030,6 +1113,7 @@ def main(argv):
     # Languages of the main page (tools/build_pages.py --i18n)
     built = check_languages(site, pages, arrays.get('LANGS', []), problems)
     check_sitemap_alternates(site, built, problems)
+    check_nav(site, pages, problems)
 
     # Device demo (js/sim.js): manifest, atlases, piece rectangles, hit areas
     pieces = check_sim(site, arrays, problems)
