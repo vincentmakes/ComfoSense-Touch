@@ -1,0 +1,28 @@
+#ifndef CONFIG_STORE_H
+#define CONFIG_STORE_H
+
+// Device settings: secrets.h / built-in values (build_defaults.h), overridden
+// by what was saved in NVS (namespace "comfosense"; the brightness, language
+// and night window keys there belong to ScreenManager and main.cpp).
+
+#include "device_config.h"
+
+namespace comfoair {
+
+// Once in setup(), after board detection, before any subsystem is created
+void configLoad(bool has_display);
+
+// The loaded settings. Static storage: pointers into it stay valid.
+const DeviceConfig& config();
+
+// Sanitizes, writes the keys that differ (flash wear), marks the device as
+// configured and updates config(). False if a write failed.
+bool configSave(const DeviceConfig& cfg);
+
+// Removes the saved settings (not brightness, language or night window).
+// config() keeps the loaded values until the next restart.
+void configErase();
+
+} // namespace comfoair
+
+#endif

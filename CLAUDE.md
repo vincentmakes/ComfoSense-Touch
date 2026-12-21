@@ -11,7 +11,7 @@ pio device monitor         # Serial monitor
 ```
 
 ### CI (`.github/workflows/ci.yml`, on every PR and push to `main`)
-- `host-test`: the host tests in `test/host/` (fan speed arbiter, mode command, swipe detector, fan stats, fan data, wifi signal, night window, screen texts, MQTT feed guard, state cache) with `-Werror`. The screen texts test compiles `src/ui/i18n/strings.c` as C first (`gcc -std=c11 -c`), then links it. The fan data test compiles `src/comfoair/fan_data.cpp` itself, with `-I test/host/stubs` (a stand-in `Arduino.h`).
+- `host-test`: the host tests in `test/host/` (fan speed arbiter, mode command, swipe detector, fan stats, fan data, wifi signal, night window, screen texts, MQTT feed guard, state cache, device config, MQTT topics) with `-Werror`. The screen texts test compiles `src/ui/i18n/strings.c` as C first (`gcc -std=c11 -c`), then links it. The fan data test compiles `src/comfoair/fan_data.cpp` itself, with `-I test/host/stubs` (a stand-in `Arduino.h`).
 - `firmware`: `pio run -e esp32s3` in bridge and client mode, with `src/secrets_template.h` copied to `src/secrets.h` (client mode sets `REMOTE_CLIENT_MODE true` via `sed`; keep that `#define` line format in the template).
 - `repo-checks`: `bash scripts/ci/repo_checks.sh` — `FIRMWARE_VERSION` in `src/version.h` must equal the top `## [x.y.z]` of `CHANGELOG.md` (a top `## [Unreleased]` skips it), no `secrets.h` tracked, `docs/haconfig/*.yaml` parse. Bump both together.
 - `docs`: `pip install -r docs/requirements.txt`, `mkdocs build --strict` (any warning fails: broken link or anchor, missing image or snippet file, page missing from `nav`).

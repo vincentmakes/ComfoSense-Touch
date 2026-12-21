@@ -1,8 +1,8 @@
 #include <PubSubClient.h>
 #include <WiFi.h>
 #include <map>
-#include "../secrets.h"
 #include "mqtt.h"
+#include "../config/config_store.h"
 
 // Log lines also go to the web log (OTA page)
 #include "../serial_logger.h"
@@ -29,7 +29,8 @@ WiFiClient wifiClient;
   }
 
   void MQTT::setup() {
-    this->client.setServer(MQTT_HOST, MQTT_PORT);
+    // config() is static storage: PubSubClient keeps the host pointer
+    this->client.setServer(config().mqtt_host, config().mqtt_port);
     this->client.setSocketTimeout(2);  // Cap TCP operations at 2s (default 15s blocks main loop)
     this->client.setBufferSize(512);   // Default 256 bytes silently drops larger messages
     this->client.setCallback([this](char* topic, unsigned char* payload, unsigned int length){
@@ -158,7 +159,12 @@ WiFiClient wifiClient;
     Serial.print("Attempting MQTT connection...");
     String clientId = "ESP32Client-";
     clientId += String(random(0xffff), HEX);
-    if (client.connect(clientId.c_str(), MQTT_USER, MQTT_PASS)) {
+    // No user name set: a broker without login
+    const DeviceConfig& cfg = config();
+    bool ok = cfg.mqtt_user[0]
+        ? client.connect(clientId.c_str(), cfg.mqtt_user, cfg.mqtt_pass)
+        : client.connect(clientId.c_str());
+    if (ok) {
       connect_count++;
       Serial.println("connected");
       int subscribed = 0;

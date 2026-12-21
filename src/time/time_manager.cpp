@@ -1,7 +1,8 @@
 #include "time_manager.h"
 #include "../comfoair/comfoair.h"
 #include "../ui/GUI.h"
-#include "../secrets.h"
+#include "../config/build_defaults.h"
+#include "../config/config_store.h"
 #include <WiFi.h>
 #include <time.h>
 #include <sys/time.h>
@@ -59,16 +60,10 @@ void TimeManager::syncTime() {
     if (timeinfo.tm_year > (2020 - 1900)) {
         Serial.println(" SUCCESS");
         
-        // Set the timezone using the user-configured value from secrets.h
+        // Time zone from the settings (TIMEZONE of secrets.h until changed)
         // This converts UTC time to local time with proper DST handling
-        #ifdef TIMEZONE
-            setenv("TZ", TIMEZONE, 1);
-            Serial.printf("TimeManager: Timezone set to: %s\n", TIMEZONE);
-        #else
-            // Fallback to CET if not defined
-            setenv("TZ", "CET-1CEST,M3.5.0,M10.5.0/3", 1);
-            Serial.println("TimeManager: Timezone set to: CET-1CEST,M3.5.0,M10.5.0/3 (default)");
-        #endif
+        setenv("TZ", config().tz, 1);
+        Serial.printf("TimeManager: Timezone set to: %s\n", config().tz);
         tzset();
         
         // Get the local time after timezone is set

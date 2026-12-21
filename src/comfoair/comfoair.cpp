@@ -7,7 +7,8 @@
 #include "fan_data.h"
 #include "../time/time_manager.h"
 #include "../mqtt/mqtt.h"
-#include "../secrets.h"
+#include "../mqtt/topic.h"
+#include "../config/build_defaults.h"
 
 #include "../serial_logger.h"
 #define Serial LogSerial 
@@ -40,26 +41,27 @@ void printFrame2(CAN_FRAME *message)
 // subscribeSpeed(): fan speed commands - echo check + verified send, see
 // ComfoAir::handleFanSpeedRequest().
 // ============================================================================
-#define subscribe(command) if (mqtt) { mqtt->subscribeTo(MQTT_PREFIX "/commands/" command, [this](char const * _1,uint8_t const * _2, int _3) { \
+#define subscribe(cmd) if (mqtt) { char t[topic::SIZE]; mqtt->subscribeTo(topic::command(t, sizeof(t), cmd), [this](char const * _1,uint8_t const * _2, int _3) { \
     Serial.print("Received: "); \
-    Serial.println(command); \
+    Serial.println(cmd); \
     Serial.printf("  Sending command to MVHR\n"); \
-    this->dispatchCommand(command); \
+    this->dispatchCommand(cmd); \
   }); }
 
-#define subscribeSpeed(speed) if (mqtt) { mqtt->subscribeTo(MQTT_PREFIX "/commands/ventilation_level_" #speed, [this](char const * _1,uint8_t const * _2, int _3) { \
+#define subscribeSpeed(speed) if (mqtt) { char t[topic::SIZE]; mqtt->subscribeTo(topic::command(t, sizeof(t), "ventilation_level_" #speed), [this](char const * _1,uint8_t const * _2, int _3) { \
     Serial.println("Received: ventilation_level_" #speed); \
     this->handleFanSpeedRequest(speed); \
   }); }
 
 extern comfoair::MQTT *mqtt;
-// Topic "<MQTT_PREFIX>/<name>" and payload of a decoded value. Sized from
-// DecodedMessage (name up to 39 characters, e.g. the 42-character
-// "comfoair/remaining_days_filter_replacement"; value up to 19) with
-// headroom. They were 30 bytes each: every topic of 30 characters or more
-// ran past the end (into neighbouring statics; topics and payloads were
-// still sent intact).
-char mqttTopicMsgBuf[sizeof(MQTT_PREFIX "/") + sizeof(((comfoair::DecodedMessage*)0)->name) + 8];
+// Topic "<prefix>/<name>" and payload of a decoded value. The topic buffer
+// takes the longest prefix (32) and DecodedMessage name (39, e.g.
+// "remaining_days_filter_replacement"), the value buffer a value up to 19,
+// both with headroom. They were 30 bytes each once: every topic of 30
+// characters or more ran past the end (into neighbouring statics).
+char mqttTopicMsgBuf[comfoair::topic::SIZE];
+static_assert(sizeof(((comfoair::DecodedMessage*)0)->name) - 1 <= comfoair::topic::NAME_LEN,
+              "a decoded name fits in a topic buffer");
 char mqttTopicValBuf[sizeof(((comfoair::DecodedMessage*)0)->val) + 12];
 
 // Track last published MQTT values — only publish on change to reduce broker load
@@ -503,7 +505,8 @@ namespace comfoair {
 
     char value[4];
     snprintf(value, sizeof(value), "%d", speed);
-    mqtt->writeToTopic(MQTT_PREFIX "/fan_speed", value, true);
+    char t[topic::SIZE];
+    mqtt->writeToTopic(topic::state(t, sizeof(t), "fan_speed"), value, true);
   }
 
   static_assert(sizeof(((DecodedMessage*)0)->val) <= StateCache::VALUE_LEN,
@@ -527,13 +530,12 @@ namespace comfoair {
     // Right after a profile command the last decoded profile may be the one
     // from before it (the unit's answer comes with the poll)
     bool profile_quiet = profile_command_sent && now - profile_command_at < MAIN_STATE_QUIET_MS;
-    char topic[sizeof(MQTT_PREFIX "/") + 40];
+    char t[topic::SIZE];
     for (int i = 0; i < StateCache::COUNT; i++) {
       const StateCache::Entry& e = StateCache::entry(i);
       if (e.kind != StateCache::MAIN || !stateCache.known(i)) continue;
       if (profile_quiet && strcmp(e.name, "temp_profile") == 0) continue;
-      snprintf(topic, sizeof(topic), "%s/%s", MQTT_PREFIX, e.name);
-      mqtt->writeToTopic(topic, stateCache.value(i), true);
+      mqtt->writeToTopic(topic::state(t, sizeof(t), e.name), stateCache.value(i), true);
     }
     // Not while a speed command is checked or was just sent: the confirmed
     // speed may be the one from before the command
@@ -545,13 +547,12 @@ namespace comfoair {
 
   void ComfoAir::publishPerformance() {
     if (!mqtt) return;
-    char topic[sizeof(MQTT_PREFIX "/") + 40];
+    char t[topic::SIZE];
     int count = 0;
     for (int i = 0; i < StateCache::COUNT; i++) {
       const StateCache::Entry& e = StateCache::entry(i);
       if (e.kind != StateCache::PERFORMANCE || !stateCache.known(i)) continue;
-      snprintf(topic, sizeof(topic), "%s/%s", MQTT_PREFIX, e.name);
-      mqtt->writeToTopic(topic, stateCache.value(i), e.retained);
+      mqtt->writeToTopic(topic::state(t, sizeof(t), e.name), stateCache.value(i), e.retained);
       count++;
     }
     Serial.printf("ComfoAir: published %d performance values on request\n", count);
@@ -720,6 +721,7 @@ namespace comfoair {
       // Subscribe to MQTT commands (only if MQTT is enabled)
       if (mqtt) {
           // Subscribe to MQTT commands
+          char t[topic::SIZE];   // topic of the subscriptions below, copied by subscribeTo()
           subscribeSpeed(0);
           subscribeSpeed(1);
           subscribeSpeed(2);
@@ -742,7 +744,7 @@ namespace comfoair {
           subscribe("temp_profile_cool");
           subscribe("temp_profile_warm");
 
-          mqtt->subscribeTo(MQTT_PREFIX "/commands/" "ventilation_level", [this](char const * _1,uint8_t const * _2, int _3) {
+          mqtt->subscribeTo(topic::command(t, sizeof(t), "ventilation_level"), [this](char const * _1,uint8_t const * _2, int _3) {
             Serial.print("Received: ");
             Serial.println(_1);
 
@@ -753,7 +755,7 @@ namespace comfoair {
             this->handleFanSpeedRequest(_2[0] - '0');
           });
           
-          mqtt->subscribeTo(MQTT_PREFIX "/commands/" "set_mode", [this](char const * _1,uint8_t const * _2, int _3) {
+          mqtt->subscribeTo(topic::command(t, sizeof(t), "set_mode"), [this](char const * _1,uint8_t const * _2, int _3) {
             Serial.print("Received: ");
             Serial.println(_1);
             if (strcmp((const char*)_2, "auto") == 0) {
@@ -766,7 +768,7 @@ namespace comfoair {
           });
           // A client opened its PERFORMANCE page: the values it shows, at
           // once (state only, nothing is sent to the unit)
-          mqtt->subscribeTo(MQTT_PREFIX "/commands/" "publish_performance", [this](char const * _1,uint8_t const * _2, int _3) {
+          mqtt->subscribeTo(topic::command(t, sizeof(t), "publish_performance"), [this](char const * _1,uint8_t const * _2, int _3) {
             this->publishPerformance();
           });
              Serial.println("MQTT subscriptions complete");
@@ -963,7 +965,7 @@ namespace comfoair {
             }
 
             if (changed) {
-              snprintf(mqttTopicMsgBuf, sizeof(mqttTopicMsgBuf), "%s/%s", MQTT_PREFIX, decoded_name);
+              topic::state(mqttTopicMsgBuf, sizeof(mqttTopicMsgBuf), decoded_name);
               snprintf(mqttTopicValBuf, sizeof(mqttTopicValBuf), "%s", decoded_val);
               bool retain = (strcmp(decoded_name, "fan_speed") == 0 ||
                              strcmp(decoded_name, "extract_air_temp") == 0 ||

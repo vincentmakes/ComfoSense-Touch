@@ -1,4 +1,4 @@
-#include "../secrets.h"
+#include "../config/config_store.h"
 #include <WiFi.h>
 #include "wifi.h"
 #include "wifi_signal.h"
@@ -17,10 +17,22 @@ namespace comfoair {
                  last_signal_check(0) {
   }
   
+  // A Wi-Fi name is set and Wi-Fi is switched on in the settings
+  static bool wifiWanted() {
+    return config().wifi_on && config().wifi_ssid[0] != '\0';
+  }
+
   void WiFi::setup() {
     Serial.println();
+    if (!wifiWanted()) {
+      // Nothing to join: no connect, no wait; CAN and the screen run without it
+      Serial.println(config().wifi_on ? "WiFi: No Wi-Fi name set - not connecting"
+                                      : "WiFi: Switched off in the settings - not connecting");
+      connected = false;
+      return;
+    }
     Serial.print("WiFi: Connecting to ");
-    Serial.println(WIFI_SSID);
+    Serial.println(config().wifi_ssid);
     
     // Register WiFi event handlers BEFORE connecting
     if (!wifi_event_registered) {
@@ -39,7 +51,7 @@ namespace comfoair {
     ::WiFi.setHostname("comfoair-bridge");
     
     // Start connection
-    ::WiFi.begin(WIFI_SSID, WIFI_PASS);
+    ::WiFi.begin(config().wifi_ssid, config().wifi_pass);
     
     // Start as disconnected
     connected = false;
@@ -176,7 +188,7 @@ namespace comfoair {
       
       // If disconnected for extended period, force a manual reconnection attempt
       // This is a fallback in case auto-reconnect gets stuck
-      if (!connected) {
+      if (!connected && wifiWanted()) {
         unsigned long disconnected_duration = now - connection_lost_time;
         
         // After 2 minutes of failed auto-reconnect, try manual intervention
@@ -195,7 +207,7 @@ namespace comfoair {
             ::WiFi.setAutoReconnect(true);
             ::WiFi.setSleep(false);
             ::WiFi.setTxPower(WIFI_POWER_19_5dBm);
-            ::WiFi.begin(WIFI_SSID, WIFI_PASS);
+            ::WiFi.begin(config().wifi_ssid, config().wifi_pass);
             
             last_reconnect_attempt = now;
             connection_lost_time = now;  // Reset disconnection timer

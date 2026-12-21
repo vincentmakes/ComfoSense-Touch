@@ -11,14 +11,11 @@
 // ============================================================================
 #include "board_config.h"  // Auto-detects Touch LCD V3/V4 vs RS485-CAN board
 
-// Configuration
-#include "secrets.h"  // CRITICAL: Must include for MQTT_ENABLED and NTM_* defines
-
-// Screen language before one is chosen on the settings screen (older
-// secrets.h files have no UI_LANGUAGE line)
-#ifndef UI_LANGUAGE
-#define UI_LANGUAGE "en"
-#endif
+// Configuration: secrets.h (optional) and built-in values, then the settings
+// saved in NVS (config_store.h)
+#include "config/build_defaults.h"
+#include "config/config_store.h"
+#include "mqtt/topic.h"
 
 // Your app modules
 #include "wifi/wifi.h"
@@ -162,7 +159,7 @@ extern "C" {
   }
 
   bool screen_night_mode_permanent(void) {
-    return screenMgr ? screenMgr->isPermanentNightMode() : NTM_PERMANENT;
+    return screenMgr ? screenMgr->isPermanentNightMode() : comfoair::config().ntm_permanent;
   }
 }
 
@@ -272,7 +269,8 @@ static void requestPerformanceValues() {
   uint32_t connects = mqtt->connectCount();
   if (performance_asked_on == connects) return;
   performance_asked_on = connects;
-  mqtt->writeToTopic(MQTT_PREFIX "/commands/publish_performance", "");
+  char t[comfoair::topic::SIZE];
+  mqtt->writeToTopic(comfoair::topic::command(t, sizeof(t), "publish_performance"), "");
 }
 #endif
 
@@ -290,19 +288,33 @@ static uint32_t feed_guard_connects = 0;
 static bool feed_guard_connected = false;
 static unsigned refresh_corrections = 0;   // refresh answers that changed the screen
 
-static const char* const MAIN_SCREEN_TOPICS[] = {
-  MQTT_PREFIX "/fan_speed",
-  MQTT_PREFIX "/operating_mode",
-  MQTT_PREFIX "/ventilation_mode",
-  MQTT_PREFIX "/temp_profile",
-  MQTT_PREFIX "/remaining_days_filter_replacement",
-  MQTT_PREFIX "/extract_air_temp",
-  MQTT_PREFIX "/outdoor_air_temp",
-  MQTT_PREFIX "/extract_air_humidity",
-  MQTT_PREFIX "/outdoor_air_humidity",
-  MQTT_PREFIX "/error_overheating",
-  MQTT_PREFIX "/alarm_filter",
+static const char* const MAIN_SCREEN_NAMES[] = {
+  "fan_speed",
+  "operating_mode",
+  "ventilation_mode",
+  "temp_profile",
+  "remaining_days_filter_replacement",
+  "extract_air_temp",
+  "outdoor_air_temp",
+  "extract_air_humidity",
+  "outdoor_air_humidity",
+  "error_overheating",
+  "alarm_filter",
 };
+static const size_t MAIN_SCREEN_TOPIC_COUNT = sizeof(MAIN_SCREEN_NAMES) / sizeof(MAIN_SCREEN_NAMES[0]);
+
+// Full topics, built once at boot with the prefix (refreshTopics() needs
+// them to live while it runs)
+static char main_screen_topic_buf[MAIN_SCREEN_TOPIC_COUNT][comfoair::topic::SIZE];
+static const char* MAIN_SCREEN_TOPICS[MAIN_SCREEN_TOPIC_COUNT];
+
+static void buildMainScreenTopics() {
+  for (size_t i = 0; i < MAIN_SCREEN_TOPIC_COUNT; i++) {
+    MAIN_SCREEN_TOPICS[i] = comfoair::topic::state(main_screen_topic_buf[i],
+                                                   sizeof(main_screen_topic_buf[i]),
+                                                   MAIN_SCREEN_NAMES[i]);
+  }
+}
 
 // A new connection is noticed here, also from inside a callback: the retained
 // values arrive while MQTT::loop() is still subscribing
@@ -325,7 +337,7 @@ static void runFeedGuard() {
   bool in_flight = controlMgr && controlMgr->commandInFlight();
   switch (feedGuard.tick(millis(), connected, in_flight)) {
     case comfoair::MainFeedGuard::REFRESH:
-      mqtt->refreshTopics(MAIN_SCREEN_TOPICS, sizeof(MAIN_SCREEN_TOPICS) / sizeof(MAIN_SCREEN_TOPICS[0]));
+      mqtt->refreshTopics(MAIN_SCREEN_TOPICS, MAIN_SCREEN_TOPIC_COUNT);
       break;
     case comfoair::MainFeedGuard::RECONNECT:
       Serial.printf("MQTT: no fan_speed after %d refreshes - reconnecting\n",
@@ -694,6 +706,13 @@ void setup() {
   // This configures ALL pins (I2C, CAN, Touch) based on detected hardware
   // ========================================================================
   initBoardConfig();
+
+  // Settings (secrets.h / built-in values, then NVS) before any subsystem
+  comfoair::configLoad(hasDisplay());
+  comfoair::topic::setPrefix(comfoair::config().mqtt_prefix);
+#if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+  buildMainScreenTopics();
+#endif
   
   // ========================================================================
   // STEP 2: CONDITIONAL DISPLAY INITIALIZATION
@@ -1036,10 +1055,13 @@ void setup() {
   screenMgr = new comfoair::ScreenManager();
   fanData = new comfoair::FanDataManager();
   
-  // Initialize MQTT if enabled
-  #if MQTT_ENABLED
+  // MQTT if switched on (always in a remote client build) and a server is set
+  bool mqtt_wanted = comfoair::config().mqtt_on || REMOTE_CLIENT_MODE;
+  if (mqtt_wanted && comfoair::config().mqtt_host[0]) {
     mqtt = new comfoair::MQTT();
-  #endif
+  } else if (mqtt_wanted) {
+    Serial.println("MQTT: no server set - MQTT not started");
+  }
   
   // ========================================================================
   // TIME MANAGER CONFIGURATION (Remote Client vs Normal Mode)
@@ -1138,34 +1160,36 @@ void setup() {
       // ========================================================================
       #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
         Serial.println("Setting up MQTT subscriptions for sensor data...");
+        // Topic of each subscription; subscribeTo() copies it
+        char t[comfoair::topic::SIZE];
         
         // Subscribe to sensor data from bridge. Each message is logged once
         // by the MQTT wrapper ("MQTT rx <topic> = <value>").
-        mqtt->subscribeTo(MQTT_PREFIX "/extract_air_temp", [](char const * _1, uint8_t const * _2, int _3) {
+        mqtt->subscribeTo(comfoair::topic::state(t, sizeof(t), "extract_air_temp"), [](char const * _1, uint8_t const * _2, int _3) {
           if (sensorData) sensorData->updateInsideTemp(atof((char*)_2));
           if (fanData) fanData->onValue("extract_air_temp", (const char*)_2);
         });
         
-        mqtt->subscribeTo(MQTT_PREFIX "/outdoor_air_temp", [](char const * _1, uint8_t const * _2, int _3) {
+        mqtt->subscribeTo(comfoair::topic::state(t, sizeof(t), "outdoor_air_temp"), [](char const * _1, uint8_t const * _2, int _3) {
           if (sensorData) sensorData->updateOutsideTemp(atof((char*)_2));
           if (fanData) fanData->onValue("outdoor_air_temp", (const char*)_2);
         });
         
-        mqtt->subscribeTo(MQTT_PREFIX "/extract_air_humidity", [](char const * _1, uint8_t const * _2, int _3) {
+        mqtt->subscribeTo(comfoair::topic::state(t, sizeof(t), "extract_air_humidity"), [](char const * _1, uint8_t const * _2, int _3) {
           if (sensorData) sensorData->updateInsideHumidity(atof((char*)_2));
         });
         
-        mqtt->subscribeTo(MQTT_PREFIX "/outdoor_air_humidity", [](char const * _1, uint8_t const * _2, int _3) {
+        mqtt->subscribeTo(comfoair::topic::state(t, sizeof(t), "outdoor_air_humidity"), [](char const * _1, uint8_t const * _2, int _3) {
           if (sensorData) sensorData->updateOutsideHumidity(atof((char*)_2));
         });
         
-        mqtt->subscribeTo(MQTT_PREFIX "/remaining_days_filter_replacement", [](char const * _1, uint8_t const * _2, int _3) {
+        mqtt->subscribeTo(comfoair::topic::state(t, sizeof(t), "remaining_days_filter_replacement"), [](char const * _1, uint8_t const * _2, int _3) {
           if (filterData) filterData->updateFilterDays(atoi((char*)_2));
         });
         
         // Fan speed: also the feed guard's sign of life. An empty or other
         // payload (a cleared retained topic) is not a speed and is ignored.
-        mqtt->subscribeTo(MQTT_PREFIX "/fan_speed", [](char const * _1, uint8_t const * _2, int _3) {
+        mqtt->subscribeTo(comfoair::topic::state(t, sizeof(t), "fan_speed"), [](char const * _1, uint8_t const * _2, int _3) {
           syncFeedGuardConnection();
           feedGuard.onFanSpeed(millis());
           if (!controlMgr || _3 < 1 || _2[0] < '0' || _2[0] > '3') return;
@@ -1179,7 +1203,7 @@ void setup() {
           }
         });
         
-        mqtt->subscribeTo(MQTT_PREFIX "/temp_profile", [](char const * _1, uint8_t const * _2, int _3) {
+        mqtt->subscribeTo(comfoair::topic::state(t, sizeof(t), "temp_profile"), [](char const * _1, uint8_t const * _2, int _3) {
           if (controlMgr) {
             uint8_t profile = 0;
             if (strcmp((char*)_2, "cold") == 0) profile = 1;
@@ -1190,7 +1214,7 @@ void setup() {
 
         // Unit's ventilation mode (PDO 56, retained by the bridge): manual or
         // auto. Drives the AUTO / MANUAL button.
-        mqtt->subscribeTo(MQTT_PREFIX "/ventilation_mode", [](char const * _1, uint8_t const * _2, int _3) {
+        mqtt->subscribeTo(comfoair::topic::state(t, sizeof(t), "ventilation_mode"), [](char const * _1, uint8_t const * _2, int _3) {
           if (controlMgr && _3 > 0) {
             int8_t flag = comfoair::ModeCommand::manualFlagFromName((char*)_2);
             if (flag != comfoair::ModeCommand::FLAG_UNKNOWN) {
@@ -1207,7 +1231,7 @@ void setup() {
         // Unit's operating mode (PDO 49, retained by the bridge): the active
         // preset timer. Tells whether the unit follows the schedule; drives the
         // button only with a bridge that does not publish ventilation_mode.
-        mqtt->subscribeTo(MQTT_PREFIX "/operating_mode", [](char const * _1, uint8_t const * _2, int _3) {
+        mqtt->subscribeTo(comfoair::topic::state(t, sizeof(t), "operating_mode"), [](char const * _1, uint8_t const * _2, int _3) {
           if (controlMgr && _3 > 0) {
             controlMgr->updateOperatingModeFromCAN(comfoair::ModeCommand::modeFromName((char*)_2));
           }
@@ -1219,39 +1243,39 @@ void setup() {
         // Subscribed only while the PERFORMANCE page is shown (applyPageChange()),
         // not logged (several messages a second).
         {
-          static const char* const fan_topics[] = {
-            MQTT_PREFIX "/supply_fan_duty",
-            MQTT_PREFIX "/exhaust_fan_duty",
-            MQTT_PREFIX "/supply_fan_flow",
-            MQTT_PREFIX "/exhaust_fan_flow",
-            MQTT_PREFIX "/supply_fan_speed",
-            MQTT_PREFIX "/exhaust_fan_speed",
-            MQTT_PREFIX "/power_consumption_current",
-            MQTT_PREFIX "/bypass_state",
-            MQTT_PREFIX "/post_heater_temp_after",
-            MQTT_PREFIX "/ah_actual",
-            MQTT_PREFIX "/power_consumption_ytd",
-            MQTT_PREFIX "/ah_ytd",
+          static const char* const fan_names[] = {
+            "supply_fan_duty",
+            "exhaust_fan_duty",
+            "supply_fan_flow",
+            "exhaust_fan_flow",
+            "supply_fan_speed",
+            "exhaust_fan_speed",
+            "power_consumption_current",
+            "bypass_state",
+            "post_heater_temp_after",
+            "ah_actual",
+            "power_consumption_ytd",
+            "ah_ytd",
           };
-          for (size_t i = 0; i < sizeof(fan_topics) / sizeof(fan_topics[0]); i++) {
-            mqtt->subscribeTo(fan_topics[i], [](char const * _1, uint8_t const * _2, int _3) {
+          for (size_t i = 0; i < sizeof(fan_names) / sizeof(fan_names[0]); i++) {
+            mqtt->subscribeTo(comfoair::topic::state(t, sizeof(t), fan_names[i]), [](char const * _1, uint8_t const * _2, int _3) {
               if (!fanData || _3 <= 0) return;
-              const size_t prefix_len = sizeof(MQTT_PREFIX "/") - 1;
-              if (strncmp(_1, MQTT_PREFIX "/", prefix_len) != 0) return;
-              fanData->onValue(_1 + prefix_len, (const char*)_2);
+              const char* name = comfoair::topic::nameOf(_1);
+              if (!name) return;
+              fanData->onValue(name, (const char*)_2);
             }, comfoair::MQTT::GROUP_PERFORMANCE, true);
           }
         }
 
         // Subscribe to error/alarm messages
-        mqtt->subscribeTo(MQTT_PREFIX "/error_overheating", [](char const * _1, uint8_t const * _2, int _3) {
+        mqtt->subscribeTo(comfoair::topic::state(t, sizeof(t), "error_overheating"), [](char const * _1, uint8_t const * _2, int _3) {
           if (errorData) {
             bool active = (strcmp((char*)_2, "ACTIVE") == 0);
             errorData->updateErrorOverheating(active);
           }
         });
         
-        mqtt->subscribeTo(MQTT_PREFIX "/alarm_filter", [](char const * _1, uint8_t const * _2, int _3) {
+        mqtt->subscribeTo(comfoair::topic::state(t, sizeof(t), "alarm_filter"), [](char const * _1, uint8_t const * _2, int _3) {
           if (errorData) {
             bool active = (strcmp((char*)_2, "REPLACE") == 0 || strcmp((char*)_2, "ACTIVE") == 0);
             errorData->updateAlarmFilter(active);

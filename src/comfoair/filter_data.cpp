@@ -56,7 +56,7 @@ void FilterDataManager::updateFilterDays(int days) {
     
     Serial.printf("FilterDataManager: Filter days updated: %d days %s\n", 
                   days,
-                  days <= WARNING_THRESHOLD ? "(WARNING THRESHOLD!)" : "");
+                  days <= warningThreshold() ? "(WARNING THRESHOLD!)" : "");
     
     updateDisplay();
     updateWarningIcon();
@@ -111,17 +111,17 @@ void FilterDataManager::updateWarningIcon() {
     }
     
     // Show warning icon only when filter needs change within WARNING_THRESHOLD days
-    bool should_show_warning = (filter_days_remaining <= WARNING_THRESHOLD);
+    bool should_show_warning = (filter_days_remaining <= warningThreshold());
     
     if (should_show_warning) {
         Serial.printf("FilterDataManager: Showing warning icon (%d days <= %d threshold)\n",
-                      filter_days_remaining, WARNING_THRESHOLD);
+                      filter_days_remaining, warningThreshold());
         
         // Make icon visible
         lv_obj_clear_flag(GUI_Image__screen__image, LV_OBJ_FLAG_HIDDEN);
     } else {
         Serial.printf("FilterDataManager: Hiding warning icon (%d days > %d threshold)\n",
-                      filter_days_remaining, WARNING_THRESHOLD);
+                      filter_days_remaining, warningThreshold());
         
         // Hide icon
         lv_obj_add_flag(GUI_Image__screen__image, LV_OBJ_FLAG_HIDDEN);

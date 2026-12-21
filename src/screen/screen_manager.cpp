@@ -1,6 +1,7 @@
 #include "screen_manager.h"
 #include "../board_config.h"
-#include "../secrets.h"
+#include "../config/build_defaults.h"
+#include "../config/config_store.h"
 #include "night_window.h"
 #include "brightness_limits.h"
 #include <time.h>
@@ -44,10 +45,10 @@ ScreenManager::ScreenManager()
       pwm_period_us(16700),  // 60Hz = 16700us period
                              // Flicker-free with R40=0Ω (no filtering), range is limited by R36
       ntm_enabled(NTM_ENABLED),
-      permanent_ntm(NTM_PERMANENT),
+      permanent_ntm(config().ntm_permanent),
       ntm_start_min(NTM_START_HOUR * 60),
       ntm_end_min(NTM_END_HOUR * 60),
-      wake_duration_ms(NTM_WAKE_DURATION_SEC * 1000UL),
+      wake_duration_ms(config().ntm_wake_s * 1000UL),
       ntm_saved_enabled(NTM_ENABLED),
       ntm_saved_start(NTM_START_HOUR * 60),
       ntm_saved_end(NTM_END_HOUR * 60),
@@ -80,8 +81,7 @@ void ScreenManager::begin(void (*backlightControlFn)(bool on),
     // ================================================================
     // DIMMING CONFIGURATION — version-aware
     // ================================================================
-    #ifdef DIMMING_ENABLED
-      #if DIMMING_ENABLED
+    if (config().dim_on) {
         if (isTouchLCDv3() && io_write) {
             // ---- V3: Software PWM via TCA9554 EXIO5 ----
             dimming_enabled = true;
@@ -122,16 +122,11 @@ void ScreenManager::begin(void (*backlightControlFn)(bool on),
             use_hardware_pwm = false;
             Serial.println("Dimming: DISABLED (no IO write function provided)");
         }
-      #else
+    } else {
         dimming_enabled = false;
         use_hardware_pwm = false;
         Serial.println("Dimming: DISABLED (DIMMING_ENABLED = false)");
-      #endif
-    #else
-      dimming_enabled = false;
-      use_hardware_pwm = false;
-      Serial.println("Dimming: DISABLED (DIMMING_ENABLED not defined)");
-    #endif
+    }
     
     Serial.printf("NTM Enabled: %s\n", ntm_enabled ? "YES" : "NO");
     

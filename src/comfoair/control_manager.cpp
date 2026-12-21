@@ -2,7 +2,8 @@
 #include "comfoair.h"
 #include "../ui/GUI.h"
 #include "../mqtt/mqtt.h"
-#include "../secrets.h"
+#include "../mqtt/topic.h"
+#include "../config/build_defaults.h"
 #include "../board_config.h"  // For hasDisplay()
 
 // C wrapper functions to interface with C GUI events
@@ -584,9 +585,8 @@ void ControlManager::sendFanSpeedCommand(uint8_t speed) {
     #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
         if (mqtt) {
             Serial.printf("ControlManager: Sending MQTT command: %s\n", commands[speed]);
-            char topic[50];
-            snprintf(topic, sizeof(topic), MQTT_PREFIX "/commands/%s", commands[speed]);
-            mqtt->writeToTopic(topic, "");
+            char t[topic::SIZE];
+            mqtt->writeToTopic(topic::command(t, sizeof(t), commands[speed]), "");
             noteCommandSent();
         }
     #else
@@ -607,9 +607,8 @@ void ControlManager::sendModeCommand(bool to_auto) {
     #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
         if (mqtt) {
             Serial.printf("ControlManager: Sending MQTT command: %s\n", command);
-            char topic[50];
-            snprintf(topic, sizeof(topic), MQTT_PREFIX "/commands/%s", command);
-            mqtt->writeToTopic(topic, "");
+            char t[topic::SIZE];
+            mqtt->writeToTopic(topic::command(t, sizeof(t), command), "");
             noteCommandSent();
         }
     #else
@@ -632,9 +631,8 @@ void ControlManager::sendTempProfileCommand(uint8_t profile) {
     #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
         if (mqtt) {
             Serial.printf("ControlManager: Sending MQTT command: %s\n", commands[profile]);
-            char topic[50];
-            snprintf(topic, sizeof(topic), MQTT_PREFIX "/commands/%s", commands[profile]);
-            mqtt->writeToTopic(topic, "");
+            char t[topic::SIZE];
+            mqtt->writeToTopic(topic::command(t, sizeof(t), commands[profile]), "");
             noteCommandSent();
         }
     #else
