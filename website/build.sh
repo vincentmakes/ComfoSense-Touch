@@ -16,9 +16,12 @@
 #                        shows the manual way.
 #   else (local, CI)  -> no firmware.
 #
-# Then tools/build_pages.py: the FAQ structured data of the main page (built
-# from its visible questions) and sitemap.xml (from the canonical address of
-# every page); a failure fails the build.
+# Then tools/build_pages.py: the main page in every language of i18n/
+# (index.html = English, <lang>/index.html for each i18n/<lang>.json; i18n/
+# itself is never copied), the FAQ structured data of each (built from its
+# visible questions) and sitemap.xml (from the canonical address of every
+# page); a failure (a missing or unknown key, an untranslated text, ...)
+# fails the build.
 #
 # Last step: tools/stamp_assets.py adds ?v=<version> to the addresses of the
 # files under assets/ in the pages (and data-asset-version on <html>, read by
@@ -72,7 +75,7 @@ else
 fi
 
 # FAQ structured data and sitemap.xml (after the copies, before the stamp)
-if ! python3 tools/build_pages.py _site; then
+if ! python3 tools/build_pages.py _site --i18n i18n; then
   echo "ERROR: the pages could not be built (see the lines above)" >&2
   exit 1
 fi

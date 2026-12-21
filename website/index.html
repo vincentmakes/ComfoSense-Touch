@@ -3,23 +3,23 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>ComfoSense Touch | Open source controller for the Zehnder ComfoAir Q</title>
-  <meta name="description" content="Open source alternative to the Zehnder ComfoSense C and ComfoConnect LAN C for the ComfoAir Q350, Q450 and Q600: touch screen, MQTT, Home Assistant.">
+  <title data-i18n="meta.title">ComfoSense Touch | Open source controller for the Zehnder ComfoAir Q</title>
+  <meta data-i18n-attr="content:meta.description" name="description" content="Open source alternative to the Zehnder ComfoSense C and ComfoConnect LAN C for the ComfoAir Q350, Q450 and Q600: touch screen, MQTT, Home Assistant.">
   <link rel="canonical" href="https://comfosense-touch.verdet.me/">
   <meta name="theme-color" content="#000d17">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://comfosense-touch.verdet.me/">
   <meta property="og:locale" content="en_US">
-  <meta property="og:title" content="ComfoSense Touch: open source controller for the Zehnder ComfoAir Q">
-  <meta property="og:description" content="Open source alternative to the Zehnder ComfoSense C and ComfoConnect LAN C for the ComfoAir Q350, Q450 and Q600: touch screen, MQTT, Home Assistant.">
+  <meta data-i18n-attr="content:meta.share_title" property="og:title" content="ComfoSense Touch: open source controller for the Zehnder ComfoAir Q">
+  <meta data-i18n-attr="content:meta.description" property="og:description" content="Open source alternative to the Zehnder ComfoSense C and ComfoConnect LAN C for the ComfoAir Q350, Q450 and Q600: touch screen, MQTT, Home Assistant.">
   <meta property="og:site_name" content="ComfoSense Touch">
   <meta property="og:image" content="https://comfosense-touch.verdet.me/assets/og.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="ComfoSense Touch: the touch screen in its white wall frame">
+  <meta data-i18n-attr="content:meta.image_alt" property="og:image:alt" content="ComfoSense Touch: the touch screen in its white wall frame">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="ComfoSense Touch: open source controller for the Zehnder ComfoAir Q">
-  <meta name="twitter:description" content="Open source alternative to the Zehnder ComfoSense C and ComfoConnect LAN C for the ComfoAir Q350, Q450 and Q600: touch screen, MQTT, Home Assistant.">
+  <meta data-i18n-attr="content:meta.share_title" name="twitter:title" content="ComfoSense Touch: open source controller for the Zehnder ComfoAir Q">
+  <meta data-i18n-attr="content:meta.description" name="twitter:description" content="Open source alternative to the Zehnder ComfoSense C and ComfoConnect LAN C for the ComfoAir Q350, Q450 and Q600: touch screen, MQTT, Home Assistant.">
   <meta name="twitter:image" content="https://comfosense-touch.verdet.me/assets/og.png">
   <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
   <script>document.documentElement.classList.add('js');try{if(localStorage.getItem('comfosense-theme')!=='dark')document.documentElement.classList.add('light');}catch(e){document.documentElement.classList.add('light');}</script>
@@ -41,6 +41,7 @@
     "@context": "https://schema.org",
     "@type": "SoftwareApplication",
     "name": "ComfoSense Touch",
+    "inLanguage": "en",
     "description": "Open source alternative to the Zehnder ComfoSense C and ComfoConnect LAN C for the ComfoAir Q350, Q450 and Q600: touch screen, MQTT, Home Assistant.",
     "applicationCategory": "Home automation",
     "operatingSystem": "ESP32-S3 (Waveshare ESP32-S3 Touch LCD 4, Waveshare ESP32-S3 RS485 CAN)",
@@ -85,43 +86,59 @@
     <symbol id="i-night" viewBox="0 0 24 24"><path d="M19.5 14A7.5 7.5 0 0 1 10 4.5a7.5 7.5 0 1 0 9.5 9.5z"/><path d="M17 3.5v3M15.5 5h3"/></symbol>
     <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M2.5 9a14 14 0 0 1 19 0M5.5 12.5a9.5 9.5 0 0 1 13 0M8.6 15.8a5 5 0 0 1 6.8 0"/><circle cx="12" cy="19.2" r="1" fill="currentColor"/></symbol>
     <symbol id="i-update" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.4-5.7"/><path d="M20 4v4.5h-4.5"/><path d="M9 11.5l3 3 3-3M12 8v6.5"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.5 3.9 5.5 3.9 9s-1.3 6.5-3.9 9c-2.6-2.5-3.9-5.5-3.9-9s1.3-6.5 3.9-9z"/></symbol>
     <symbol id="i-chip" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9.5 2.5V6M14.5 2.5V6M9.5 18v3.5M14.5 18v3.5M2.5 9.5H6M2.5 14.5H6M18 9.5h3.5M18 14.5h3.5"/></symbol>
   </svg>
 
-  <a class="skip-link" href="#main">Skip to content</a>
+  <a data-i18n="nav.skip" class="skip-link" href="#main">Skip to content</a>
 
   <!-- Top bar -->
   <header class="site-header">
-    <nav class="nav" id="nav" aria-label="Main">
+    <nav data-i18n-attr="aria-label:nav.label" class="nav" id="nav" aria-label="Main">
       <div class="nav-inner">
         <a href="#top" class="nav-logo">
           <svg aria-hidden="true" focusable="false"><use href="#i-fan"/></svg>
           ComfoSense Touch
         </a>
         <div class="nav-links" id="nav-links">
-          <a href="#screens" class="nav-link">Screens</a>
-          <a href="#devices" class="nav-link">Devices</a>
-          <a href="#features" class="nav-link">Features</a>
-          <a href="#home-assistant" class="nav-link">Home Assistant</a>
-          <a href="#alternative" class="nav-link">FAQ</a>
+          <a data-i18n="nav.screens" href="#screens" class="nav-link">Screens</a>
+          <a data-i18n="nav.devices" href="#devices" class="nav-link">Devices</a>
+          <a data-i18n="nav.features" href="#features" class="nav-link">Features</a>
+          <a data-i18n="nav.ha" href="#home-assistant" class="nav-link">Home Assistant</a>
+          <a data-i18n="nav.faq" href="#alternative" class="nav-link">FAQ</a>
           <div class="nav-actions">
             <a href="https://docs-comfosense.verdet.me" class="nav-utility" target="_blank" rel="noopener">
               <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-book"/></svg>
-              Docs
+              <span data-i18n="nav.docs">Docs</span>
             </a>
             <a href="https://github.com/vincentmakes/ComfoSense-Touch" class="nav-utility" target="_blank" rel="noopener">
               <svg aria-hidden="true" focusable="false"><use href="#i-github"/></svg>
               GitHub
             </a>
-            <a href="install/" class="nav-cta nav-cta-outline">Install</a>
-            <a href="https://docs-comfosense.verdet.me/getting-started/overview/" class="nav-cta" target="_blank" rel="noopener">Get started</a>
-            <button class="theme-toggle" id="theme-toggle" type="button" aria-label="Switch between light and dark theme" title="Switch theme">
+            <a data-i18n="nav.install" href="install/" class="nav-cta nav-cta-outline">Install</a>
+            <a data-i18n="nav.start" href="https://docs-comfosense.verdet.me/getting-started/overview/" class="nav-cta" target="_blank" rel="noopener">Get started</a>
+            <details class="lang-menu" data-lang-menu>
+              <summary class="lang-summary">
+                <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-globe"/></svg>
+                <span class="lang-code" aria-hidden="true" data-lang-current>EN</span>
+                <span class="sr-only" data-i18n="lang.label">Language</span>
+              </summary>
+              <div class="lang-list">
+                <a class="lang-link" href="./" hreflang="en" lang="en" data-lang-link="en" aria-current="true">English</a>
+                <a class="lang-link" href="de/" hreflang="de" lang="de" data-lang-link="de">Deutsch</a>
+                <a class="lang-link" href="fr/" hreflang="fr" lang="fr" data-lang-link="fr">Français</a>
+                <a class="lang-link" href="it/" hreflang="it" lang="it" data-lang-link="it">Italiano</a>
+                <a class="lang-link" href="nl/" hreflang="nl" lang="nl" data-lang-link="nl">Nederlands</a>
+                <a class="lang-link" href="es/" hreflang="es" lang="es" data-lang-link="es">Español</a>
+              </div>
+            </details>
+            <button data-i18n-attr="aria-label:nav.theme_label;title:nav.theme_title" class="theme-toggle" id="theme-toggle" type="button" aria-label="Switch between light and dark theme" title="Switch theme">
               <svg class="icon theme-icon-sun" aria-hidden="true" focusable="false"><use href="#i-sun"/></svg>
               <svg class="icon theme-icon-moon" aria-hidden="true" focusable="false"><use href="#i-moon"/></svg>
             </button>
           </div>
         </div>
-        <button class="nav-toggle" id="nav-toggle" type="button" aria-label="Menu" aria-controls="nav-links" aria-expanded="false">
+        <button data-i18n-attr="aria-label:nav.menu" class="nav-toggle" id="nav-toggle" type="button" aria-label="Menu" aria-controls="nav-links" aria-expanded="false">
           <svg class="icon nav-toggle-open" aria-hidden="true" focusable="false"><use href="#i-menu"/></svg>
           <svg class="icon nav-toggle-close" aria-hidden="true" focusable="false"><use href="#i-close"/></svg>
         </button>
@@ -135,16 +152,16 @@
       <div class="shell">
         <div class="hero-grid">
           <div>
-            <span class="eyebrow eyebrow-rule">Open source &#183; ESP32-S3 &#183; For the Zehnder ComfoAir Q</span>
-            <h1 class="hero-title" id="hero-title">A touch screen controller and MQTT bridge for the Zehnder <span class="grad-text">ComfoAir&#160;Q</span></h1>
-            <p class="hero-lead">ComfoSense Touch replaces two Zehnder parts at once: the ComfoSense controller display on the wall and the ComfoConnect LAN C. It talks to the unit over its CAN bus (ComfoNet) and to Home Assistant over MQTT.</p>
+            <span data-i18n="hero.eyebrow" class="eyebrow eyebrow-rule">Open source &#183; ESP32-S3 &#183; For the Zehnder ComfoAir Q</span>
+            <h1 data-i18n="hero.title" class="hero-title" id="hero-title">A touch screen controller and MQTT bridge for the Zehnder <span class="grad-text">ComfoAir&#160;Q</span></h1>
+            <p data-i18n="hero.lead" class="hero-lead">ComfoSense Touch replaces two Zehnder parts at once: the ComfoSense controller display on the wall and the ComfoConnect LAN C. It talks to the unit over its CAN bus (ComfoNet) and to Home Assistant over MQTT.</p>
             <div class="hero-actions">
               <a href="https://github.com/vincentmakes/ComfoSense-Touch" class="btn btn-primary" target="_blank" rel="noopener">
                 <svg aria-hidden="true" focusable="false"><use href="#i-github"/></svg>
-                View on GitHub
+                <span data-i18n="hero.github">View on GitHub</span>
               </a>
-              <a href="https://docs-comfosense.verdet.me" class="btn btn-ghost" target="_blank" rel="noopener">Read the docs</a>
-              <a href="install/" class="btn btn-ghost">Install</a>
+              <a data-i18n="hero.docs" href="https://docs-comfosense.verdet.me" class="btn btn-ghost" target="_blank" rel="noopener">Read the docs</a>
+              <a data-i18n="hero.install" href="install/" class="btn btn-ghost">Install</a>
             </div>
           </div>
           <div class="hero-media">
@@ -155,31 +172,31 @@
                  data-lang="en"
                  data-markers="labels"
                  data-sway="true">
-              <img class="viewer-still" src="assets/stills/wall-main.png" alt="The touch screen in its white wall frame, showing the main page: time, Wi-Fi, filter days, the AUTO button, temperatures and humidity, minus, plus and BOOST" width="1040" height="1040" fetchpriority="high">
+              <img data-i18n-attr="alt:viewer.hero_alt" class="viewer-still" src="assets/stills/wall-main.png" alt="The touch screen in its white wall frame, showing the main page: time, Wi-Fi, filter days, the AUTO button, temperatures and humidity, minus, plus and BOOST" width="1040" height="1040" fetchpriority="high">
             </div>
-            <p class="viewer-hint">Demo with sample values: tap the screen, drag to turn.</p>
+            <p data-i18n="viewer.hint" class="viewer-hint">Demo with sample values: tap the screen, drag to turn.</p>
           </div>
         </div>
         <div class="stat-strip">
           <div class="stat">
-            <div class="stat-num">Mobile</div>
-            <div class="stat-label">Control via Home Assistant</div>
+            <div data-i18n="stat.mobile" class="stat-num">Mobile</div>
+            <div data-i18n="stat.mobile_label" class="stat-label">Control via Home Assistant</div>
           </div>
           <div class="stat">
             <div class="stat-num">NTP</div>
-            <div class="stat-label">Unit time synced, Swiss accuracy</div>
+            <div data-i18n="stat.ntp_label" class="stat-label">Unit time synced, Swiss accuracy</div>
           </div>
           <div class="stat">
             <div class="stat-num">6</div>
-            <div class="stat-label">Languages</div>
+            <div data-i18n="stat.langs_label" class="stat-label">Languages</div>
           </div>
           <div class="stat">
-            <div class="stat-num"><span class="stat-pre">nearly</span>40</div>
-            <div class="stat-label">Values over MQTT</div>
+            <div class="stat-num"><span data-i18n="stat.nearly" class="stat-pre">nearly</span>40</div>
+            <div data-i18n="stat.values_label" class="stat-label">Values over MQTT</div>
           </div>
           <div class="stat">
             <div class="stat-num">1</div>
-            <div class="stat-label">Firmware, three boards</div>
+            <div data-i18n="stat.firmware_label" class="stat-label">Firmware, three boards</div>
           </div>
         </div>
       </div>
@@ -189,9 +206,9 @@
     <section class="section" id="screens" aria-labelledby="screens-title">
       <div class="shell">
         <div class="measure">
-          <span class="eyebrow">The screen</span>
-          <h2 class="h2" id="screens-title">Four pages, six languages</h2>
-          <p class="lead">MAIN, PERFORMANCE (fans, bypass, energy), SETTINGS (brightness, night mode, device information) and NETWORK (Wi-Fi, setup portal, operation): swipe to change the page. The words follow Zehnder&#8217;s own manuals and unit display, in English, German, French, Italian, Dutch and Spanish.</p>
+          <span data-i18n="screens.eyebrow" class="eyebrow">The screen</span>
+          <h2 data-i18n="screens.title" class="h2" id="screens-title">Four pages, six languages</h2>
+          <p data-i18n="screens.lead" class="lead">MAIN, PERFORMANCE (fans, bypass, energy), SETTINGS (brightness, night mode, device information) and NETWORK (Wi-Fi, setup portal, operation): swipe to change the page. The words follow Zehnder&#8217;s own manuals and unit display, in English, German, French, Italian, Dutch and Spanish.</p>
         </div>
         <div class="screens-split">
           <div class="screens-media">
@@ -202,65 +219,65 @@
                  data-lang="en"
                  data-markers="numbers"
                  data-sway="false">
-              <img class="viewer-still" src="assets/stills/wall-main.png" alt="The touch screen on its wall mount, with numbered markers on the main page" width="1040" height="1040" loading="lazy">
+              <img data-i18n-attr="alt:viewer.screens_alt" class="viewer-still" src="assets/stills/wall-main.png" alt="The touch screen on its wall mount, with numbered markers on the main page" width="1040" height="1040" loading="lazy">
             </div>
-            <p class="viewer-hint">Demo with sample values: tap the screen, drag to turn.</p>
+            <p data-i18n="viewer.hint" class="viewer-hint">Demo with sample values: tap the screen, drag to turn.</p>
           </div>
           <div>
             <div class="controls">
-              <div class="control-row" role="group" aria-label="Screen page">
-                <span class="control-label" aria-hidden="true">Page</span>
-                <button class="seg" type="button" data-viewer-for="screens-viewer" data-set-page="main" aria-pressed="true">MAIN</button>
-                <button class="seg" type="button" data-viewer-for="screens-viewer" data-set-page="performance" aria-pressed="false">PERFORMANCE</button>
-                <button class="seg" type="button" data-viewer-for="screens-viewer" data-set-page="settings" aria-pressed="false">SETTINGS</button>
-                <button class="seg" type="button" data-viewer-for="screens-viewer" data-set-page="network" aria-pressed="false">NETWORK</button>
+              <div data-i18n-attr="aria-label:screens.page_group" class="control-row" role="group" aria-label="Screen page">
+                <span data-i18n="screens.page_label" class="control-label" aria-hidden="true">Page</span>
+                <button data-i18n="screens.page.main" class="seg" type="button" data-viewer-for="screens-viewer" data-set-page="main" aria-pressed="true">MAIN</button>
+                <button data-i18n="screens.page.performance" class="seg" type="button" data-viewer-for="screens-viewer" data-set-page="performance" aria-pressed="false">PERFORMANCE</button>
+                <button data-i18n="screens.page.settings" class="seg" type="button" data-viewer-for="screens-viewer" data-set-page="settings" aria-pressed="false">SETTINGS</button>
+                <button data-i18n="screens.page.network" class="seg" type="button" data-viewer-for="screens-viewer" data-set-page="network" aria-pressed="false">NETWORK</button>
               </div>
-              <div class="control-row" role="group" aria-label="Screen language">
-                <span class="control-label" aria-hidden="true">Language</span>
-                <button class="seg seg-sm" type="button" data-viewer-for="screens-viewer" data-set-lang="en" aria-pressed="true" aria-label="English">EN</button>
-                <button class="seg seg-sm" type="button" data-viewer-for="screens-viewer" data-set-lang="de" aria-pressed="false" aria-label="German">DE</button>
-                <button class="seg seg-sm" type="button" data-viewer-for="screens-viewer" data-set-lang="fr" aria-pressed="false" aria-label="French">FR</button>
-                <button class="seg seg-sm" type="button" data-viewer-for="screens-viewer" data-set-lang="it" aria-pressed="false" aria-label="Italian">IT</button>
-                <button class="seg seg-sm" type="button" data-viewer-for="screens-viewer" data-set-lang="nl" aria-pressed="false" aria-label="Dutch">NL</button>
-                <button class="seg seg-sm" type="button" data-viewer-for="screens-viewer" data-set-lang="es" aria-pressed="false" aria-label="Spanish">ES</button>
+              <div data-i18n-attr="aria-label:screens.lang_group" class="control-row" role="group" aria-label="Screen language">
+                <span data-i18n="screens.lang_label" class="control-label" aria-hidden="true">Language</span>
+                <button data-i18n-attr="aria-label:screens.lang.en" class="seg seg-sm" type="button" data-viewer-for="screens-viewer" data-set-lang="en" aria-pressed="true" aria-label="English">EN</button>
+                <button data-i18n-attr="aria-label:screens.lang.de" class="seg seg-sm" type="button" data-viewer-for="screens-viewer" data-set-lang="de" aria-pressed="false" aria-label="German">DE</button>
+                <button data-i18n-attr="aria-label:screens.lang.fr" class="seg seg-sm" type="button" data-viewer-for="screens-viewer" data-set-lang="fr" aria-pressed="false" aria-label="French">FR</button>
+                <button data-i18n-attr="aria-label:screens.lang.it" class="seg seg-sm" type="button" data-viewer-for="screens-viewer" data-set-lang="it" aria-pressed="false" aria-label="Italian">IT</button>
+                <button data-i18n-attr="aria-label:screens.lang.nl" class="seg seg-sm" type="button" data-viewer-for="screens-viewer" data-set-lang="nl" aria-pressed="false" aria-label="Dutch">NL</button>
+                <button data-i18n-attr="aria-label:screens.lang.es" class="seg seg-sm" type="button" data-viewer-for="screens-viewer" data-set-lang="es" aria-pressed="false" aria-label="Spanish">ES</button>
               </div>
             </div>
 
-            <h3 class="features-head">Key Features</h3>
+            <h3 data-i18n="keyfeatures.head" class="features-head">Key Features</h3>
 
-            <ol class="feature-list" data-features-for="screens-viewer" data-page="main" data-title="Main page" aria-label="Main page">
-              <li data-feature="controls"><strong>Controls:</strong> Fan speed, pre-heater modes, boost 20 min</li>
-              <li data-feature="sensors"><strong>Sensors &amp; data:</strong> Outside and inside temperature and humidity</li>
-              <li data-feature="filter"><strong>Filter change alert:</strong> Number of days before filter change, with customizable warning threshold</li>
-              <li data-feature="time"><strong>Time sync:</strong> Re-aligns the time of the ComfoAir Q with time from NTP servers</li>
-              <li data-feature="mqtt"><strong>MQTT bridge embedded:</strong> Enables integration with solutions such as Home Assistant, using the MQTT protocol</li>
-              <li data-feature="mode"><strong>Auto / manual:</strong> The mode button, as on the ComfoSense C</li>
-              <li data-feature="night"><strong>Night-time mode:</strong> Screen goes off between 10pm and 6am (configurable) and can be woken with a tap</li>
+            <ol data-i18n-attr="data-title:keyfeatures.main.title;aria-label:keyfeatures.main.title" class="feature-list" data-features-for="screens-viewer" data-page="main" data-title="Main page" aria-label="Main page">
+              <li data-i18n="keyfeatures.main.controls" data-feature="controls"><strong>Controls:</strong> Fan speed, pre-heater modes, boost 20 min</li>
+              <li data-i18n="keyfeatures.main.sensors" data-feature="sensors"><strong>Sensors &amp; data:</strong> Outside and inside temperature and humidity</li>
+              <li data-i18n="keyfeatures.main.filter" data-feature="filter"><strong>Filter change alert:</strong> Number of days before filter change, with customizable warning threshold</li>
+              <li data-i18n="keyfeatures.main.time" data-feature="time"><strong>Time sync:</strong> Re-aligns the time of the ComfoAir Q with time from NTP servers</li>
+              <li data-i18n="keyfeatures.main.mqtt" data-feature="mqtt"><strong>MQTT bridge embedded:</strong> Enables integration with solutions such as Home Assistant, using the MQTT protocol</li>
+              <li data-i18n="keyfeatures.main.mode" data-feature="mode"><strong>Auto / manual:</strong> The mode button, as on the ComfoSense C</li>
+              <li data-i18n="keyfeatures.main.night" data-feature="night"><strong>Night-time mode:</strong> Screen goes off between 10pm and 6am (configurable) and can be woken with a tap</li>
             </ol>
 
-            <ol class="feature-list" data-features-for="screens-viewer" data-page="performance" data-title="Performance page" aria-label="Performance page">
-              <li data-feature="airflow"><strong>Air flow:</strong> SUPPLY and EXTRACT fan cards with the fan duty, the air flow in m3/h and the fan speed in rpm</li>
-              <li data-feature="power"><strong>Power:</strong> Power drawn by the unit (W), and the specific power per air flow (Wh/m3)</li>
-              <li data-feature="bypass"><strong>Bypass:</strong> How far the bypass is open (%)</li>
-              <li data-feature="balance"><strong>Flow balance:</strong> How much more air is supplied than extracted (%), negative when more is extracted</li>
-              <li data-feature="recovery"><strong>Heat recovery:</strong> How far the supply air is warmed from the outdoor towards the extract air temperature (%)</li>
-              <li data-feature="energy"><strong>Energy this year:</strong> Electricity used by the unit and heating energy saved by heat recovery (kWh)</li>
+            <ol data-i18n-attr="data-title:keyfeatures.performance.title;aria-label:keyfeatures.performance.title" class="feature-list" data-features-for="screens-viewer" data-page="performance" data-title="Performance page" aria-label="Performance page">
+              <li data-i18n="keyfeatures.performance.airflow" data-feature="airflow"><strong>Air flow:</strong> SUPPLY and EXTRACT fan cards with the fan duty, the air flow in m3/h and the fan speed in rpm</li>
+              <li data-i18n="keyfeatures.performance.power" data-feature="power"><strong>Power:</strong> Power drawn by the unit (W), and the specific power per air flow (Wh/m3)</li>
+              <li data-i18n="keyfeatures.performance.bypass" data-feature="bypass"><strong>Bypass:</strong> How far the bypass is open (%)</li>
+              <li data-i18n="keyfeatures.performance.balance" data-feature="balance"><strong>Flow balance:</strong> How much more air is supplied than extracted (%), negative when more is extracted</li>
+              <li data-i18n="keyfeatures.performance.recovery" data-feature="recovery"><strong>Heat recovery:</strong> How far the supply air is warmed from the outdoor towards the extract air temperature (%)</li>
+              <li data-i18n="keyfeatures.performance.energy" data-feature="energy"><strong>Energy this year:</strong> Electricity used by the unit and heating energy saved by heat recovery (kWh)</li>
             </ol>
 
-            <ol class="feature-list" data-features-for="screens-viewer" data-page="settings" data-title="Settings page" aria-label="Settings page">
-              <li data-feature="brightness"><strong>Brightness:</strong> Slider from 5 % to 100 %, applied while dragging and kept across restarts</li>
-              <li data-feature="nightmode"><strong>Night mode:</strong> On/off switch and the times the screen is off, in steps of 30 minutes</li>
-              <li data-feature="language"><strong>Language:</strong> A tap moves to the next language, and all screens change at once</li>
-              <li data-feature="device"><strong>Device information:</strong> Firmware version and mode, IP address, Wi-Fi signal strength and whether MQTT is connected</li>
+            <ol data-i18n-attr="data-title:keyfeatures.settings.title;aria-label:keyfeatures.settings.title" class="feature-list" data-features-for="screens-viewer" data-page="settings" data-title="Settings page" aria-label="Settings page">
+              <li data-i18n="keyfeatures.settings.brightness" data-feature="brightness"><strong>Brightness:</strong> Slider from 5 % to 100 %, applied while dragging and kept across restarts</li>
+              <li data-i18n="keyfeatures.settings.nightmode" data-feature="nightmode"><strong>Night mode:</strong> On/off switch and the times the screen is off, in steps of 30 minutes</li>
+              <li data-i18n="keyfeatures.settings.language" data-feature="language"><strong>Language:</strong> A tap moves to the next language, and all screens change at once</li>
+              <li data-i18n="keyfeatures.settings.device" data-feature="device"><strong>Device information:</strong> Firmware version and mode, IP address, Wi-Fi signal strength and whether MQTT is connected</li>
             </ol>
 
-            <ol class="feature-list" data-features-for="screens-viewer" data-page="network" data-title="Network page" aria-label="Network page">
-              <li data-feature="wifi"><strong>Wi-Fi:</strong> On/off switch, the network and whether it is connected. With Wi-Fi off, time and date come from the ventilation unit</li>
-              <li data-feature="portal"><strong>Setup portal:</strong> START opens the device&#8217;s own Wi-Fi for 10 minutes, with its name, password and a QR code on the screen. All settings are then changed from a phone or a computer</li>
-              <li data-feature="operation"><strong>Operation:</strong> Bridge or remote client, and where the time comes from</li>
+            <ol data-i18n-attr="data-title:keyfeatures.network.title;aria-label:keyfeatures.network.title" class="feature-list" data-features-for="screens-viewer" data-page="network" data-title="Network page" aria-label="Network page">
+              <li data-i18n="keyfeatures.network.wifi" data-feature="wifi"><strong>Wi-Fi:</strong> On/off switch, the network and whether it is connected. With Wi-Fi off, time and date come from the ventilation unit</li>
+              <li data-i18n="keyfeatures.network.portal" data-feature="portal"><strong>Setup portal:</strong> START opens the device&#8217;s own Wi-Fi for 10 minutes, with its name, password and a QR code on the screen. All settings are then changed from a phone or a computer</li>
+              <li data-i18n="keyfeatures.network.operation" data-feature="operation"><strong>Operation:</strong> Bridge or remote client, and where the time comes from</li>
             </ol>
 
-            <p class="feature-note"><strong>Low power:</strong> 0.55 W</p>
+            <p data-i18n="keyfeatures.low_power" class="feature-note"><strong>Low power:</strong> 0.55 W</p>
           </div>
         </div>
       </div>
@@ -270,9 +287,9 @@
     <section class="section section-tint" id="devices" aria-labelledby="devices-title">
       <div class="shell">
         <div class="measure">
-          <span class="eyebrow">Two modes</span>
-          <h2 class="h2" id="devices-title">On the wall, or anywhere in the house</h2>
-          <p class="lead">The screen works directly connected to the ComfoAir, in place of the ComfoSense, or as a remote client. A remote client needs an MQTT bridge, which runs the same firmware with slightly different settings.</p>
+          <span data-i18n="devices.eyebrow" class="eyebrow">Two modes</span>
+          <h2 data-i18n="devices.title" class="h2" id="devices-title">On the wall, or anywhere in the house</h2>
+          <p data-i18n="devices.lead" class="lead">The screen works directly connected to the ComfoAir, in place of the ComfoSense, or as a remote client. A remote client needs an MQTT bridge, which runs the same firmware with slightly different settings.</p>
         </div>
         <div class="device-grid fade-in" data-stagger>
           <article class="device">
@@ -282,13 +299,13 @@
                  data-lang="en"
                  data-markers="none"
                  data-sway="false">
-              <img class="viewer-still" src="assets/stills/wall-main.png" alt="The touch screen in its white wall frame" width="1040" height="1040" loading="lazy">
+              <img data-i18n-attr="alt:viewer.wall_alt" class="viewer-still" src="assets/stills/wall-main.png" alt="The touch screen in its white wall frame" width="1040" height="1040" loading="lazy">
             </div>
             <div class="device-body">
-              <span class="device-tag">Wall mount</span>
-              <h3>Direct mode</h3>
-              <p>On the wall in place of the ComfoSense controller display, connected to the ComfoAir over its CAN bus (ComfoNet).</p>
-              <p>It is also the MQTT bridge to Home Assistant, so it replaces the ComfoConnect LAN C as well.</p>
+              <span data-i18n="devices.wall.tag" class="device-tag">Wall mount</span>
+              <h3 data-i18n="devices.wall.title">Direct mode</h3>
+              <p data-i18n="devices.wall.p1">On the wall in place of the ComfoSense controller display, connected to the ComfoAir over its CAN bus (ComfoNet).</p>
+              <p data-i18n="devices.wall.p2">It is also the MQTT bridge to Home Assistant, so it replaces the ComfoConnect LAN C as well.</p>
             </div>
           </article>
           <article class="device">
@@ -298,17 +315,17 @@
                  data-lang="en"
                  data-markers="numbers"
                  data-sway="false">
-              <img class="viewer-still" src="assets/stills/desktop-main.png" alt="The touch screen on its white desktop stand" width="1040" height="1040" loading="lazy">
+              <img data-i18n-attr="alt:viewer.desktop_alt" class="viewer-still" src="assets/stills/desktop-main.png" alt="The touch screen on its white desktop stand" width="1040" height="1040" loading="lazy">
             </div>
-            <ol class="feature-list feature-list-compact" data-features-for="desktop-viewer" aria-label="Desktop mount, numbered parts">
-              <li data-feature="remote"><strong>Remote client:</strong> connected over MQTT only</li>
-              <li data-feature="stand"><strong>Desktop stand</strong></li>
+            <ol data-i18n-attr="aria-label:devices.desktop.list" class="feature-list feature-list-compact" data-features-for="desktop-viewer" aria-label="Desktop mount, numbered parts">
+              <li data-i18n="devices.desktop.remote" data-feature="remote"><strong>Remote client:</strong> connected over MQTT only</li>
+              <li data-i18n="devices.desktop.stand" data-feature="stand"><strong>Desktop stand</strong></li>
             </ol>
             <div class="device-body">
-              <span class="device-tag">Desktop mount</span>
-              <h3>Remote client</h3>
-              <p>A second screen anywhere in the house, connected over MQTT only.</p>
-              <p>It needs no connection to the ComfoNet and is powered with a USB-C to USB-A cable.</p>
+              <span data-i18n="devices.desktop.tag" class="device-tag">Desktop mount</span>
+              <h3 data-i18n="devices.desktop.title">Remote client</h3>
+              <p data-i18n="devices.desktop.p1">A second screen anywhere in the house, connected over MQTT only.</p>
+              <p data-i18n="devices.desktop.p2">It needs no connection to the ComfoNet and is powered with a USB-C to USB-A cable.</p>
             </div>
           </article>
           <article class="device">
@@ -317,24 +334,24 @@
                  data-lang="en"
                  data-markers="numbers"
                  data-sway="false">
-              <img class="viewer-still" src="assets/stills/bridge.png" alt="The MQTT bridge in its white box with a red lid and an antenna, in a wall holder" width="1040" height="1040" loading="lazy">
+              <img data-i18n-attr="alt:viewer.bridge_alt" class="viewer-still" src="assets/stills/bridge.png" alt="The MQTT bridge in its white box with a red lid and an antenna, in a wall holder" width="1040" height="1040" loading="lazy">
             </div>
-            <ol class="feature-list feature-list-compact" data-features-for="bridge-viewer" aria-label="Bridge box, numbered parts">
-              <li data-feature="antenna"><strong>Wi-Fi and MQTT:</strong> external antenna, for when the Wi-Fi coverage is not optimal</li>
-              <li data-feature="box"><strong>CAN bus to the ComfoAir Q:</strong> RJ45 cable to the ComfoNet port</li>
-              <li data-feature="holder"><strong>Wall holder</strong></li>
+            <ol data-i18n-attr="aria-label:devices.bridge.list" class="feature-list feature-list-compact" data-features-for="bridge-viewer" aria-label="Bridge box, numbered parts">
+              <li data-i18n="devices.bridge.antenna" data-feature="antenna"><strong>Wi-Fi and MQTT:</strong> external antenna, for when the Wi-Fi coverage is not optimal</li>
+              <li data-i18n="devices.bridge.box" data-feature="box"><strong>CAN bus to the ComfoAir Q:</strong> RJ45 cable to the ComfoNet port</li>
+              <li data-i18n="devices.bridge.holder" data-feature="holder"><strong>Wall holder</strong></li>
             </ol>
             <div class="device-body">
-              <span class="device-tag">Bridge box</span>
-              <h3>MQTT bridge</h3>
-              <p>The Waveshare ESP32-S3-RS485 CAN board, without a screen, plugged into the ComfoNet port with an RJ45 cable.</p>
-              <p>It boots back up by itself after a power cut and has an external antenna port.</p>
+              <span data-i18n="devices.bridge.tag" class="device-tag">Bridge box</span>
+              <h3 data-i18n="devices.bridge.title">MQTT bridge</h3>
+              <p data-i18n="devices.bridge.p1">The Waveshare ESP32-S3-RS485 CAN board, without a screen, plugged into the ComfoNet port with an RJ45 cable.</p>
+              <p data-i18n="devices.bridge.p2">It boots back up by itself after a power cut and has an external antenna port.</p>
             </div>
           </article>
         </div>
         <p class="pill">
           <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-chip"/></svg>
-          <span><strong>Same firmware for both devices.</strong> Touch LCD Rev 3, Touch LCD Rev 4 and the RS485-CAN bridge board are detected at startup.</span>
+          <span data-i18n="devices.pill"><strong>Same firmware for both devices.</strong> Touch LCD Rev 3, Touch LCD Rev 4 and the RS485-CAN bridge board are detected at startup.</span>
         </p>
       </div>
     </section>
@@ -343,46 +360,46 @@
     <section class="section" id="features" aria-labelledby="features-title">
       <div class="shell">
         <div class="measure">
-          <span class="eyebrow">Features</span>
-          <h2 class="h2" id="features-title">What it does</h2>
-          <p class="lead">The controls talk to the unit over the CAN bus directly, without going through the MQTT broker. MQTT is kept for Home Assistant and for a remote client.</p>
+          <span data-i18n="features.eyebrow" class="eyebrow">Features</span>
+          <h2 data-i18n="features.title" class="h2" id="features-title">What it does</h2>
+          <p data-i18n="features.lead" class="lead">The controls talk to the unit over the CAN bus directly, without going through the MQTT broker. MQTT is kept for Home Assistant and for a remote client.</p>
         </div>
         <div class="hairline fade-in">
           <div class="cell">
             <span class="cell-icon"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-shield"/></svg></span>
-            <h3>The unit always wins</h3>
-            <p>A change made at the unit, by its schedule or on a ComfoSense C is never overridden by an echo from Home Assistant. Speed commands are checked against what the unit reports.</p>
-            <a href="https://docs-comfosense.verdet.me/how-it-works/fan-speed/" target="_blank" rel="noopener">How the fan speed is checked</a>
+            <h3 data-i18n="features.wins.title">The unit always wins</h3>
+            <p data-i18n="features.wins.text">A change made at the unit, by its schedule or on a ComfoSense C is never overridden by an echo from Home Assistant. Speed commands are checked against what the unit reports.</p>
+            <a data-i18n="features.wins.link" href="https://docs-comfosense.verdet.me/how-it-works/fan-speed/" target="_blank" rel="noopener">How the fan speed is checked</a>
           </div>
           <div class="cell">
             <span class="cell-icon"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-toggle"/></svg></span>
-            <h3>Auto and manual, as on the ComfoSense C</h3>
-            <p>The mode button shows the mode the unit reports. In AUTO a speed set by hand is temporary; in MANUAL it stays until it is changed again.</p>
-            <a href="https://docs-comfosense.verdet.me/user-guide/auto-manual/" target="_blank" rel="noopener">Auto and manual mode</a>
+            <h3 data-i18n="features.mode.title">Auto and manual, as on the ComfoSense C</h3>
+            <p data-i18n="features.mode.text">The mode button shows the mode the unit reports. In AUTO a speed set by hand is temporary; in MANUAL it stays until it is changed again.</p>
+            <a data-i18n="features.mode.link" href="https://docs-comfosense.verdet.me/user-guide/auto-manual/" target="_blank" rel="noopener">Auto and manual mode</a>
           </div>
           <div class="cell">
             <span class="cell-icon"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-calendar"/></svg></span>
-            <h3>Exact filter days</h3>
-            <p>The exact number of days before the filters must be changed, instead of a generic message for three weeks. A warning icon appears 21 days before, a threshold you can change.</p>
-            <a href="https://docs-comfosense.verdet.me/user-guide/main-screen/" target="_blank" rel="noopener">The main screen</a>
+            <h3 data-i18n="features.filter.title">Exact filter days</h3>
+            <p data-i18n="features.filter.text">The exact number of days before the filters must be changed, instead of a generic message for three weeks. A warning icon appears 21 days before, a threshold you can change.</p>
+            <a data-i18n="features.filter.link" href="https://docs-comfosense.verdet.me/user-guide/main-screen/" target="_blank" rel="noopener">The main screen</a>
           </div>
           <div class="cell">
             <span class="cell-icon"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-night"/></svg></span>
-            <h3>Dimming and night mode</h3>
-            <p>A brightness slider from 5 % to 100 % (Rev 4 out of the box, Rev 3 with two resistors). The screen goes off in a window set on the screen, and a tap wakes it for 30 seconds.</p>
-            <a href="https://docs-comfosense.verdet.me/user-guide/dimming-night-mode/" target="_blank" rel="noopener">Dimming and night mode</a>
+            <h3 data-i18n="features.dimming.title">Dimming and night mode</h3>
+            <p data-i18n="features.dimming.text">A brightness slider from 5 % to 100 % (Rev 4 out of the box, Rev 3 with two resistors). The screen goes off in a window set on the screen, and a tap wakes it for 30 seconds.</p>
+            <a data-i18n="features.dimming.link" href="https://docs-comfosense.verdet.me/user-guide/dimming-night-mode/" target="_blank" rel="noopener">Dimming and night mode</a>
           </div>
           <div class="cell">
             <span class="cell-icon"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-wifi"/></svg></span>
-            <h3>A remote client that stays in step</h3>
-            <p>A second screen anywhere in the house. It reads the main screen&#8217;s values again every minute and reconnects to the broker when the fan speed stays silent.</p>
-            <a href="https://docs-comfosense.verdet.me/user-guide/remote-client/" target="_blank" rel="noopener">Remote client mode</a>
+            <h3 data-i18n="features.client.title">A remote client that stays in step</h3>
+            <p data-i18n="features.client.text">A second screen anywhere in the house. It reads the main screen&#8217;s values again every minute and reconnects to the broker when the fan speed stays silent.</p>
+            <a data-i18n="features.client.link" href="https://docs-comfosense.verdet.me/user-guide/remote-client/" target="_blank" rel="noopener">Remote client mode</a>
           </div>
           <div class="cell">
             <span class="cell-icon"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-update"/></svg></span>
-            <h3>Updates over the air, with a web log</h3>
-            <p>OTA updates through a web interface that also shows the device&#8217;s serial log, and a remote reset.</p>
-            <a href="https://docs-comfosense.verdet.me/user-guide/web-log-ota/" target="_blank" rel="noopener">Web log and OTA</a>
+            <h3 data-i18n="features.ota.title">Updates over the air, with a web log</h3>
+            <p data-i18n="features.ota.text">OTA updates through a web interface that also shows the device&#8217;s serial log, and a remote reset.</p>
+            <a data-i18n="features.ota.link" href="https://docs-comfosense.verdet.me/user-guide/web-log-ota/" target="_blank" rel="noopener">Web log and OTA</a>
           </div>
         </div>
       </div>
@@ -394,17 +411,17 @@
         <figure class="shot fade-in">
           <picture>
             <source type="image/webp" srcset="assets/photos/ha-dashboard-800.webp 800w, assets/photos/ha-dashboard.webp 1600w" sizes="(max-width: 900px) 100vw, 660px">
-            <img src="assets/photos/ha-dashboard.jpg" srcset="assets/photos/ha-dashboard-800.jpg 800w, assets/photos/ha-dashboard.jpg 1600w" sizes="(max-width: 900px) 100vw, 660px" alt="Home Assistant dashboard from the reference configuration: system status, air temperatures, humidity, fan performance gauges, heat recovery and energy" width="1600" height="791" loading="lazy">
+            <img data-i18n-attr="alt:ha.img_alt" src="assets/photos/ha-dashboard.jpg" srcset="assets/photos/ha-dashboard-800.jpg 800w, assets/photos/ha-dashboard.jpg 1600w" sizes="(max-width: 900px) 100vw, 660px" alt="Home Assistant dashboard from the reference configuration: system status, air temperatures, humidity, fan performance gauges, heat recovery and energy" width="1600" height="791" loading="lazy">
           </picture>
-          <figcaption>The dashboard of the reference configuration</figcaption>
+          <figcaption data-i18n="ha.caption">The dashboard of the reference configuration</figcaption>
         </figure>
         <div>
-          <span class="eyebrow eyebrow-amber">Home Assistant</span>
-          <h2 class="h2" id="ha-title">The unit in Home Assistant</h2>
-          <p class="lead">The bridge publishes the unit&#8217;s values over MQTT, nearly 40 in total, and takes commands on <code>comfoair/commands/...</code>. The reference configuration defines the sensors, the ventilation speed <code>select</code> entity and a dashboard like this one. Through Home Assistant, the unit can also be controlled from a mobile device.</p>
+          <span data-i18n="ha.eyebrow" class="eyebrow eyebrow-amber">Home Assistant</span>
+          <h2 data-i18n="ha.title" class="h2" id="ha-title">The unit in Home Assistant</h2>
+          <p data-i18n="ha.lead" class="lead">The bridge publishes the unit&#8217;s values over MQTT, nearly 40 in total, and takes commands on <code>comfoair/commands/...</code>. The reference configuration defines the sensors, the ventilation speed <code>select</code> entity and a dashboard like this one. Through Home Assistant, the unit can also be controlled from a mobile device.</p>
           <div class="row-links">
-            <a class="more-link" href="https://docs-comfosense.verdet.me/home-assistant/mqtt/" target="_blank" rel="noopener">Home Assistant &amp; MQTT <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-arrow"/></svg></a>
-            <a class="more-link" href="https://docs-comfosense.verdet.me/home-assistant/dashboard/" target="_blank" rel="noopener">The dashboard <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-arrow"/></svg></a>
+            <a class="more-link" href="https://docs-comfosense.verdet.me/home-assistant/mqtt/" target="_blank" rel="noopener"><span data-i18n="ha.link_mqtt">Home Assistant &amp; MQTT</span> <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-arrow"/></svg></a>
+            <a class="more-link" href="https://docs-comfosense.verdet.me/home-assistant/dashboard/" target="_blank" rel="noopener"><span data-i18n="ha.link_dashboard">The dashboard</span> <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-arrow"/></svg></a>
           </div>
         </div>
       </div>
@@ -414,58 +431,58 @@
     <section class="section" id="build" aria-labelledby="build-title">
       <div class="shell">
         <div class="measure">
-          <span class="eyebrow">Build it</span>
-          <h2 class="h2" id="build-title">What you need to build one</h2>
-          <p class="lead">The firmware, the print files and the Home Assistant configuration are all in the repository.</p>
+          <span data-i18n="build.eyebrow" class="eyebrow">Build it</span>
+          <h2 data-i18n="build.title" class="h2" id="build-title">What you need to build one</h2>
+          <p data-i18n="build.lead" class="lead">The firmware, the print files and the Home Assistant configuration are all in the repository.</p>
         </div>
 
         <div class="frule">
-          <h3 class="rule-head">What you need</h3>
+          <h3 data-i18n="build.need.head" class="rule-head">What you need</h3>
           <div>
             <ol class="steps">
-              <li><span><strong>The Waveshare ESP32S3 4 inch Touch display Dev Board</strong> (contains an embedded CAN transceiver). Rev 3 and Rev 4 both work. Not the 4.3in device: it has no CAN transceiver.<span class="sub"><a href="https://www.waveshare.com/esp32-s3-touch-lcd-4.htm?&amp;aff_id=142371" target="_blank" rel="noopener">waveshare.com/esp32-s3-touch-lcd-4.htm</a></span></span></li>
-              <li><span><strong>Optionally (Rev 3 only):</strong> two SMD resistors, size 0402, for the dimming feature. Rev 4 needs no hardware modification.</span></li>
-              <li><span><strong>For the bridge:</strong> the Waveshare ESP32-S3-RS485 CAN board.<span class="sub"><a href="https://www.waveshare.com/esp32-s3-rs485-can.htm?&amp;aff_id=142371" target="_blank" rel="noopener">waveshare.com/esp32-s3-rs485-can.htm</a></span></span></li>
+              <li data-i18n="build.need.1"><span><strong>The Waveshare ESP32S3 4 inch Touch display Dev Board</strong> (contains an embedded CAN transceiver). Rev 3 and Rev 4 both work. Not the 4.3in device: it has no CAN transceiver.<span class="sub"><a href="https://www.waveshare.com/esp32-s3-touch-lcd-4.htm?&amp;aff_id=142371" target="_blank" rel="noopener">waveshare.com/esp32-s3-touch-lcd-4.htm</a></span></span></li>
+              <li data-i18n="build.need.2"><span><strong>Optionally (Rev 3 only):</strong> two SMD resistors, size 0402, for the dimming feature. Rev 4 needs no hardware modification.</span></li>
+              <li data-i18n="build.need.3"><span><strong>For the bridge:</strong> the Waveshare ESP32-S3-RS485 CAN board.<span class="sub"><a href="https://www.waveshare.com/esp32-s3-rs485-can.htm?&amp;aff_id=142371" target="_blank" rel="noopener">waveshare.com/esp32-s3-rs485-can.htm</a></span></span></li>
             </ol>
             <div class="row-links">
-              <a class="more-link" href="https://docs-comfosense.verdet.me/getting-started/hardware/" target="_blank" rel="noopener">Hardware and power <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-arrow"/></svg></a>
+              <a class="more-link" href="https://docs-comfosense.verdet.me/getting-started/hardware/" target="_blank" rel="noopener"><span data-i18n="build.need.link">Hardware and power</span> <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-arrow"/></svg></a>
             </div>
           </div>
         </div>
 
         <div class="frule">
-          <h3 class="rule-head">Print files</h3>
+          <h3 data-i18n="build.print.head" class="rule-head">Print files</h3>
           <div>
             <ol class="steps">
-              <li><span><strong>Wall mount:</strong> two oversized (150%) Garmin style mounts, male and female, a decorative frame fixed by friction fit and 4 spacers. It fits into the existing standard junction box (Swiss size, 81 mm diameter, 57 mm between mounting screws).<span class="sub"><a href="https://github.com/vincentmakes/ComfoSense-Touch/tree/main/docs/3d%20models/WallMount" target="_blank" rel="noopener">docs/3d models/WallMount</a> (Fusion and ready to print 3mf)</span></span></li>
-              <li><span><strong>Desktop mount</strong> for a remote client, powered with a USB-C to USB-A cable.<span class="sub"><a href="https://docs-comfosense.verdet.me/getting-started/mounting/#other-option-as-a-remote-client" target="_blank" rel="noopener">Mounting a remote client</a></span></span></li>
-              <li><span><strong>Bridge box</strong> (version 2 of the packaging) for the RS485-CAN board, with an external antenna.<span class="sub"><a href="https://github.com/vincentmakes/ComfoSense-Touch/blob/main/docs/3d%20models/box_bridge_RS485_CAN%20v7.3mf" target="_blank" rel="noopener">box_bridge_RS485_CAN v7.3mf</a></span></span></li>
+              <li data-i18n="build.print.1"><span><strong>Wall mount:</strong> two oversized (150%) Garmin style mounts, male and female, a decorative frame fixed by friction fit and 4 spacers. It fits into the existing standard junction box (Swiss size, 81 mm diameter, 57 mm between mounting screws).<span class="sub"><a href="https://github.com/vincentmakes/ComfoSense-Touch/tree/main/docs/3d%20models/WallMount" target="_blank" rel="noopener">docs/3d models/WallMount</a> (Fusion and ready to print 3mf)</span></span></li>
+              <li data-i18n="build.print.2"><span><strong>Desktop mount</strong> for a remote client, powered with a USB-C to USB-A cable.<span class="sub"><a href="https://docs-comfosense.verdet.me/getting-started/mounting/#other-option-as-a-remote-client" target="_blank" rel="noopener">Mounting a remote client</a></span></span></li>
+              <li data-i18n="build.print.3"><span><strong>Bridge box</strong> (version 2 of the packaging) for the RS485-CAN board, with an external antenna.<span class="sub"><a href="https://github.com/vincentmakes/ComfoSense-Touch/blob/main/docs/3d%20models/box_bridge_RS485_CAN%20v7.3mf" target="_blank" rel="noopener">box_bridge_RS485_CAN v7.3mf</a></span></span></li>
             </ol>
             <div class="row-links">
-              <a class="more-link" href="https://github.com/vincentmakes/ComfoSense-Touch/tree/main/docs/3d%20models" target="_blank" rel="noopener">All 3D files <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-arrow"/></svg></a>
-              <a class="more-link" href="https://docs-comfosense.verdet.me/getting-started/mounting/" target="_blank" rel="noopener">Mounting <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-arrow"/></svg></a>
+              <a class="more-link" href="https://github.com/vincentmakes/ComfoSense-Touch/tree/main/docs/3d%20models" target="_blank" rel="noopener"><span data-i18n="build.print.link_files">All 3D files</span> <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-arrow"/></svg></a>
+              <a class="more-link" href="https://docs-comfosense.verdet.me/getting-started/mounting/" target="_blank" rel="noopener"><span data-i18n="build.print.link_mounting">Mounting</span> <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-arrow"/></svg></a>
             </div>
           </div>
         </div>
 
         <div class="frule">
-          <h3 class="rule-head">Quick start</h3>
+          <h3 data-i18n="build.quick.head" class="rule-head">Quick start</h3>
           <div>
-            <p class="quick-entry"><a class="more-link" href="install/">Install from the browser <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-arrow"/></svg></a> A new board is installed from this site with one button, in Chrome or Edge on a computer.</p>
-            <p class="quick-entry-intro">To build the firmware yourself:</p>
+            <p class="quick-entry"><a class="more-link" href="install/"><span data-i18n="build.quick.install">Install from the browser</span> <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-arrow"/></svg></a> <span data-i18n="build.quick.install_text">A new board is installed from this site with one button, in Chrome or Edge on a computer.</span></p>
+            <p data-i18n="build.quick.intro" class="quick-entry-intro">To build the firmware yourself:</p>
             <ol class="steps">
-              <li><span>In <code>platformio.ini</code>, set the path to your device (by default <code>/dev/cu.usbmodem1101</code>).</span></li>
-              <li><span>Build, flash and watch the log with PlatformIO:<code class="code-block">pio run -t clean
+              <li data-i18n="build.quick.1"><span>In <code>platformio.ini</code>, set the path to your device (by default <code>/dev/cu.usbmodem1101</code>).</span></li>
+              <li data-i18n="build.quick.2"><span>Build, flash and watch the log with PlatformIO:<code class="code-block">pio run -t clean
 pio run -e esp32s3
 pio run -t upload -e esp32s3
 pio device monitor -b 115200</code></span></li>
-              <li><span>At the first start the device opens its own Wi-Fi, <code>ComfoSense-XXXX</code>. Join it with a phone (the touch screen shows the password and a QR code) and fill in Wi-Fi, MQTT, bridge or remote client, timezone and the screen settings on the page that opens.</span></li>
+              <li data-i18n="build.quick.3"><span>At the first start the device opens its own Wi-Fi, <code>ComfoSense-XXXX</code>. Join it with a phone (the touch screen shows the password and a QR code) and fill in Wi-Fi, MQTT, bridge or remote client, timezone and the screen settings on the page that opens.</span></li>
             </ol>
             <div class="row-links">
-              <a class="more-link" href="https://docs-comfosense.verdet.me/getting-started/overview/" target="_blank" rel="noopener">Getting started <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-arrow"/></svg></a>
-              <a class="more-link" href="https://docs-comfosense.verdet.me/getting-started/first-start/" target="_blank" rel="noopener">First start <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-arrow"/></svg></a>
-              <a class="more-link" href="https://docs-comfosense.verdet.me/getting-started/configuration/" target="_blank" rel="noopener">All settings <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-arrow"/></svg></a>
-              <a class="more-link" href="https://docs-comfosense.verdet.me/getting-started/flashing/" target="_blank" rel="noopener">Flashing the firmware <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-arrow"/></svg></a>
+              <a class="more-link" href="https://docs-comfosense.verdet.me/getting-started/overview/" target="_blank" rel="noopener"><span data-i18n="build.quick.link_start">Getting started</span> <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-arrow"/></svg></a>
+              <a class="more-link" href="https://docs-comfosense.verdet.me/getting-started/first-start/" target="_blank" rel="noopener"><span data-i18n="build.quick.link_first">First start</span> <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-arrow"/></svg></a>
+              <a class="more-link" href="https://docs-comfosense.verdet.me/getting-started/configuration/" target="_blank" rel="noopener"><span data-i18n="build.quick.link_settings">All settings</span> <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-arrow"/></svg></a>
+              <a class="more-link" href="https://docs-comfosense.verdet.me/getting-started/flashing/" target="_blank" rel="noopener"><span data-i18n="build.quick.link_flashing">Flashing the firmware</span> <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-arrow"/></svg></a>
             </div>
           </div>
         </div>
@@ -476,47 +493,47 @@ pio device monitor -b 115200</code></span></li>
     <section class="section section-tint" id="alternative" aria-labelledby="alternative-title">
       <div class="shell">
         <div class="measure">
-          <span class="eyebrow">Compatibility</span>
-          <h2 class="h2" id="alternative-title">An alternative to the ComfoSense C and the ComfoConnect LAN C</h2>
-          <p class="lead">ComfoSense Touch is made for the Zehnder ComfoAir Q series (Q350, Q450, Q600) and was tested on a Q350. It runs on the Waveshare ESP32-S3 4 inch touch display (Rev 3 and Rev 4) and, as a bridge without a screen, on the Waveshare ESP32-S3 RS485 CAN board.</p>
+          <span data-i18n="alt.eyebrow" class="eyebrow">Compatibility</span>
+          <h2 data-i18n="alt.title" class="h2" id="alternative-title">An alternative to the ComfoSense C and the ComfoConnect LAN C</h2>
+          <p data-i18n="alt.lead" class="lead">ComfoSense Touch is made for the Zehnder ComfoAir Q series (Q350, Q450, Q600) and was tested on a Q350. It runs on the Waveshare ESP32-S3 4 inch touch display (Rev 3 and Rev 4) and, as a bridge without a screen, on the Waveshare ESP32-S3 RS485 CAN board.</p>
         </div>
-        <h3 class="faq-head">Questions</h3>
+        <h3 data-i18n="faq.head" class="faq-head">Questions</h3>
         <div class="faq" data-faq>
           <details class="faq-item" open>
-            <summary><span class="faq-q">Which ventilation units does it work with?</span><svg class="icon faq-mark" aria-hidden="true" focusable="false"><use href="#i-arrow"/></svg></summary>
-            <div class="faq-answer"><p>It is made for the Zehnder ComfoAir Q series: Q350, Q450 and Q600. It was tested on a Q350.</p></div>
+            <summary><span data-i18n="faq.1.q" class="faq-q">Which ventilation units does it work with?</span><svg class="icon faq-mark" aria-hidden="true" focusable="false"><use href="#i-arrow"/></svg></summary>
+            <div class="faq-answer"><p data-i18n="faq.1.a">It is made for the Zehnder ComfoAir Q series: Q350, Q450 and Q600. It was tested on a Q350.</p></div>
           </details>
           <details class="faq-item">
-            <summary><span class="faq-q">Is it an alternative to the Zehnder ComfoSense C?</span><svg class="icon faq-mark" aria-hidden="true" focusable="false"><use href="#i-arrow"/></svg></summary>
-            <div class="faq-answer"><p>Yes. The touch screen is connected to the ComfoAir in place of the ComfoSense C, on the same CAN bus (ComfoNet). Fan speed, BOOST, the temperature profile and auto / manual mode work from the screen, and it shows the exact number of days before the filters must be changed.</p></div>
+            <summary><span data-i18n="faq.2.q" class="faq-q">Is it an alternative to the Zehnder ComfoSense C?</span><svg class="icon faq-mark" aria-hidden="true" focusable="false"><use href="#i-arrow"/></svg></summary>
+            <div class="faq-answer"><p data-i18n="faq.2.a">Yes. The touch screen is connected to the ComfoAir in place of the ComfoSense C, on the same CAN bus (ComfoNet). Fan speed, BOOST, the temperature profile and auto / manual mode work from the screen, and it shows the exact number of days before the filters must be changed.</p></div>
           </details>
           <details class="faq-item">
-            <summary><span class="faq-q">Does it replace the ComfoConnect LAN C?</span><svg class="icon faq-mark" aria-hidden="true" focusable="false"><use href="#i-arrow"/></svg></summary>
-            <div class="faq-answer"><p>Yes. It is the bridge between the ComfoAir and the network: it publishes nearly 40 values over MQTT and takes commands, for example from Home Assistant. A reference configuration with a dashboard is in the repository.</p></div>
+            <summary><span data-i18n="faq.3.q" class="faq-q">Does it replace the ComfoConnect LAN C?</span><svg class="icon faq-mark" aria-hidden="true" focusable="false"><use href="#i-arrow"/></svg></summary>
+            <div class="faq-answer"><p data-i18n="faq.3.a">Yes. It is the bridge between the ComfoAir and the network: it publishes nearly 40 values over MQTT and takes commands, for example from Home Assistant. A reference configuration with a dashboard is in the repository.</p></div>
           </details>
           <details class="faq-item">
-            <summary><span class="faq-q">Can the ComfoSense C stay connected?</span><svg class="icon faq-mark" aria-hidden="true" focusable="false"><use href="#i-arrow"/></svg></summary>
-            <div class="faq-answer"><p>Yes. Both can be on the bus at the same time. A change made at the unit, by its schedule or on a ComfoSense C is never overridden by an echo from Home Assistant.</p></div>
+            <summary><span data-i18n="faq.4.q" class="faq-q">Can the ComfoSense C stay connected?</span><svg class="icon faq-mark" aria-hidden="true" focusable="false"><use href="#i-arrow"/></svg></summary>
+            <div class="faq-answer"><p data-i18n="faq.4.a">Yes. Both can be on the bus at the same time. A change made at the unit, by its schedule or on a ComfoSense C is never overridden by an echo from Home Assistant.</p></div>
           </details>
           <details class="faq-item">
-            <summary><span class="faq-q">Do I need Home Assistant?</span><svg class="icon faq-mark" aria-hidden="true" focusable="false"><use href="#i-arrow"/></svg></summary>
-            <div class="faq-answer"><p>No. People who do not use Home Assistant get a better screen than the ComfoSense, with the exact number of days before the filters must be changed.</p></div>
+            <summary><span data-i18n="faq.5.q" class="faq-q">Do I need Home Assistant?</span><svg class="icon faq-mark" aria-hidden="true" focusable="false"><use href="#i-arrow"/></svg></summary>
+            <div class="faq-answer"><p data-i18n="faq.5.a">No. People who do not use Home Assistant get a better screen than the ComfoSense, with the exact number of days before the filters must be changed.</p></div>
           </details>
           <details class="faq-item">
-            <summary><span class="faq-q">Does it work without Wi-Fi?</span><svg class="icon faq-mark" aria-hidden="true" focusable="false"><use href="#i-arrow"/></svg></summary>
-            <div class="faq-answer"><p>Yes. The device starts and works without Wi-Fi. With Wi-Fi off the time comes from the ventilation unit.</p></div>
+            <summary><span data-i18n="faq.6.q" class="faq-q">Does it work without Wi-Fi?</span><svg class="icon faq-mark" aria-hidden="true" focusable="false"><use href="#i-arrow"/></svg></summary>
+            <div class="faq-answer"><p data-i18n="faq.6.a">Yes. The device starts and works without Wi-Fi. With Wi-Fi off the time comes from the ventilation unit.</p></div>
           </details>
           <details class="faq-item">
-            <summary><span class="faq-q">What do I need to build one?</span><svg class="icon faq-mark" aria-hidden="true" focusable="false"><use href="#i-arrow"/></svg></summary>
-            <div class="faq-answer"><p>A Waveshare board: the ESP32-S3 4 inch touch display, or the ESP32-S3 RS485 CAN board for a bridge without a screen. The firmware is <a href="install/">installed from the browser</a> with a USB-C cable, and every setting is made on a page that opens on the phone: no file to edit. The print files for the wall mount, the desktop mount and the bridge box are in the repository.</p></div>
+            <summary><span data-i18n="faq.7.q" class="faq-q">What do I need to build one?</span><svg class="icon faq-mark" aria-hidden="true" focusable="false"><use href="#i-arrow"/></svg></summary>
+            <div class="faq-answer"><p data-i18n="faq.7.a">A Waveshare board: the ESP32-S3 4 inch touch display, or the ESP32-S3 RS485 CAN board for a bridge without a screen. The firmware is <a href="install/">installed from the browser</a> with a USB-C cable, and every setting is made on a page that opens on the phone: no file to edit. The print files for the wall mount, the desktop mount and the bridge box are in the repository.</p></div>
           </details>
           <details class="faq-item">
-            <summary><span class="faq-q">Which languages does the screen have?</span><svg class="icon faq-mark" aria-hidden="true" focusable="false"><use href="#i-arrow"/></svg></summary>
-            <div class="faq-answer"><p>English, German, French, Italian, Dutch and Spanish, with Zehnder&#8217;s own words.</p></div>
+            <summary><span data-i18n="faq.8.q" class="faq-q">Which languages does the screen have?</span><svg class="icon faq-mark" aria-hidden="true" focusable="false"><use href="#i-arrow"/></svg></summary>
+            <div class="faq-answer"><p data-i18n="faq.8.a">English, German, French, Italian, Dutch and Spanish, with Zehnder&#8217;s own words.</p></div>
           </details>
           <details class="faq-item">
-            <summary><span class="faq-q">Is this a Zehnder product?</span><svg class="icon faq-mark" aria-hidden="true" focusable="false"><use href="#i-arrow"/></svg></summary>
-            <div class="faq-answer"><p>No. ComfoSense Touch is an independent open source project under the MIT License. It is not affiliated with Zehnder.</p></div>
+            <summary><span data-i18n="faq.9.q" class="faq-q">Is this a Zehnder product?</span><svg class="icon faq-mark" aria-hidden="true" focusable="false"><use href="#i-arrow"/></svg></summary>
+            <div class="faq-answer"><p data-i18n="faq.9.a">No. ComfoSense Touch is an independent open source project under the MIT License. It is not affiliated with Zehnder.</p></div>
           </details>
         </div>
       </div>
@@ -526,16 +543,16 @@ pio device monitor -b 115200</code></span></li>
     <section class="section section-dark" id="video" aria-labelledby="video-title">
       <div class="shell">
         <div class="measure">
-          <span class="eyebrow">Demo</span>
-          <h2 class="h2" id="video-title">See it on video</h2>
+          <span data-i18n="video.eyebrow" class="eyebrow">Demo</span>
+          <h2 data-i18n="video.title" class="h2" id="video-title">See it on video</h2>
         </div>
         <a class="video-link" href="https://youtu.be/69VF5-dpnYU" target="_blank" rel="noopener">
           <span class="play" aria-hidden="true"><svg class="icon"><use href="#i-play"/></svg></span>
           <span>
-            <span class="video-title">Demo ComfoSense Touch</span>
-            <span class="video-meta">2 min &#183; YouTube</span>
+            <span data-i18n="video.name" class="video-title">Demo ComfoSense Touch</span>
+            <span data-i18n="video.meta" class="video-meta">2 min &#183; YouTube</span>
           </span>
-          <span class="video-go">Watch on YouTube <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-arrow"/></svg></span>
+          <span class="video-go"><span data-i18n="video.go">Watch on YouTube</span> <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-arrow"/></svg></span>
         </a>
       </div>
     </section>
@@ -548,17 +565,25 @@ pio device monitor -b 115200</code></span></li>
           <svg aria-hidden="true" focusable="false"><use href="#i-fan"/></svg>
           ComfoSense Touch
         </span>
-        <nav class="footer-links" aria-label="Footer">
-          <a href="https://docs-comfosense.verdet.me" target="_blank" rel="noopener">Docs</a>
+        <nav data-i18n-attr="aria-label:footer.label" class="footer-links" aria-label="Footer">
+          <a data-i18n="footer.docs" href="https://docs-comfosense.verdet.me" target="_blank" rel="noopener">Docs</a>
           <a href="https://github.com/vincentmakes/ComfoSense-Touch" target="_blank" rel="noopener">GitHub</a>
-          <a href="https://github.com/vincentmakes/ComfoSense-Touch/releases" target="_blank" rel="noopener">Releases</a>
-          <a href="#alternative">FAQ</a>
+          <a data-i18n="footer.releases" href="https://github.com/vincentmakes/ComfoSense-Touch/releases" target="_blank" rel="noopener">Releases</a>
+          <a data-i18n="footer.faq" href="#alternative">FAQ</a>
           <a href="https://ko-fi.com/vincentmakes" target="_blank" rel="noopener">Ko-fi</a>
         </nav>
       </div>
+      <nav class="footer-langs" aria-label="Language" data-i18n-attr="aria-label:lang.row_label" data-lang-menu>
+        <a class="lang-link" href="./" hreflang="en" lang="en" data-lang-link="en" aria-current="true">English</a>
+        <a class="lang-link" href="de/" hreflang="de" lang="de" data-lang-link="de">Deutsch</a>
+        <a class="lang-link" href="fr/" hreflang="fr" lang="fr" data-lang-link="fr">Français</a>
+        <a class="lang-link" href="it/" hreflang="it" lang="it" data-lang-link="it">Italiano</a>
+        <a class="lang-link" href="nl/" hreflang="nl" lang="nl" data-lang-link="nl">Nederlands</a>
+        <a class="lang-link" href="es/" hreflang="es" lang="es" data-lang-link="es">Español</a>
+      </nav>
       <div class="footer-bottom">
-        <span class="footer-copy">Open source under the MIT License.</span>
-        <span class="footer-copy">Independent project, not affiliated with Zehnder.</span>
+        <span data-i18n="footer.license" class="footer-copy">Open source under the MIT License.</span>
+        <span data-i18n="footer.independent" class="footer-copy">Independent project, not affiliated with Zehnder.</span>
       </div>
     </div>
   </footer>
