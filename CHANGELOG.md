@@ -8,6 +8,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Sections named "in the README" in older entries are now in the documentation
 ([docs-comfosense.verdet.me](https://docs-comfosense.verdet.me)).
 
+## [2.1.0] - 2026-12-21
+
+Updating a device is one press: the setup page shows the installed and the
+latest version and updates the device from the phone or computer. See "Web
+Log and OTA" in the documentation.
+
+### Added
+- **Firmware card on the setup page** (`/setup`, above Device): "Installed:
+  <version>", the latest version and a button **Update**. The browser of the
+  phone or computer reads the latest version from
+  `comfosense-touch.verdet.me`, downloads the update file and sends it to the
+  device's own update upload; the device itself contacts nobody. A newer
+  version is also announced at the top of the page. The device restarts, the
+  settings are kept, and the page says "Updated to version <version>." On
+  the device's own setup Wi-Fi (no internet on the phone there) the page does
+  not look and says to open it on the home Wi-Fi. "Use a file instead": the
+  same update with an update file of your own.
+- **Update or repair over USB, settings kept:** the install page of the
+  marketing site ([comfosense-touch.verdet.me/install](https://comfosense-touch.verdet.me/install/))
+  can also update or repair a device over the USB cable without erasing its
+  settings (a second installer file whose parts leave the settings area
+  untouched).
+- **Credit line** "ComfoSense Touch · Vincent Verdet ·
+  comfosense-touch.verdet.me" at the bottom of the setup page and of the web
+  log page, and the version with the author's name in the start-up log.
+- The web log page links to the setup page's one-press update.
+
+### Changed
+- The setup page may now be up to 24 KB of gzip in flash (was 20 KB).
+
 ## [2.0.0] - 2026-12-21
 
 No file to edit any more: a device without saved settings opens its own

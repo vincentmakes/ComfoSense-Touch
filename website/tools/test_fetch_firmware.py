@@ -7,17 +7,26 @@ Usage:
       firmware folder (firmware.json and two small made-up .bin files) to DIR
 
 The tests build made-up firmware folders in a temporary folder and run
-fetch_firmware.py on them: a good folder gives the four files and the
-manifest as specified; every rule of firmware.json broken in turn, a wrong
-size, a wrong sha256 and a missing file each give exit code 1, one line on
-stderr and no output folder; unknown keys are accepted. --from-release is run against a local web
+fetch_firmware.py on them: a good folder gives the eight files and the two
+manifests as specified (the three cut parts equal their slices of the
+factory image); every rule of firmware.json broken in turn, a wrong size,
+a wrong sha256, a missing file and every rule of the flash layout broken
+in turn (rest of the image not the update file, settings area not empty,
+image too short, bad partition table magic or MD5, nvs, otadata or the
+first app elsewhere, a partition in the settings area, an application too
+large for ota_0, bootloader not starting with 0xE9) each give exit code 1,
+one line on stderr and no output folder; unknown keys are accepted. --from-release is run against a local web
 server started here (good case, 404, a redirect, a timeout).
-The sample files are not a real firmware: they only exercise the page.
+The sample files are not a real firmware: they only exercise the page. Their
+factory image has the real layout (bootloader, partition table of
+default_8MB.csv with its MD5, empty settings area, boot_app0, application),
+so it passes the layout checks.
 Exit 0 when all pass. Python 3, standard library only.
 """
 
 import copy
 import hashlib
+import struct
 import http.server
 import json
 import os
@@ -32,6 +41,15 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 FETCH = os.path.join(HERE, 'fetch_firmware.py')
 FACTORY = 'comfosense-touch-factory.bin'
 UPDATE = 'comfosense-touch-update.bin'
+BOOTLOADER = 'comfosense-touch-bootloader.bin'
+PARTITIONS = 'comfosense-touch-partitions.bin'
+BOOT_APP0 = 'comfosense-touch-boot_app0.bin'
+ALL_FILES = sorted([FACTORY, UPDATE, BOOTLOADER, PARTITIONS, BOOT_APP0,
+                    'firmware.json', 'manifest.json', 'manifest-update.json'])
+# default_8MB.csv: (type, subtype, offset, size, label)
+TABLE = [(1, 0x02, 0x9000, 0x5000, 'nvs'), (1, 0x00, 0xe000, 0x2000, 'otadata'),
+         (0, 0x10, 0x10000, 0x330000, 'app0'), (0, 0x11, 0x340000, 0x330000, 'app1'),
+         (1, 0x82, 0x670000, 0x180000, 'spiffs'), (1, 0x03, 0x7f0000, 0x10000, 'coredump')]
 
 passed = 0
 failed = []
@@ -56,11 +74,34 @@ def sample_meta(factory, update, version='2.0.0'):
     }
 
 
+def partition_table(entries=TABLE, magic=b'\xaa\x50', md5_ok=True):
+    """An ESP-IDF partition table of 0x1000 bytes: the entries, the MD5
+    entry, 0xFF."""
+    table = b''
+    for kind, sub, offset, size, label in entries:
+        table += magic + struct.pack('<BBII', kind, sub, offset, size)
+        table += label.encode('ascii').ljust(16, b'\0') + b'\0' * 4
+    digest = hashlib.md5(table).digest()
+    if not md5_ok:
+        digest = bytes(16)
+    table += b'\xeb\xeb' + b'\xff' * 14 + digest
+    return table.ljust(0x1000, b'\xff')
+
+
+def make_factory(update, entries=TABLE, magic=b'\xaa\x50', md5_ok=True,
+                 first=0xe9, settings=0xff):
+    """Bootloader 0x0, partition table 0x8000, settings area 0x9000 (empty),
+    boot_app0 0xe000, application 0x10000, as make_factory.py joins them."""
+    bootloader = (bytes([first]) + bytes((i * 7 + 3) % 256 for i in range(1, 0x6000))).ljust(0x8000, b'\xff')
+    boot_app0 = (b'\x01\x00\x00\x00' + b'\xff' * 24 + b'\x9a\x98\x43\x47').ljust(0x2000, b'\xff')
+    return (bootloader + partition_table(entries, magic, md5_ok) + bytes([settings]) * 0x5000
+            + boot_app0 + update)
+
+
 def sample_bytes():
     # Made-up content, the same on every run
-    factory = bytes((i * 7 + 3) % 256 for i in range(64 * 1024))
-    update = bytes((i * 13 + 5) % 256 for i in range(40 * 1024))
-    return factory, update
+    update = b'\xe9' + bytes((i * 13 + 5) % 256 for i in range(1, 40 * 1024))
+    return make_factory(update), update
 
 
 def write_folder(folder, meta, factory, update, raw=None):
@@ -107,19 +148,33 @@ def expect_good(name, args, out, meta, factory, update):
     if r.returncode != 0:
         return
     names = sorted(os.listdir(out))
-    want = sorted([FACTORY, UPDATE, 'firmware.json', 'manifest.json'])
-    check(name + ' four files', names == want, f'{names}')
+    check(name + ' eight files', names == ALL_FILES, f'{names}')
     with open(os.path.join(out, 'manifest.json'), encoding='utf-8') as fh:
         got = json.load(fh)
     check(name + ' manifest', got == {
         'name': 'ComfoSense Touch', 'version': meta['version'],
         'builds': [{'chipFamily': 'ESP32-S3', 'parts': [{'path': FACTORY, 'offset': 0}]}],
     }, f'{got}')
+    with open(os.path.join(out, 'manifest-update.json'), encoding='utf-8') as fh:
+        got = json.load(fh)
+    check(name + ' manifest-update', got == {
+        'name': 'ComfoSense Touch', 'version': meta['version'],
+        'new_install_prompt_erase': True,
+        'builds': [{'chipFamily': 'ESP32-S3', 'parts': [
+            {'path': BOOTLOADER, 'offset': 0}, {'path': PARTITIONS, 'offset': 32768},
+            {'path': BOOT_APP0, 'offset': 57344}, {'path': UPDATE, 'offset': 65536}]}],
+    }, f'{got}')
     with open(os.path.join(out, 'firmware.json'), encoding='utf-8') as fh:
         check(name + ' firmware.json kept', json.load(fh) == meta)
-    for fname, data in ((FACTORY, factory), (UPDATE, update)):
+    for fname, data in ((FACTORY, factory), (UPDATE, update),
+                        (BOOTLOADER, factory[0:0x8000]), (PARTITIONS, factory[0x8000:0x9000]),
+                        (BOOT_APP0, factory[0xe000:0x10000])):
         with open(os.path.join(out, fname), 'rb') as fh:
             check(name + ' ' + fname, fh.read() == data)
+    # Joined again (0xFF in the settings area) = the factory image
+    joined = (factory[0:0x8000] + factory[0x8000:0x9000] + b'\xff' * 0x5000
+              + factory[0xe000:0x10000] + update)
+    check(name + ' parts join to the factory image', joined == factory)
 
 
 def broken_metas(meta):
@@ -281,6 +336,53 @@ def main(argv):
         src, out = folder()
         os.makedirs(src)
         expect_fail('missing firmware.json', ['--from-dir', src], out)
+
+        # Flash layout: each rule broken in turn, firmware.json matching the
+        # files (so only the layout check can fail)
+        other = bytearray(update)
+        other[-1] ^= 1
+        def table_with(index, offset=None, size=None, sub=None):
+            rows = [list(e) for e in TABLE]
+            if offset is not None:
+                rows[index][2] = offset
+            if size is not None:
+                rows[index][3] = size
+            if sub is not None:
+                rows[index][1] = sub
+            return [tuple(r) for r in rows]
+        layout = [
+            ('rest differs from the update file', make_factory(update), bytes(other)),
+            ('settings area not empty', make_factory(update, settings=0x00), update),
+            ('factory image too short', make_factory(update)[:0x10000], update),
+            ('bad partition table magic', make_factory(update, magic=b'\xaa\x51'), update),
+            ('partition table MD5 wrong', make_factory(update, md5_ok=False), update),
+            ('nvs elsewhere', make_factory(update, entries=table_with(0, offset=0xa000, size=0x4000)), update),
+            ('nvs size', make_factory(update, entries=table_with(0, size=0x6000)), update),
+            ('otadata elsewhere', make_factory(update, entries=table_with(1, offset=0xd000)), update),
+            ('first app elsewhere', make_factory(update, entries=table_with(2, offset=0x20000)), update),
+            ('first app not ota_0', make_factory(update, entries=table_with(2, sub=0x00)), update),
+            ('partition in the settings area', make_factory(update, entries=TABLE + [
+                (1, 0x81, 0xc000, 0x1000, 'extra')]), update),
+            ('application larger than ota_0', make_factory(update, entries=table_with(2, size=0x8000)), update),
+            ('bootloader not 0xE9', make_factory(update, first=0x00), update),
+        ]
+        for name, bad_factory, bad_update in layout:
+            src, out = folder()
+            write_folder(src, sample_meta(bad_factory, bad_update), bad_factory, bad_update)
+            expect_fail('layout: ' + name, ['--from-dir', src], out)
+
+        # A layout failure leaves an existing folder as it was
+        src, out = folder()
+        write_folder(src, meta, factory, update)
+        expect_good('before layout failure', ['--from-dir', src], out, meta, factory, update)
+        bad = make_factory(update, settings=0x00)
+        src, _ = folder()
+        write_folder(src, sample_meta(bad, update, '2.0.9'), bad, update)
+        r = run(['--from-dir', src, '--out', out])
+        with open(os.path.join(out, 'manifest-update.json'), encoding='utf-8') as fh:
+            check('layout failure keeps the old folder', r.returncode == 1
+                  and json.load(fh)['version'] == '2.0.0'
+                  and sorted(os.listdir(out)) == ALL_FILES, r.stderr)
 
         expect_fail('missing folder', ['--from-dir', os.path.join(tmp, 'nothing')],
                     os.path.join(tmp, 'out-nothing', 'firmware'))

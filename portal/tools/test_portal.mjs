@@ -8,6 +8,7 @@
 import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import zlib from "node:zlib";
@@ -51,21 +52,54 @@ const setScenario = (name, opts) => device("/__test/scenario", Object.assign({ n
 const setDown = (mode) => device("/__test/down", { mode });
 const deviceLog = () => device("/__test/log");
 
-// Opens the page in a fresh browser context. Every request must go to the device,
-// no page error, and no answer of the device may hold a password.
+// The marketing site the Firmware card reads (FW_SITE of the page). Never
+// reached: page.route() answers it. site: firmware.json as an object (or a
+// string, sent as it is), file: the update file, hold: never answer the file.
+const SITE = "https://comfosense-touch.verdet.me/firmware/";
+const UPDATE = "comfosense-touch-update.bin";
+// An application image as the device checks it (update_image.h), its version in esp_app_desc_t
+function appImage(version, size = 200000, app = true) {
+  const b = Buffer.alloc(size, 0xff);
+  b[0] = 0xe9; b.writeUInt16LE(app ? 9 : 0, 12); b.writeUInt32LE(app ? 0xabcd5432 : 0, 32);
+  b.fill(0, 48, 80); b.write(version, 48, "latin1");
+  return b;
+}
+const fwJson = (version, size = 200000, more) => Object.assign({ version, chip: "ESP32-S3",
+  factory: { file: "comfosense-touch-factory.bin", size: 300000, sha256: "0".repeat(64) },
+  update: { file: UPDATE, size, sha256: "0".repeat(64) } }, more || {});
+
+// Opens the page in a fresh browser context. Every request must go to the device
+// or FW_SITE, no page error, and no answer of the device may hold a password.
 let current = null;
 async function open(scenario, o = {}) {
   await setScenario(scenario, Object.assign({ scan_ms: 300 }, o.opts));
   if (o.down) await setDown(o.down);
   const ctx = await browser.newContext({ viewport: o.viewport || { width: 390, height: 844 }, locale: o.locale || "en-GB",
-                                         timezoneId: o.tz || "Europe/Zurich" });
+                                         timezoneId: o.tz || "Europe/Zurich", deviceScaleFactor: o.scale || 1 });
   const page = await ctx.newPage();
-  const problems = [], bodies = [];
-  page.on("request", (r) => { const u = new URL(r.url()); if (u.host !== `127.0.0.1:${mock.port}` && u.protocol !== "data:") problems.push("request to " + r.url()); });
+  const problems = [], bodies = [], site = [];
+  const fwv = (o.opts && o.opts.fw) || "2.0.0";
+  const json = o.site !== undefined ? o.site : fwJson(fwv);
+  const file = o.file || appImage(json && typeof json.version === "string" ? json.version : fwv);
+  await page.route(SITE + "**", (r) => {
+    const name = r.request().url().slice(SITE.length);
+    site.push(name);
+    const cors = { "Access-Control-Allow-Origin": "*" };
+    if (name === "firmware.json") {
+      if (o.siteDown) return r.abort("internetdisconnected");
+      return r.fulfill({ status: 200, headers: cors, contentType: "application/json", body: typeof json === "string" ? json : JSON.stringify(json) });
+    }
+    if (o.hold) return;   // no answer at all: the page's 30 s stall timer
+    return r.fulfill({ status: 200, headers: cors, contentType: "application/octet-stream", body: file });
+  });
+  page.on("request", (r) => {
+    const u = new URL(r.url());
+    if (u.host === "comfosense-touch.verdet.me" ? !/^\/firmware\/[A-Za-z0-9._-]+$/.test(u.pathname) : u.host !== `127.0.0.1:${mock.port}` && u.protocol !== "data:") problems.push("request to " + r.url());
+  });
   page.on("pageerror", (e) => problems.push("page error: " + e.message));
   page.on("console", (m) => { if (m.type() === "error" && !/Failed to load resource|ERR_EMPTY_RESPONSE|ERR_CONNECTION/.test(m.text())) problems.push("console: " + m.text()); });
   page.on("response", async (r) => { if (r.url().includes("/api/")) { try { bodies.push(await r.text()); } catch (e) { /* gone */ } } });
-  current = { ctx, page, problems, bodies };
+  current = { ctx, page, problems, bodies, site };
   if (o.before) await o.before(page);
   await page.goto(BASE + "/setup");
   if (!o.noWait) await ready(page);
@@ -394,7 +428,10 @@ test("passwords never in an answer or in the page", async () => {
   await noSecretsInDom(page);
   for (const b of current.bodies) for (const s of SECRETS) ok(!b.includes(s), `password "${s}" in an answer`);
   const html = zlib.gunzipSync(pageBytes()).toString("utf8");
-  ok(!/https?:|\/\/[a-z]/i.test(html.replace(/\/\/ .*$/gm, "")), "no address of another host in the page");
+  const addrs = html.replace(/\/\/ .*$/gm, "").match(/https?:[^"'\s)]*|\/\/[a-z][^"'\s)]*/gi) || [];
+  eq(addrs.sort().join(" "), "https://comfosense-touch.verdet.me https://comfosense-touch.verdet.me/firmware/",
+     "the only addresses of another host: the credit link and FW_SITE");
+  ok(!/<(script|link|img|iframe|style)[^>]+(src|href)="(?!data:)/i.test(html), "no script, style, font or picture loaded from anywhere");
   ok(!/\binnerHTML\b|\balert\(|\bconfirm\(|\bprompt\(|localStorage|sessionStorage/.test(html), "no innerHTML, dialogs or storage");
   ok(!/mock|design|sample/i.test(html), "no mention of the mock or the design");
 });
@@ -528,6 +565,315 @@ test("mock contract: POST without the header is refused, JSON is no-store", asyn
   ok(!("wifi_pass" in st.c) && !("mqtt_pass" in st.c), "no password in the state");
   r = await fetch(BASE + "/setup");
   eq(r.headers.get("content-encoding"), "gzip", "page gzipped");
+});
+
+
+// ---- Firmware card --------------------------------------------------------
+
+const fwText = (page) => page.textContent("#fw-st");
+const waitFw = (page, text, ms) => page.waitForFunction((t) => document.getElementById("fw-st").textContent === t, text, { timeout: ms || 15000 })
+  .catch(async () => { throw new Fail(`card: "${text}" not shown, it is "${await fwText(page)}"`); });
+// Every text the status line showed, in order
+const watchFw = (page) => page.evaluate(() => { window.__fw = []; new MutationObserver(() => window.__fw.push(document.getElementById("fw-st").textContent))
+  .observe(document.getElementById("fw-st"), { childList: true, characterData: true, subtree: true }); });
+const updates = async () => (await deviceLog()).requests.filter((r) => r.path === "/update");
+const leaveBlocked = (page) => page.evaluate(() => { const e = new Event("beforeunload", { cancelable: true }); dispatchEvent(e); return e.defaultPrevented; });
+async function pressUpdate(page, v) {
+  await page.click("#fw-go");
+  eq(await page.textContent("#dlg-t"), tx("fw_ask", "en", { v }), "dialog title");
+  eq(await page.textContent("#dlg-b"), tx("fw_ask_b", "en"), "dialog text");
+  eq(await page.textContent("#dlg-yes"), tx("fw_update", "en"), "dialog button");
+  await page.click("#dlg-yes");
+}
+
+test("firmware: newer version, one press to Updated", async () => {
+  // (the device's language is German in "home": English chosen in the header)
+  const p = await open("home", { site: fwJson("2.1.0") });
+  await p.selectOption("#ui-lang", "0");
+  await waitFw(p, tx("fw_new", "en", { v: "2.1.0" }));
+  eq(await p.textContent("#fw-inst"), tx("fw_installed", "en", { v: "2.0.0" }), "installed version");
+  ok(await visible(p, "#fw-go"), "Update button");
+  ok(await visible(p, "#fw-note"), "notice at the top");
+  eq(await p.textContent("#fw-note a"), tx("fw_new", "en", { v: "2.1.0" }), "notice text");
+  eq(await p.getAttribute("#fw-note a", "href"), "#sec-fw", "notice links to the card");
+  eq(await p.getAttribute("#fw-st", "role"), "status", "status line role");
+  eq(await p.getAttribute("#fw-st", "aria-live"), "polite", "status line aria-live");
+  eq(current.site.join(","), "firmware.json", "one request to the site");
+  await watchFw(p);
+  // Cancel first: nothing happens
+  await p.click("#fw-go"); await p.click("#dlg-no");
+  eq((await updates()).length, 0, "Cancel sends nothing");
+  eq(current.site.length, 1, "Cancel downloads nothing");
+  await pressUpdate(p, "2.1.0");
+  await waitFw(p, tx("fw_done", "en", { v: "2.1.0" }), 30000);
+  const seen = await p.evaluate(() => window.__fw);
+  ok(seen.some((x) => x.startsWith(tx("fw_down", "en", { n: "" }).replace(/ %$/, ""))), "download progress shown: " + seen.join(" | "));
+  ok(seen.includes(tx("fw_sending", "en", { n: 100 })), "sending progress shown");
+  ok(seen.includes(tx("fw_restart", "en")), "restart shown");
+  eq(await p.textContent("#fw-inst"), tx("fw_installed", "en", { v: "2.1.0" }), "installed version after the update");
+  ok((await p.textContent("#sub")).startsWith("Firmware 2.1.0 "), "sub title shows the new version");
+  ok(!(await visible(p, "#fw-go")) && !(await visible(p, "#fw-note")), "button and notice gone");
+  eq(current.site.join(","), "firmware.json," + UPDATE, "the update file downloaded once");
+  const u = await updates();
+  eq(u.length, 1, "one upload");
+  eq(u[0].headers["x-requested-with"], "ComfoSense", "upload header");
+  ok(/^multipart\/form-data/.test(u[0].headers["content-type"]), "multipart upload");
+  ok(u[0].size > 200000 && u[0].size < 201000, "the whole file sent (" + u[0].size + " bytes)");
+  const log = await deviceLog();
+  eq(log.updates.join(","), UPDATE, "file name of the upload"); eq(log.fw, "2.1.0", "device runs the new version");
+  ok(!(await leaveBlocked(p)), "no leave warning once done");
+  eq(await p.isDisabled("#save"), false, "Save usable again");
+});
+
+test("firmware: a field typed but not saved stays after the update", async () => {
+  const page = await open("home", { site: fwJson("2.1.0") });
+  await page.selectOption("#ui-lang", "0");
+  await waitFw(page, tx("fw_new", "en", { v: "2.1.0" }));
+  await page.fill("#mqtt_host", "broker.typed");
+  await pressUpdate(page, "2.1.0");
+  await waitFw(page, tx("fw_done", "en", { v: "2.1.0" }), 30000);
+  eq(await page.inputValue("#mqtt_host"), "broker.typed", "typed MQTT server kept");
+  ok((await page.textContent("#sub")).startsWith("Firmware 2.1.0 "), "sub title shows the new version");
+  eq((await saves()).length, 0, "nothing saved");
+});
+
+test("firmware: same and older version on the site", async () => {
+  for (const [dev, site] of [["2.1.0", "2.1.0"], ["2.1.0", "2.0.9"], ["2.10.0", "2.9.0"], ["10.0.0", "9.99.99"]]) {
+    const page = await open("home", { opts: { fw: dev }, site: fwJson(site) });
+    await waitFw(page, tx("fw_current", "de"));
+    ok(!(await visible(page, "#fw-go")) && !(await visible(page, "#fw-note")), `${dev} / ${site}: no button, no notice`);
+    await closePage();
+  }
+  // Compared as three numbers, not as text
+  const page = await open("home", { opts: { fw: "2.9.0" }, site: fwJson("2.10.0") });
+  await waitFw(page, tx("fw_new", "de", { v: "2.10.0" }));
+});
+
+test("firmware: site unreachable", async () => {
+  const page = await open("home", { siteDown: true });
+  await waitFw(page, tx("fw_offline", "de"));
+  eq(await page.getAttribute("#fw-st", "class"), "bad", "error colour");
+  ok(!(await visible(page, "#fw-go")), "no Update button");
+  ok(await visible(page, "#fw-file") && await visible(page, "#fw-send"), "file way shown");
+});
+
+test("firmware: firmware.json checked strictly", async () => {
+  const good = fwJson("2.1.0");
+  const bad = [
+    ["not JSON", "<html>"], ["empty object", {}], ["version 2.1", Object.assign({}, good, { version: "2.1" })],
+    ["version as a number", Object.assign({}, good, { version: 210 })], ["version v2.1.0", Object.assign({}, good, { version: "v2.1.0" })],
+    ["version in an array", Object.assign({}, good, { version: ["2.1.0"] })],
+    ["other chip", Object.assign({}, good, { chip: "ESP32" })], ["no update", Object.assign({}, good, { update: undefined })],
+    ["path in the file name", Object.assign({}, good, { update: { file: "../x.bin", size: 200000 } })],
+    ["address as the file name", Object.assign({}, good, { update: { file: "https://evil.example/x.bin", size: 200000 } })],
+    ["not .bin", Object.assign({}, good, { update: { file: "x.exe", size: 200000 } })],
+    ["size too small", Object.assign({}, good, { update: { file: UPDATE, size: 99999 } })],
+    ["size too large", Object.assign({}, good, { update: { file: UPDATE, size: 8000001 } })],
+    ["size as text", Object.assign({}, good, { update: { file: UPDATE, size: "200000" } })],
+    ["size not whole", Object.assign({}, good, { update: { file: UPDATE, size: 200000.5 } })],
+  ];
+  for (const [name, json] of bad) {
+    const page = await open("home", { site: json });
+    await waitFw(page, tx("fw_offline", "de"));
+    ok(!(await visible(page, "#fw-go")), name + ": no Update button");
+    eq(current.site.join(","), "firmware.json", name + ": nothing else asked");
+    await closePage();
+  }
+  // The limits themselves are fine
+  for (const size of [100000, 8000000]) {
+    const page = await open("home", { site: fwJson("2.1.0", size) });
+    await waitFw(page, tx("fw_new", "de", { v: "2.1.0" }));
+    await closePage();
+  }
+});
+
+test("firmware: file of another size than firmware.json says", async () => {
+  for (const size of [199999, 200001]) {
+    const page = await open("home", { site: fwJson("2.1.0"), file: appImage("2.1.0", size) });
+    await page.selectOption("#ui-lang", "0");
+    await pressUpdate(page, "2.1.0");
+    await waitFw(page, tx("fw_fail", "en"));
+    eq(await page.getAttribute("#fw-st", "class"), "bad", "error colour");
+    eq((await updates()).length, 0, size + ": nothing sent to the device");
+    ok(!(await page.isDisabled("#fw-go")), "Update usable again");
+    ok(!(await leaveBlocked(page)), "no leave warning after the failure");
+    await closePage();
+  }
+});
+
+test("firmware: download stalls, a second press starts nothing", async () => {
+  const page = await open("home", { site: fwJson("2.1.0"), hold: true });
+  await page.selectOption("#ui-lang", "0");
+  await pressUpdate(page, "2.1.0");
+  await waitFw(page, tx("fw_down", "en", { n: 0 }), 3000);
+  ok(await page.isDisabled("#fw-go") && await page.isDisabled("#fw-file"), "Update and file picker disabled");
+  ok(await page.isDisabled("#save"), "Save disabled");
+  ok(await leaveBlocked(page), "leave warning while downloading");
+  await page.evaluate(() => { document.getElementById("fw-go").click(); document.getElementById("fw-send").click(); });
+  ok(!(await visible(page, "#dlg")), "no second dialog");
+  await page.waitForTimeout(1000);
+  eq(current.site.filter((x) => x === UPDATE).length, 1, "one download only");
+  await waitFw(page, tx("fw_fail", "en"), 40000);
+  eq((await updates()).length, 0, "nothing sent");
+  ok(!(await leaveBlocked(page)), "warning gone");
+  ok(!(await page.isDisabled("#fw-go")), "Update usable again");
+});
+
+test("firmware: the device refuses the file, or fails", async () => {
+  // Not an application image (a factory image starts with the bootloader)
+  let page = await open("home", { site: fwJson("2.1.0"), file: appImage("2.1.0", 200000, false) });
+  await page.selectOption("#ui-lang", "0");
+  await pressUpdate(page, "2.1.0");
+  await waitFw(page, tx("fw_not_app", "en"));
+  eq((await updates()).length, 1, "sent once"); eq((await deviceLog()).restarts, 0, "no restart");
+  await closePage();
+  page = await open("home", { site: fwJson("2.1.0"), opts: { update: "fail" } });
+  await page.selectOption("#ui-lang", "0");
+  await pressUpdate(page, "2.1.0");
+  await waitFw(page, tx("fw_fail", "en"));
+  eq(await page.getAttribute("#fw-st", "class"), "bad", "error colour");
+  eq((await deviceLog()).fw, "2.0.0", "device unchanged");
+  await closePage();
+  // Refused by the device (403: an upload not from its own page)
+  page = await open("home", { site: fwJson("2.1.0") });
+  await page.selectOption("#ui-lang", "0");
+  await page.route("**/update", (r) => r.fulfill({ status: 403, body: "Forbidden" }));
+  await pressUpdate(page, "2.1.0");
+  await waitFw(page, tx("fw_fail", "en"));
+});
+
+test("firmware: the device comes back with the old version", async () => {
+  const page = await open("home", { site: fwJson("2.1.0"), opts: { update: "old" } });
+  await page.selectOption("#ui-lang", "0");
+  await pressUpdate(page, "2.1.0");
+  await waitFw(page, tx("fw_restart", "en"));
+  await waitFw(page, tx("fw_fail", "en"), 30000);
+  eq(await page.textContent("#fw-inst"), tx("fw_installed", "en", { v: "2.0.0" }), "installed version unchanged");
+  ok(await visible(page, "#fw-go"), "Update offered again");
+});
+
+test("firmware: the device never comes back", async () => {
+  const page = await open("home", { site: fwJson("2.1.0"), opts: { update: "gone" } });
+  await page.selectOption("#ui-lang", "0");
+  await pressUpdate(page, "2.1.0");
+  await waitFw(page, tx("fw_restart", "en"));
+  await page.waitForTimeout(80000);
+  eq(await fwText(page), tx("fw_restart", "en"), "still waiting after 80 s");
+  await waitFw(page, tx("fw_late", "en"), 20000);
+  const polls = (await deviceLog()).requests.filter((r) => r.path === "/api/state").length;
+  ok(polls >= 2, "the state was asked for");
+});
+
+test("firmware: a file of your own", async () => {
+  const page = await open("home");
+  await page.selectOption("#ui-lang", "0");
+  await waitFw(page, tx("fw_current", "en"));
+  ok(await page.isDisabled("#fw-send"), "button disabled without a file");
+  await page.setInputFiles("#fw-file", { name: "comfosense-touch-2.3.4-update.bin", mimeType: "application/octet-stream", buffer: appImage("2.3.4") });
+  ok(!(await page.isDisabled("#fw-send")), "button usable with a file");
+  await page.click("#fw-send");
+  await waitFw(page, tx("fw_done", "en", { v: "2.3.4" }), 30000);
+  eq((await deviceLog()).updates.join(","), "comfosense-touch-2.3.4-update.bin", "file name sent");
+  ok((await page.textContent("#sub")).startsWith("Firmware 2.3.4 "), "sub title");
+  // A factory image: refused, the existing sentence
+  await page.setInputFiles("#fw-file", { name: "comfosense-touch-2.3.4-factory.bin", mimeType: "application/octet-stream", buffer: appImage("2.3.4", 200000, false) });
+  await page.click("#fw-send");
+  await waitFw(page, tx("fw_not_app", "en"));
+  eq(current.site.join(","), "firmware.json", "the site was never asked for a file");
+});
+
+test("firmware: on the setup Wi-Fi no request to the site", async () => {
+  const page = await open("first");
+  await waitFw(page, tx("fw_ap", "en"));
+  eq(await page.textContent("#fw-inst"), tx("fw_installed", "en", { v: "2.0.0" }), "installed version");
+  ok(await visible(page, "#fw-file"), "file picker shown");
+  await page.waitForTimeout(1000);
+  eq(current.site.length, 0, "no request to the site");
+  await closePage();
+  // Setup Wi-Fi open, but this page opened on the home network (the device's address)
+  const p2 = await open("home", { opts: { state: { ap: true, ip: "127.0.0.1" } } });
+  await waitFw(p2, tx("fw_current", "de"));
+  eq(current.site.join(","), "firmware.json", "asked on the home network");
+});
+
+test("firmware: six languages, every text, no overflow at 390 and 1280 px", async () => {
+  const keys = ["fw_checking", "fw_new", "fw_current", "fw_offline", "fw_ap", "fw_down", "fw_sending", "fw_restart", "fw_done", "fw_late", "fw_not_app", "fw_fail"];
+  for (const width of [390, 1280]) {
+    for (const lang of LANGS) {
+      const page = await open("home", { viewport: { width, height: 900 }, site: fwJson("2.1.0") });
+      await page.selectOption("#ui-lang", String(LANGS.indexOf(lang)));
+      await waitFw(page, tx("fw_new", lang, { v: "2.1.0" }));
+      const check = () => page.evaluate(() => {
+        const out = [];
+        if (document.documentElement.scrollWidth > window.innerWidth) out.push("wider than the window");
+        for (const e of document.querySelectorAll("#sec-fw *, #fw-note *, #dlg *, .credit")) {
+          const r = e.getBoundingClientRect();
+          if (r.width && !e.closest("[hidden]") && (r.right > window.innerWidth + 0.5 || e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflow !== "visible")) out.push("sticks out: " + (e.id || e.tagName));
+        }
+        return out;
+      });
+      for (const k of keys) {
+        const want = tx(k, lang, { v: "2.1.0", n: 100 });
+        await page.evaluate(([k]) => fwSay(k, { v: "2.1.0", n: 100 }, false), [k]);
+        eq(await fwText(page), want, `${lang} ${k}`);
+        ok(!T[k].includes(k) && want.trim(), `${lang} ${k} has a text`);
+        const bad = await check();
+        ok(bad.length === 0, `${lang} / ${width} px / ${k}: ${bad.join("; ")}`);
+      }
+      eq(await page.textContent("#fw-inst"), tx("fw_installed", lang, { v: "2.0.0" }), lang + " installed");
+      for (const [sel, k] of [["#fw-go", "fw_update"], ["label[for=fw-file]", "fw_file"], ["#fw-send", "fw_send"], ["#sec-fw h2", "sec_fw"], ["#fw-note a", "fw_new"]])
+        eq(await page.textContent(sel), tx(k, lang, { v: "2.1.0" }), `${lang} ${k}`);
+      await page.click("#fw-go");
+      eq(await page.textContent("#dlg-t"), tx("fw_ask", lang, { v: "2.1.0" }), lang + " dialog title");
+      eq(await page.textContent("#dlg-b"), tx("fw_ask_b", lang), lang + " dialog text");
+      const bad = await check();
+      ok(bad.length === 0, `${lang} / ${width} px / dialog: ${bad.join("; ")}`);
+      await page.click("#dlg-no");
+      await closePage();
+    }
+  }
+});
+
+test("firmware: the web log page's link /setup#sec-fw shows the card", async () => {
+  const page = await open("home", { noWait: true });
+  await page.goto(BASE + "/setup#sec-fw");
+  await ready(page);
+  ok(await page.evaluate(() => { const r = document.getElementById("sec-fw").getBoundingClientRect(); return r.top >= 0 && r.top < innerHeight; }), "card in view");
+});
+
+test("credit line at the bottom of the page", async () => {
+  const page = await open("home");
+  eq((await page.textContent(".credit")).replace(/\s+/g, " ").trim(), "ComfoSense Touch · Vincent Verdet · comfosense-touch.verdet.me", "text");
+  eq(await page.getAttribute(".credit a", "href"), "https://comfosense-touch.verdet.me", "link");
+  eq(await page.getAttribute(".credit a", "target"), "_blank", "new tab");
+  eq(await page.getAttribute(".credit a", "rel"), "noopener", "rel");
+  ok(await page.evaluate(() => { window.scrollTo(0, 1e6); return document.querySelector(".credit").getBoundingClientRect().bottom <= document.getElementById("foot").getBoundingClientRect().top + 0.5; }),
+     "not under the Save bar at the end of the page");
+});
+
+test("mock contract: /update follows the device's rules", async () => {
+  await setScenario("home");
+  const post = (headers, body) => new Promise((res, rej) => {
+    const r = http.request({ host: "127.0.0.1", port: mock.port, path: "/update", method: "POST", headers }, (a) => {
+      let t = ""; a.on("data", (d) => (t += d)); a.on("end", () => res({ status: a.statusCode, text: t }));
+    });
+    r.on("error", rej); r.end(body);
+  });
+  const form = (buf) => {
+    const b = "----x7";
+    return { type: "multipart/form-data; boundary=" + b, body: Buffer.concat([Buffer.from(`--${b}\r\nContent-Disposition: form-data; name="update"; filename="u.bin"\r\nContent-Type: application/octet-stream\r\n\r\n`), buf, Buffer.from(`\r\n--${b}--\r\n`)]) };
+  };
+  let f = form(appImage("2.1.0", 1000));
+  let r = await post({ "Content-Type": f.type, Host: "evil.example", "X-Requested-With": "ComfoSense" }, f.body);
+  eq(r.status, 403, "foreign Host");
+  r = await post({ "Content-Type": f.type, Host: `127.0.0.1:${mock.port}` }, f.body);
+  eq(r.status, 403, "no X-Requested-With");
+  f = form(appImage("2.1.0", 1000, false));
+  r = await post({ "Content-Type": f.type, Host: "comfoesp32.local", "X-Requested-With": "ComfoSense" }, f.body);
+  eq(r.text, "FAIL: not an update file", "factory-like file");
+  f = form(appImage("2.1.0", 1000));
+  r = await post({ "Content-Type": f.type, Host: "192.168.1.42:80", "X-Requested-With": "ComfoSense" }, f.body);
+  eq(r.text, "OK", "application image");
 });
 
 // ---------------------------------------------------------------------------

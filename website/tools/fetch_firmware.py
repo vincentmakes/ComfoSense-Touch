@@ -7,11 +7,24 @@ Usage:
 
 Reads firmware.json from FOLDER or from the latest GitHub release, checks
 it, gets the two files it names, checks the size and sha256 of each, and
+checks the layout of the factory image (see "Flash layout" below), and
 only then writes into DIR:
-  comfosense-touch-factory.bin   whole flash image, written at offset 0
-  comfosense-touch-update.bin    the application alone (update page)
-  firmware.json                  as read
-  manifest.json                  for ESP Web Tools
+  comfosense-touch-factory.bin     whole flash image, written at offset 0
+  comfosense-touch-update.bin      the application alone (update page)
+  comfosense-touch-bootloader.bin  factory[0x0:0x8000]
+  comfosense-touch-partitions.bin  factory[0x8000:0x9000], the partition table
+  comfosense-touch-boot_app0.bin   factory[0xe000:0x10000], otadata
+  firmware.json                    as read
+  manifest.json                    ESP Web Tools, "New device": the factory
+                                   image at 0, no new_install_prompt_erase,
+                                   so the board is always erased
+  manifest-update.json             ESP Web Tools, "Update or repair":
+                                   new_install_prompt_erase true (the dialog
+                                   asks, "Erase device" unticked by default),
+                                   bootloader, partition table, boot_app0
+                                   and the update file, each at its offset;
+                                   the settings (NVS, 0x9000-0xdfff) are
+                                   never written
 
 firmware.json must have:
   {"version": "2.0.0", "chip": "ESP32-S3",
@@ -20,6 +33,20 @@ firmware.json must have:
 (version: digits and dots; sizes: whole numbers above 0, below 16 MiB;
 sha256: 64 hex digits). These keys are required; other keys (a field a later
 release adds) are ignored.
+
+Flash layout (ESP32-S3, default_8MB.csv): bootloader 0x0, partition
+table 0x8000, NVS = the saved settings 0x9000 (0x5000), otadata 0xe000
+(0x2000, boot_app0), first application slot 0x10000. The factory image
+is these joined with 0xFF gaps and ends where the application ends.
+Checked before anything is written: the image is longer than 0x10000,
+factory[0x10000:] equals the update file byte for byte, the settings area
+is all 0xFF, the bootloader starts with 0xE9, and the partition table in
+the image (32-byte entries, magic 0xAA 0x50, then the MD5 entry or the
+end) has nvs at 0x9000 / 0x5000, otadata at 0xe000 / 0x2000, the first
+app partition ota_0 at 0x10000 (the application fits in it), no other
+partition in the settings area, and no written range reaches into nvs.
+The offsets of manifest-update.json are the parsed ones (each asserted
+equal to the expected value).
 
 Anything wrong = exit code 1, one line on stderr, and DIR is not changed:
 the files are written to a temporary folder next to DIR, which then takes
@@ -35,6 +62,7 @@ import json
 import os
 import re
 import shutil
+import struct
 import sys
 import tempfile
 import time
@@ -44,6 +72,9 @@ import urllib.request
 RELEASE_URL = 'https://github.com/vincentmakes/ComfoSense-Touch/releases/latest/download/'
 FACTORY = 'comfosense-touch-factory.bin'
 UPDATE = 'comfosense-touch-update.bin'
+BOOTLOADER = 'comfosense-touch-bootloader.bin'
+PARTITIONS = 'comfosense-touch-partitions.bin'
+BOOT_APP0 = 'comfosense-touch-boot_app0.bin'
 CHIP = 'ESP32-S3'
 MAX_SIZE = 16 * 1024 * 1024      # flash size of the boards: no file can be larger
 MAX_JSON = 64 * 1024             # firmware.json is a few hundred bytes
@@ -143,6 +174,133 @@ def manifest(version):
     }
 
 
+# Flash layout of the ESP32-S3 boards (default_8MB.csv). The partition
+# table is always read at TABLE_OFFSET (the bootloader looks for it there);
+# every other offset is read from that table and asserted equal to these.
+TABLE_OFFSET = 0x8000
+TABLE_SIZE = 0x1000
+EXPECTED = {
+    'nvs': (0x9000, 0x5000),       # the saved settings: never written by an update
+    'otadata': (0xe000, 0x2000),   # boot_app0
+    'ota_0': 0x10000,              # first application slot
+}
+ENTRY_MAGIC = b'\xaa\x50'
+MD5_MAGIC = b'\xeb\xeb'
+TYPE_APP, TYPE_DATA = 0x00, 0x01
+SUB_OTA_0, SUB_OTADATA, SUB_NVS = 0x10, 0x00, 0x02
+
+
+def partition_table(table):
+    """Parses the ESP-IDF partition table: 32-byte entries (magic 0xAA 0x50,
+    type, subtype, offset, size, 16-byte label, flags), then an MD5 entry
+    (0xEB 0xEB, its MD5 over the entries before it) or the end (0xFF 0xFF).
+    Returns [(type, subtype, offset, size, label)]."""
+    entries = []
+    for at in range(0, len(table), 32):
+        entry = table[at:at + 32]
+        if entry[:2] == ENTRY_MAGIC:
+            kind, sub, offset, size = struct.unpack('<BBII', entry[2:12])
+            label = entry[12:28].split(b'\0', 1)[0].decode('ascii', 'replace')
+            entries.append((kind, sub, offset, size, label))
+            continue
+        if entry[:2] == MD5_MAGIC:
+            if hashlib.md5(table[:at]).digest() != entry[16:32]:
+                raise Fail('factory image: MD5 of the partition table does not match')
+            break
+        if entry[:2] == b'\xff\xff' and entries:
+            break
+        raise Fail(f'factory image: bad partition table entry at 0x{TABLE_OFFSET + at:x} '
+                   f'(magic {entry[:2].hex()}, expected aa50)')
+    else:
+        raise Fail('factory image: partition table has no end')
+    if not entries:
+        raise Fail('factory image: empty partition table')
+    return entries
+
+
+def update_parts(factory, update):
+    """Checks the factory image against the update file and cuts the parts
+    of manifest-update.json from it. Returns ({file name: bytes},
+    [{"path", "offset"}]). Raises Fail before anything is written."""
+    if len(factory) <= EXPECTED['ota_0']:
+        raise Fail(f'factory image: {len(factory)} bytes, not longer than 0x{EXPECTED["ota_0"]:x}')
+    if factory[:1] != b'\xe9':
+        raise Fail('factory image: the bootloader does not start with 0xE9')
+    entries = partition_table(factory[TABLE_OFFSET:TABLE_OFFSET + TABLE_SIZE])
+
+    def find(kind, sub, name):
+        found = [e for e in entries if e[0] == kind and e[1] == sub]
+        if not found:
+            raise Fail(f'factory image: no {name} partition')
+        return found[0]
+
+    nvs = find(TYPE_DATA, SUB_NVS, 'nvs')
+    otadata = find(TYPE_DATA, SUB_OTADATA, 'otadata')
+    apps = sorted((e for e in entries if e[0] == TYPE_APP), key=lambda e: e[2])
+    if not apps:
+        raise Fail('factory image: no app partition')
+    app = apps[0]
+    if (nvs[2], nvs[3]) != EXPECTED['nvs']:
+        raise Fail(f'factory image: nvs at 0x{nvs[2]:x} size 0x{nvs[3]:x}, '
+                   f'expected 0x{EXPECTED["nvs"][0]:x} size 0x{EXPECTED["nvs"][1]:x}')
+    if (otadata[2], otadata[3]) != EXPECTED['otadata']:
+        raise Fail(f'factory image: otadata at 0x{otadata[2]:x} size 0x{otadata[3]:x}, '
+                   f'expected 0x{EXPECTED["otadata"][0]:x} size 0x{EXPECTED["otadata"][1]:x}')
+    if app[1] != SUB_OTA_0 or app[2] != EXPECTED['ota_0']:
+        raise Fail(f'factory image: first app partition {app[4]!r} (subtype 0x{app[1]:02x}) '
+                   f'at 0x{app[2]:x}, expected ota_0 at 0x{EXPECTED["ota_0"]:x}')
+    if len(update) > app[3]:
+        raise Fail(f'factory image: the application ({len(update)} bytes) does not fit '
+                   f'in ota_0 (0x{app[3]:x})')
+    nvs_start, nvs_end = nvs[2], nvs[2] + nvs[3]
+    for e in entries:
+        if e is not nvs and e[2] < nvs_end and e[2] + e[3] > nvs_start:
+            raise Fail(f'factory image: partition {e[4]!r} lies in the settings area')
+    if TABLE_OFFSET + TABLE_SIZE > nvs_start:
+        raise Fail('factory image: the partition table reaches into nvs')
+    if any(b != 0xff for b in factory[nvs_start:nvs_end]):
+        raise Fail(f'factory image: the settings area 0x{nvs_start:x}-0x{nvs_end - 1:x} '
+                   'is not empty (0xFF)')
+    if factory[app[2]:] != update:
+        raise Fail(f'factory image: the part from 0x{app[2]:x} is not the update file')
+
+    # The written ranges: bootloader + partition table (0x0 up to nvs) and
+    # otadata + application (from otadata to the end of the application).
+    # After an update over Wi-Fi the device runs from the second
+    # application slot (ota_1); otadata (boot_app0) puts it back on the
+    # first, ota_0, where the new application is written. Without it the
+    # device would keep starting the old application.
+    cuts = [
+        (BOOTLOADER, 0, TABLE_OFFSET),
+        (PARTITIONS, TABLE_OFFSET, nvs_start),
+        (BOOT_APP0, otadata[2], otadata[2] + otadata[3]),
+    ]
+    if otadata[2] < nvs_end or otadata[2] + otadata[3] > app[2]:
+        raise Fail('factory image: otadata overlaps nvs or the application')
+    files, parts = {}, []
+    for name, start, end in cuts:
+        files[name] = factory[start:end]
+        parts.append({'path': name, 'offset': start})
+    parts.append({'path': UPDATE, 'offset': app[2]})
+    # The expected offsets and sizes, asserted (a guard against a change above)
+    if ([p['offset'] for p in parts] != [0, 0x8000, 0xe000, 0x10000]
+            or [len(files[n]) for n in (BOOTLOADER, PARTITIONS, BOOT_APP0)] != [0x8000, 0x1000, 0x2000]):
+        raise Fail(f'factory image: unexpected update parts {parts}')
+    return files, parts
+
+
+def manifest_update(version, parts):
+    return {
+        'name': 'ComfoSense Touch',
+        'version': version,
+        'new_install_prompt_erase': True,
+        'builds': [{
+            'chipFamily': CHIP,
+            'parts': parts,
+        }],
+    }
+
+
 def write_out(out, files):
     """Writes files {name: bytes} to a temporary folder next to out, then
     puts that folder in place of out. On any error out is unchanged."""
@@ -199,8 +357,12 @@ def run(args):
         if hashlib.sha256(data).hexdigest() != entry['sha256'].lower():
             raise Fail(f'{entry["file"]}: sha256 differs from firmware.json')
         files[entry['file']] = data
+    cut, parts = update_parts(files[FACTORY], files[UPDATE])
+    files.update(cut)
     files['firmware.json'] = raw
     files['manifest.json'] = (json.dumps(manifest(version), indent=2) + '\n').encode('utf-8')
+    files['manifest-update.json'] = (json.dumps(manifest_update(version, parts), indent=2)
+                                     + '\n').encode('utf-8')
 
     write_out(args.out, files)
     print(f'fetch_firmware: {version} from {source} written to {args.out} '

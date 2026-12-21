@@ -101,4 +101,15 @@ else
 fi
 if [ $credit -eq 0 ]; then echo "OK  author credit (LICENSE, README.md, docs/index.md, CLAUDE.md, AGENTS.md)"; else fail=1; fi
 
+# 7. Credit line of the device's own pages: the author's name stays on the
+#    setup page and the web log page (CLAUDE.md, "Author and credit (never remove)")
+for f in portal/web/index.html src/ota/ota.cpp; do
+  if grep -q "Vincent Verdet" "$f"; then
+    echo "OK  credit line in $f"
+  else
+    echo "::error file=$f::the credit line with \"Vincent Verdet\" is gone. It must stay (see CLAUDE.md, \"Author and credit (never remove)\")."
+    fail=1
+  fi
+done
+
 exit $fail

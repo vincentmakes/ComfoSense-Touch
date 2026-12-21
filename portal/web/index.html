@@ -93,6 +93,14 @@ footer button { width: 100%; }
 #dlg h3 { margin: 0 0 8px; font-size: 18px; }
 #dlg p { margin: 0 0 16px; }
 #dlg .links { justify-content: flex-end; }
+#fw-st.bad { color: var(--bad); }
+#fw-note { margin: 6px 8px 0; font-size: 14px; }
+#fw-note a { color: var(--yellow); }
+input[type=file] { width: 100%; font-size: 14px; color: var(--soft); }
+input[type=file]::file-selector-button { min-height: 36px; margin-right: 10px; padding: 4px 14px; border: 0; border-radius: 18px;
+  background: var(--track); color: var(--text); font: inherit; cursor: pointer; }
+.credit { margin: 24px 8px 0; font-size: 12px; color: var(--soft); text-align: center; }
+.credit a { color: inherit; white-space: nowrap; }
 #boot { margin: 24px 8px; }
 #boot p { margin: 0 0 12px; }
 </style>
@@ -107,6 +115,7 @@ footer button { width: 100%; }
   <div id="page" hidden>
   <p class="sub" id="sub"></p>
   <div class="chips" id="chips"></div>
+  <p id="fw-note" hidden><a href="#sec-fw" id="fw-note-a"></a></p>
 
   <form id="f" novalidate>
   <section id="sec-wifi">
@@ -178,6 +187,16 @@ footer button { width: 100%; }
     <label for="filter_days" data-t="filter"></label><div class="inline" id="filter-line"><input type="number" id="filter_days" min="0" max="365" inputmode="numeric" aria-describedby="filter-unit"><span class="label" style="margin:0" id="filter-unit" data-t="filter_unit"></span></div>
   </section>
 
+  <section id="sec-fw">
+    <h2 data-t="sec_fw"></h2>
+    <p id="fw-inst" style="margin:0"></p>
+    <p id="fw-st" role="status" aria-live="polite" style="margin:4px 0 0"></p>
+    <button type="button" class="primary" id="fw-go" data-t="fw_update" style="margin-top:10px" hidden></button>
+    <label for="fw-file" data-t="fw_file"></label>
+    <input type="file" id="fw-file" accept=".bin">
+    <div class="links"><button type="button" class="small" id="fw-send" data-t="fw_send" disabled></button></div>
+  </section>
+
   <section id="sec-device">
     <h2 data-t="sec_device"></h2>
     <div class="links">
@@ -188,6 +207,7 @@ footer button { width: 100%; }
   </section>
   </form>
   </div>
+  <p class="credit">ComfoSense Touch · Vincent Verdet · <a id="credit" href="https://comfosense-touch.verdet.me" target="_blank" rel="noopener">comfosense-touch.verdet.me</a></p>
 </main>
 <footer id="foot" hidden><div><p id="msg" role="status" aria-live="polite"></p><button class="primary" id="save" form="f" data-t="save"></button></div></footer>
 <div id="dlg" hidden role="dialog" aria-modal="true" aria-labelledby="dlg-t" aria-describedby="dlg-b"><div><h3 id="dlg-t"></h3><p id="dlg-b"></p><div class="links"><button type="button" id="dlg-no" data-t="cancel"></button><button type="button" class="primary" id="dlg-yes"></button></div></div></div>
@@ -244,7 +264,7 @@ function applyTexts() {
   for (const b of document.querySelectorAll("[data-show]")) b.textContent = t($(b.dataset.show).type === "password" ? "show" : "hide");
   $("ui-lang").setAttribute("aria-label", t("language"));
   $("mqtt_host").placeholder = t("server_ph");
-  if (dev) { renderStatus(); renderNets(); renderZones(); hostErrText(); }
+  if (dev) { renderStatus(); renderNets(); renderZones(); hostErrText(); fwSay(fwMsg[0], fwMsg[1], fwMsg[2]); }
   setMsg(lastMsg[0], lastMsg[1], lastMsg[2]);
 }
 
@@ -528,9 +548,9 @@ async function watchRestart() {
 
 // Confirmation dialog: focus stays inside, Escape = cancel, focus goes back to
 // the button that opened it
-function ask(from, titleKey, bodyKey, yesKey) {
+function ask(from, titleKey, bodyKey, yesKey, vars) {
   opener = from;
-  $("dlg-t").textContent = t(titleKey); $("dlg-b").textContent = bodyKey ? t(bodyKey) : ""; $("dlg-b").hidden = !bodyKey;
+  $("dlg-t").textContent = t(titleKey, vars); $("dlg-b").textContent = bodyKey ? t(bodyKey) : ""; $("dlg-b").hidden = !bodyKey;
   $("dlg-yes").textContent = t(yesKey);
   for (const el of [document.querySelector("main"), $("foot")]) el.inert = true;
   $("dlg").hidden = false; $("dlg-no").focus();
@@ -572,7 +592,106 @@ async function start() {
   if (dev.configured && LANGS.includes(dev.c.lang)) { ui = LANGS.indexOf(dev.c.lang); $("ui-lang").value = ui; }
   applyTexts(); load(); setMsg("", null, false);
   $("page").hidden = false; $("foot").hidden = false;
-  scan();
+  if (location.hash === "#sec-fw") $("sec-fw").scrollIntoView();   // the web log page's link
+  scan(); look();
+}
+
+// Firmware: the browser, never the device, reads FW_SITE and hands the file to POST /update
+const FW_SITE = "https://comfosense-touch.verdet.me/firmware/";
+let fw = null, fwBusy = false, fwMsg = ["", null, false];
+const is = (re, v) => typeof v === "string" && re.test(v);
+const vn = (v) => String(v).split(".").map((x) => +x || 0), newer = (a, b) => (a = vn(a), b = vn(b), a[0] - b[0] || a[1] - b[1] || a[2] - b[2]) > 0;
+function fwSay(k, v, bad) {
+  fwMsg = [k, v, bad];
+  $("fw-inst").textContent = t("fw_installed", { v: dev.fw });
+  $("fw-st").textContent = k ? t(k, v) : ""; $("fw-st").className = bad ? "bad" : "";
+  $("fw-go").hidden = $("fw-note").hidden = !fw;
+  if (fw) $("fw-note-a").textContent = t("fw_new", { v: fw.v });
+}
+
+// No request on the device's own setup Wi-Fi (no internet there)
+async function look() {
+  if (dev.ap && ![dev.ip, "comfoesp32.local"].includes(location.hostname)) return fwSay("fw_ap");
+  fwSay("fw_checking");
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 8000);
+  let j = null;
+  try { j = await (await fetch(FW_SITE + "firmware.json", { cache: "no-store", signal: ctl.signal })).json(); } catch (e) { j = null; }
+  clearTimeout(timer);
+  const u = j && j.update;
+  if (!(u && is(/^\d+\.\d+\.\d+$/, j.version) && j.chip === "ESP32-S3" && is(/^[A-Za-z0-9._-]+\.bin$/, u.file) &&
+        Number.isInteger(u.size) && u.size >= 100000 && u.size <= 8000000)) return fwSay("fw_offline", null, true);
+  if (!newer(j.version, dev.fw)) return fwSay("fw_current");
+  fw = { v: j.version, file: u.file, size: u.size };
+  fwSay("fw_new", { v: fw.v });
+}
+
+// The update file, its size checked; no byte for 30 s ends it
+async function download() {
+  const ctl = new AbortController();
+  let timer, n = 0;
+  const kick = () => { clearTimeout(timer); timer = setTimeout(() => ctl.abort(), 30000); };
+  kick(); fwSay("fw_down", { n: 0 });
+  try {
+    const r = await fetch(FW_SITE + fw.file, { cache: "no-store", signal: ctl.signal }), rd = r.body.getReader(), parts = [];
+    for (let c; r.ok && !(c = await rd.read()).done;) {
+      kick(); parts.push(c.value); n += c.value.length;
+      if (n > fw.size) break;
+      fwSay("fw_down", { n: Math.floor(n * 100 / fw.size) });
+    }
+    if (n !== fw.size) throw 0;
+    return new Blob(parts);
+  } finally { clearTimeout(timer); }
+}
+
+// The web log page's upload (field "update"); its answer, "" for none
+function send(blob, name) {
+  return new Promise((res) => {
+    const x = new XMLHttpRequest(), f = new FormData();
+    let last = Date.now();
+    const iv = setInterval(() => { if (Date.now() - last > 60000) x.abort(); }, 1000);
+    const end = (a) => { clearInterval(iv); res(a); };
+    f.append("update", blob, name);
+    x.open("POST", "/update");
+    x.setRequestHeader("X-Requested-With", "ComfoSense");
+    x.upload.onprogress = (e) => { last = Date.now(); if (e.lengthComputable) fwSay("fw_sending", { n: Math.floor(e.loaded * 100 / e.total) }); };
+    x.onload = () => end(x.status === 200 ? x.responseText : "");
+    x.onerror = x.onabort = () => end("");
+    x.send(f);
+  });
+}
+
+// Back: the new version, or any after the device was gone (it restarts 1.5 s after OK) or after 20 s
+async function back(want) {
+  const t0 = Date.now();
+  let gone = false;
+  while (Date.now() - t0 < 90000) {
+    await wait(2000);
+    try { const j = (await call("/api/state", undefined, POLL_MS)).j; if (j.c && (gone || j.fw === want || Date.now() - t0 > 20000)) return j; } catch (e) { gone = true; }
+  }
+  return null;
+}
+
+const leave = (e) => { e.preventDefault(); e.returnValue = ""; };
+function fwLock(on) {
+  fwBusy = on; setBusy(on);
+  $("fw-go").disabled = $("fw-file").disabled = on;
+  $("fw-send").disabled = on || !$("fw-file").files.length;
+}
+
+async function run(get, name, want) {
+  fwLock(true);
+  addEventListener("beforeunload", leave);
+  let a = "";
+  try { a = await send(await get(), name); } catch (e) { a = ""; }
+  removeEventListener("beforeunload", leave);
+  if (a === "OK") {
+    fwSay("fw_restart");
+    const d = await back(want);
+    if (!d) fwSay("fw_late");
+    else if (want && d.fw !== want) fwSay("fw_fail", null, true);
+    else { dev = d; fw = null; renderStatus(); fwSay("fw_done", { v: d.fw }); }   // the form keeps what was typed
+  } else fwSay(a === "FAIL: not an update file" ? "fw_not_app" : "fw_fail", null, true);
+  fwLock(false);
 }
 
 // Page language before the device answers: the browser's, when it is one of the six
@@ -597,6 +716,15 @@ for (const b of document.querySelectorAll("[data-show]")) b.addEventListener("cl
   const i = $(b.dataset.show); i.type = i.type === "password" ? "text" : "password"; b.textContent = t(i.type === "password" ? "show" : "hide");
 });
 $("restart").addEventListener("click", async () => { if (await ask($("restart"), "restart_title", null, "restart")) command("/api/restart"); });
+$("fw-go").addEventListener("click", async () => {
+  if (fwBusy || busy || !fw) return;
+  fwBusy = true;
+  const yes = await ask($("fw-go"), "fw_ask", "fw_ask_b", "fw_update", { v: fw.v });
+  fwBusy = false;
+  if (yes) run(download, fw.file, fw.v);
+});
+$("fw-file").addEventListener("change", () => { $("fw-send").disabled = fwBusy || !$("fw-file").files.length; });
+$("fw-send").addEventListener("click", () => { const f = $("fw-file").files[0]; if (f && !fwBusy && !busy) run(async () => f, f.name, null); });
 $("erase").addEventListener("click", async () => { if (await ask($("erase"), "erase_title", "erase_body", "erase")) command("/api/erase"); });
 start();
 </script>

@@ -2,8 +2,12 @@
 
 The page the device serves at `/setup`: Wi-Fi, operating mode, MQTT, time
 zone, screen and device settings, in six languages. It talks to the device
-over the small HTTP API below. Nothing is loaded from another host, so it
-works on the device's own setup Wi-Fi without internet.
+over the small HTTP API below. It never loads a script, style, font or
+picture from another host, and on the device's own setup Wi-Fi it makes no
+request to another host at all, so it works there without internet. The one
+exception: on the home network the Firmware card reads
+`https://comfosense-touch.verdet.me/firmware/firmware.json` and, after a
+press on Update, the update file next to it (see "Firmware card" below).
 
 - `web/index.html`: the page (CSS, markup, script). Two placeholders take the
   texts and the time zones.
@@ -13,8 +17,10 @@ works on the device's own setup Wi-Fi without internet.
 - `web/zones.json`: the time zones with their POSIX text. Made by
   `python3 scripts/portal/make_zones.py` from the machine's tzdata, run once
   and committed.
-- `tools/mock_device.mjs`: a stand-in for the device (plain node).
-- `tools/test_portal.mjs`: browser tests against the stand-in (Playwright).
+- `tools/mock_device.mjs`: a stand-in for the device (plain node), `POST /update`
+  included.
+- `tools/test_portal.mjs`: browser tests against the stand-in (Playwright). The
+  marketing site is answered by `page.route()`: no test reaches the internet.
 
 ## Build
 
@@ -26,7 +32,8 @@ python3 scripts/portal/build.py --html page.html   # also writes the page, to lo
 
 The header holds the gzipped page (`PORTAL_PAGE_GZ`, `PORTAL_PAGE_GZ_LEN`)
 and the SHA-256 of the page. Commit it with every change in `web/`. The
-build refuses more than 20 KB of gzip.
+build refuses more than 24 KB of gzip (20 KB until 2.1.0; the Firmware card
+needed more).
 
 ## Look at it, test it
 
@@ -106,3 +113,67 @@ What the page does:
 - Restart: "The device restarts", after 8 s the state is asked every 2 s and
   the page reloads when the device answers.
 - "Web log and firmware update" goes to `/`, the device's existing page.
+- At the very bottom, one line that is not translated: `ComfoSense Touch ·
+  Vincent Verdet · comfosense-touch.verdet.me` (link to the site, new tab).
+  The owner's rule: this credit line stays; `scripts/ci/repo_checks.sh`
+  fails without his name in `web/index.html` and in `src/ota/ota.cpp`.
+
+## Firmware card
+
+Section `sec-fw`, above Device: "Installed: <fw of /api/state>", one status
+line (`role="status"`, `aria-live="polite"`), the button Update (shown only
+when a newer version was found) and "Use a file instead" (file picker
+`accept=".bin"` + button, always shown). The device itself contacts nobody
+and has no route for this: the browser downloads and hands the file to
+`POST /update`.
+
+- Site: `FW_SITE` = `https://comfosense-touch.verdet.me/firmware/` (the
+  marketing site serves these files with `Access-Control-Allow-Origin: *`).
+- Looks once, after the first `/api/state`: `GET FW_SITE + "firmware.json"`,
+  `cache: "no-store"`, 8 s timeout. Not on the setup Wi-Fi: `ap` true and
+  `location.hostname` neither `ip` nor `comfoesp32.local` = no request, the
+  card says to open the page on the home Wi-Fi.
+- `firmware.json` is used only when `version` matches `^\d+\.\d+\.\d+$`,
+  `chip` is `"ESP32-S3"`, `update.file` matches `^[A-Za-z0-9._-]+\.bin$` (a
+  bare name: the download can only come from `FW_SITE`) and `update.size` is
+  a whole number from 100,000 to 8,000,000. Anything else, or no answer:
+  "Cannot look for a new version: this phone or computer has no internet
+  connection right now."
+- Versions compared as three numbers. Newer: "Version x.y.z is available.",
+  the Update button and a notice line at the top of the page (a link to the
+  card). Same or older: "This device is up to date."
+- Update: the page's dialog ("Update to version x.y.z?", "The device
+  restarts. Your settings are kept."), then (1) `GET FW_SITE + update.file`
+  (`no-store`), progress from the stream, ended when no byte came for 30 s,
+  the byte count must equal `update.size`; (2) `XMLHttpRequest`
+  `POST /update`, `FormData` field `update` (the web log page's field), file
+  name `update.file`, header `X-Requested-With: ComfoSense`, progress from
+  `xhr.upload`, ended after 60 s without progress; (3) answer `OK` (200):
+  "Restarting…", `GET /api/state` every 2 s for 90 s. An answer counts when it
+  has the new version, or once the device was gone (it restarts 1.5 s after
+  `OK`), or after 20 s. New version: "Updated to version x.y.z." (the
+  Installed line and the line under the title follow); old version: failed;
+  none: "The device did not come back yet. Wait a minute and reload this
+  page." (4) `FAIL: not an update file`: "This is not an update file. Use the
+  file ending in -update.bin."; anything else (other answer, other status,
+  no answer, failed download): "The update failed. The device keeps the
+  version it has."
+- While downloading or sending: Update, the file picker and Save / Restart /
+  Erase are disabled, and leaving the page asks first (`beforeunload`). A
+  second press starts nothing.
+- The file way uses the same send and wait; after `OK` it shows the version
+  the device reports.
+
+The stand-in's `POST /update` follows the device: the `Host` rule and the
+header (403), the first bytes checked as in `src/ota/update_image.h`
+(`FAIL: not an update file`), `OK`, then a restart (no answer for
+`restart_ms`), then `fw` = the text the test wrote into the file's
+`esp_app_desc_t` version field (offset 48; the real device reports the new
+firmware's `FIRMWARE_VERSION`) or `update_fw`. Options `update` (`fail`, `old`: back with the
+version it had, `gone`: never back) and `update_ms` (a slow answer). The
+tests cover: newer version to "Updated", same and older, the site
+unreachable, every rule of `firmware.json`, a file of another size, a
+stalled download (and a second press), the device refusing the file or
+failing, back with the old version, never back, the file picker, no request
+on the setup Wi-Fi, every new text in six languages at 390 and 1280 px, the
+credit line, and no request to any host but the device and `FW_SITE`.

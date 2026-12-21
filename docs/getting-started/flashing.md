@@ -3,6 +3,8 @@
 !!! note "Since 2.0.0: install from the browser"
     A ready-made firmware is published with every release. A new board is installed without PlatformIO from [comfosense-touch.verdet.me/install](https://comfosense-touch.verdet.me/install/): in Chrome or Edge on a computer, over the USB cable. The steps below are for building the firmware yourself.
 
+    Since 2.1.0 the same page can also update or repair a device over the USB cable and keep its settings. A device that is already on the home Wi-Fi is updated with one press from its own setup page, see [Web Log and OTA](../user-guide/web-log-ota.md#update-with-one-press-setup-page).
+
 !!! note "Since 2.0.0"
     The copy of `secrets_template.h` is optional. Without it the device opens its own Wi-Fi at the first start and every setting is made from a phone or a computer: see [First Start and Setup Portal](first-start.md). A `secrets.h` still works: its values are used until settings are saved on the device.
 

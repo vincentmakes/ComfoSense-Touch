@@ -929,6 +929,50 @@ html:not(.js) .feature-list::before {
   color: var(--text-3);
 }
 
+/* The two choices (js/install.js shows them): New device, Update or
+   repair. Side by side on a wide screen, one above the other below. */
+.install-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 16px;
+}
+
+.install-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  padding: 22px 22px 24px;
+  border: 1px solid var(--border-2);
+  border-radius: var(--r-md);
+  background: var(--bg-1);
+}
+
+.install-choice-head {
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--text-1);
+}
+
+.install-choice-text {
+  margin: 8px 0 18px;
+  font-size: 15px;
+}
+
+.install-choice esp-web-install-button { max-width: 100%; }
+.install-choice .install-note { margin-top: 12px; }
+
+/* The three ways to update: a title over each text */
+.update-ways .update-way-head {
+  font-size: 15.5px;
+  font-weight: 600;
+  color: var(--text-1);
+}
+
+.update-ways p { margin-top: 6px; }
+.update-ways .row-links { margin-top: 10px; }
+.install-text .update-ways code { white-space: normal; overflow-wrap: anywhere; }
+
 /* The counter note (js/install.js shows it): close under the button or
    the browser message above it, as the note under the button. */
 .install > .install-count { margin-top: -16px; }
