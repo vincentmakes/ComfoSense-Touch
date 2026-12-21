@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ComfoSense Touch setup</title>
+<meta name="claude:search" content="Design mock of the setup page that the ComfoSense Touch ventilation display serves from its own Wi-Fi. A dark, phone-sized settings form with sections for Wi-Fi, operating mode, MQTT, time zone, screen and device, in six languages, with sample data and a bar to switch between example states. Also called setup portal, captive portal or configuration page.">
+<style>
+:root {
+  --bg: #000; --panel: #002138; --track: #0a3a5c; --line: #124a72;
+  --cyan: #00c7ff; --yellow: #ffc802; --text: #fff; --soft: #a3e0ff; --bad: #ff8a7a;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--text);
+  font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+main { max-width: 560px; margin: 0 auto; padding: 16px 12px 110px; }
+header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 4px 8px 0; }
+h1 { font-size: 20px; margin: 0; font-weight: 700; letter-spacing: .01em; }
+h1 span { color: var(--soft); font-weight: 400; }
+.sub { color: var(--soft); font-size: 14px; margin: 2px 8px 0; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 8px 4px; }
+.chip { font-size: 13px; padding: 3px 10px; border-radius: 12px; background: var(--track); white-space: nowrap; }
+.chip.ok::before, .chip.no::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 4px;
+  margin-right: 6px; background: var(--cyan); }
+.chip.no::before { background: var(--yellow); }
+section { background: var(--panel); border-radius: 20px; padding: 14px 16px 16px; margin-top: 12px; }
+h2 { font-size: 15px; font-weight: 400; text-transform: uppercase; letter-spacing: .03em; margin: 0 0 10px; }
+label, .label { display: block; color: var(--soft); font-size: 14px; margin: 12px 0 4px; }
+input[type=text], input[type=password], input[type=number], select {
+  width: 100%; min-height: 44px; padding: 8px 12px; border-radius: 10px; border: 2px solid transparent;
+  background: var(--track); color: var(--text); font: inherit; }
+select { appearance: none; -webkit-appearance: none; padding-right: 34px;
+  background-image: linear-gradient(45deg, transparent 50%, var(--soft) 50%), linear-gradient(135deg, var(--soft) 50%, transparent 50%);
+  background-position: calc(100% - 19px) 19px, calc(100% - 13px) 19px; background-size: 6px 6px; background-repeat: no-repeat; }
+input::placeholder { color: #6d9cba; }
+input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible, .mode:focus-within {
+  outline: none; border-color: var(--cyan); box-shadow: 0 0 0 2px var(--cyan); }
+.bad input, input.bad { border-color: var(--bad); }
+.hint { color: var(--soft); font-size: 13px; margin: 4px 0 0; }
+.err { color: var(--bad); font-size: 13px; margin: 4px 0 0; }
+.row { display: flex; gap: 10px; align-items: flex-end; }
+.row > * { flex: 1; min-width: 0; }
+.row > .narrow { flex: 0 0 104px; }
+.line { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; }
+.line + .line { margin-top: 4px; }
+.line > span:first-child { flex: 1; }
+
+/* Switch: the one of the device's screen */
+.sw { position: relative; flex: 0 0 56px; width: 56px; height: 30px; }
+.sw input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.sw i { position: absolute; inset: 0; border-radius: 15px; background: var(--track); pointer-events: none; }
+.sw i::after { content: ""; position: absolute; left: 3px; top: 3px; width: 24px; height: 24px; border-radius: 12px; background: #fff; }
+.sw input:checked + i { background: var(--cyan); }
+.sw input:checked + i::after { left: 29px; }
+.sw input:focus-visible + i { box-shadow: 0 0 0 2px #000, 0 0 0 4px var(--cyan); }
+.sw input:disabled + i { opacity: .4; }
+
+button, .btn { min-height: 44px; padding: 8px 18px; border-radius: 22px; border: 2px solid transparent; font: inherit;
+  background: var(--track); color: var(--text); cursor: pointer; text-decoration: none; display: inline-flex;
+  align-items: center; justify-content: center; }
+button.primary { background: var(--cyan); color: #00213a; font-weight: 700; }
+button.danger { background: transparent; border-color: var(--line); color: var(--bad); }
+button.small { min-height: 36px; padding: 4px 14px; font-size: 14px; }
+button:disabled { opacity: .5; cursor: default; }
+.pw { position: relative; }
+.pw input { padding-right: 96px; }
+.pw button { position: absolute; right: 4px; top: 4px; min-height: 36px; padding: 2px 12px; font-size: 14px; background: var(--panel); }
+
+.warn { margin: 10px 0 0; padding: 10px 12px; border-radius: 12px; border: 2px solid var(--yellow); color: #fff; font-size: 14px; }
+.mode { display: flex; gap: 12px; padding: 12px; border-radius: 14px; border: 2px solid var(--line); margin-top: 8px; cursor: pointer; }
+.mode.on { border-color: var(--cyan); background: #062b47; }
+.mode input { flex: 0 0 20px; width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--cyan); }
+.mode b { display: block; }
+.mode small { color: var(--soft); font-size: 14px; }
+input[type=range] { width: 100%; height: 44px; accent-color: var(--cyan); margin: 0; background: transparent; }
+.inline { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.inline select, .inline input { width: auto; flex: 0 0 auto; }
+.inline input[type=number] { width: 92px; }
+.tzbtn { margin-top: 8px; width: 100%; text-align: left; justify-content: flex-start; border-radius: 12px; font-size: 14px; }
+.links { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 4px; }
+.sub-block { margin-top: 6px; padding-left: 0; }
+[hidden] { display: none !important; }
+
+footer { position: fixed; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,.92); border-top: 1px solid var(--line); }
+footer > div { max-width: 560px; margin: 0 auto; padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px)); }
+footer p { margin: 0 4px 8px; font-size: 14px; color: #fff; }
+footer p:empty { display: none; }
+footer p.bad { color: var(--bad); }
+footer button { width: 100%; }
+#dlg { position: fixed; inset: 0; background: rgba(0,0,0,.7); display: flex; align-items: center; justify-content: center; padding: 16px; }
+#dlg > div { background: var(--panel); border: 2px solid var(--track); border-radius: 20px; padding: 18px; max-width: 420px; width: 100%; }
+#dlg h3 { margin: 0 0 8px; font-size: 18px; }
+#dlg p { margin: 0 0 16px; }
+#dlg .links { justify-content: flex-end; }
+
+/* Design preview only: not part of the device's page */
+#demo { background: #2a2a2a; color: #ddd; font-size: 13px; padding: 6px 10px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+#demo select { width: auto; min-height: 30px; padding: 2px 30px 2px 8px; background-color: #444; background-position: calc(100% - 17px) 12px, calc(100% - 11px) 12px; }
+</style>
+</head>
+<body>
+<div id="demo">Design preview, sample data.
+  <select id="demo-state" aria-label="Example state">
+    <option value="first">First start (no settings yet)</option>
+    <option value="home">Opened later, on the home Wi-Fi</option>
+    <option value="box">Bridge box (no screen)</option>
+  </select>
+  The password "wrong" fails.
+</div>
+<main>
+  <header>
+    <div><h1>ComfoSense Touch <span data-t="setup"></span></h1></div>
+    <select id="ui-lang" aria-label="Language" style="width:auto;min-height:36px;padding:2px 32px 2px 10px;background-position:calc(100% - 17px) 15px, calc(100% - 11px) 15px"></select>
+  </header>
+  <p class="sub" id="sub"></p>
+  <div class="chips" id="chips"></div>
+
+  <form id="f" novalidate>
+  <section id="sec-wifi">
+    <h2 data-t="sec_wifi"></h2>
+    <div class="line" id="wifi-on-line"><span data-t="use_wifi"></span><span class="sw"><input type="checkbox" id="wifi_on" aria-labelledby="wifi-on-line"><i></i></span></div>
+    <p class="warn" id="wifi-warn" data-t="wifi_off_warn" hidden></p>
+    <div id="wifi-fields">
+      <label for="ssid_sel" data-t="network"></label>
+      <div class="row"><select id="ssid_sel"></select><button type="button" class="narrow small" id="scan" style="flex-basis:auto;min-height:44px" data-t="scan"></button></div>
+      <div id="ssid-manual" hidden><label for="ssid" data-t="net_name"></label><input type="text" id="ssid" maxlength="32" autocapitalize="none" autocomplete="off" spellcheck="false"></div>
+      <p class="err" id="ssid-err" hidden data-t="err_required"></p>
+      <label for="wifi_pass" data-t="password"></label>
+      <div class="pw"><input type="password" id="wifi_pass" maxlength="63" autocomplete="off" autocapitalize="none" spellcheck="false"><button type="button" data-show="wifi_pass" data-t="show"></button></div>
+      <p class="hint" id="wifi-pass-saved" data-t="pass_saved" hidden></p>
+      <p class="err" id="wifi-pass-err" data-t="pass_short" hidden></p>
+    </div>
+  </section>
+
+  <section id="sec-mode">
+    <h2 data-t="sec_mode"></h2>
+    <label class="mode" id="mode-bridge"><input type="radio" name="mode" value="bridge"><span><b data-t="mode_bridge"></b><small data-t="mode_bridge_d"></small></span></label>
+    <label class="mode" id="mode-client"><input type="radio" name="mode" value="client"><span><b data-t="mode_client"></b><small data-t="mode_client_d"></small></span></label>
+    <p class="hint" data-t="mode_restart"></p>
+  </section>
+
+  <section id="sec-mqtt">
+    <h2 data-t="sec_mqtt"></h2>
+    <div class="line" id="mqtt-on-line"><span data-t="use_mqtt"></span><span class="sw"><input type="checkbox" id="mqtt_on" aria-labelledby="mqtt-on-line"><i></i></span></div>
+    <div id="mqtt-fields">
+      <div class="row">
+        <div><label for="mqtt_host" data-t="server"></label><input type="text" id="mqtt_host" maxlength="63" autocapitalize="none" autocomplete="off" spellcheck="false" inputmode="url"></div>
+        <div class="narrow"><label for="mqtt_port" data-t="port"></label><input type="number" id="mqtt_port" min="1" max="65535" inputmode="numeric"></div>
+      </div>
+      <p class="err" id="mqtt-host-err" hidden></p>
+      <div class="row">
+        <div><label for="mqtt_user" data-t="user"></label><input type="text" id="mqtt_user" maxlength="63" autocapitalize="none" autocomplete="off" spellcheck="false"></div>
+        <div><label for="mqtt_pass" data-t="password"></label><div class="pw"><input type="password" id="mqtt_pass" maxlength="63" autocomplete="off" autocapitalize="none" spellcheck="false"><button type="button" data-show="mqtt_pass" data-t="show"></button></div></div>
+      </div>
+      <p class="hint" id="mqtt-pass-saved" data-t="pass_saved" hidden></p>
+      <label for="mqtt_prefix" data-t="prefix"></label>
+      <input type="text" id="mqtt_prefix" maxlength="32" autocapitalize="none" autocomplete="off" spellcheck="false">
+      <p class="err" id="prefix-err" data-t="err_prefix" hidden></p>
+      <p class="hint" data-t="prefix_hint"></p>
+    </div>
+  </section>
+
+  <section id="sec-time">
+    <h2 data-t="sec_time"></h2>
+    <label for="tz_sel" data-t="tz"></label>
+    <select id="tz_sel"></select>
+    <div id="tz-manual" hidden><label for="tz" data-t="tz_other"></label><input type="text" id="tz" maxlength="47" autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="CET-1CEST,M3.5.0,M10.5.0/3"></div>
+    <button type="button" class="tzbtn" id="tz-this" hidden></button>
+    <p class="hint" data-t="tz_hint"></p>
+  </section>
+
+  <section id="sec-screen">
+    <h2 data-t="sec_screen"></h2>
+    <label for="lang" data-t="language"></label>
+    <select id="lang"></select>
+    <div class="line" id="dim-line" style="margin-top:10px"><span data-t="dimming"></span><span class="sw"><input type="checkbox" id="dim_on" aria-labelledby="dim-line"><i></i></span></div>
+    <p class="hint" data-t="dimming_hint" style="margin-top:0"></p>
+    <div id="bright-block"><label for="brightness"><span data-t="brightness"></span> <b id="bright-val" style="color:#fff"></b></label><input type="range" id="brightness" min="5" max="100" step="1"></div>
+    <div class="line" id="night-line" style="margin-top:6px"><span data-t="night"></span><span class="sw"><input type="checkbox" id="night_on" aria-labelledby="night-line"><i></i></span></div>
+    <div id="night-fields">
+      <div class="row" id="night-window"><div><label for="night_start" data-t="night_from"></label><select id="night_start"></select></div><div><label for="night_end" data-t="night_until"></label><select id="night_end"></select></div></div>
+      <div class="line" id="always-line"><span data-t="night_always"></span><span class="sw"><input type="checkbox" id="night_always" aria-labelledby="always-line"><i></i></span></div>
+      <label for="wake_s" data-t="wake"></label><div class="inline"><input type="number" id="wake_s" min="5" max="3600" inputmode="numeric"><span class="label" style="margin:0" data-t="seconds"></span></div>
+    </div>
+    <label for="filter_days" data-t="filter"></label><div class="inline" id="filter-line"><input type="number" id="filter_days" min="0" max="365" inputmode="numeric"><span class="label" style="margin:0" data-t="filter_unit"></span></div>
+  </section>
+
+  <section id="sec-device">
+    <h2 data-t="sec_device"></h2>
+    <div class="links">
+      <a class="btn" href="#log" id="log-link" data-t="log_link"></a>
+      <button type="button" id="restart" data-t="restart"></button>
+      <button type="button" class="danger" id="erase" data-t="erase"></button>
+    </div>
+  </section>
+  </form>
+</main>
+<footer><div><p id="msg" role="status" aria-live="polite"></p><button class="primary" id="save" form="f" data-t="save"></button></div></footer>
+<div id="dlg" hidden role="dialog" aria-modal="true" aria-labelledby="dlg-t"><div><h3 id="dlg-t"></h3><p id="dlg-b"></p><div class="links"><button type="button" id="dlg-no" data-t="cancel"></button><button type="button" class="primary" id="dlg-yes"></button></div></div></div>
+
+<script>
+// ---- Texts (six languages) and time zones: filled in by the build script ----
+const LANGS = ["en", "de", "fr", "it", "nl", "es"];
+const LANG_NAMES = ["English", "Deutsch", "Français", "Italiano", "Nederlands", "Español"];
+const T = /*I18N*/{}/*END*/;
+const ZONES = /*ZONES*/[]/*END*/;   // [IANA name, POSIX text]
+
+// ---- The device. In this mock: sample data; in the firmware: fetch("/api/...") ----
+const SAMPLES = {
+  first: { fw: "2.0.0", screen: true, rev: "Rev 4", configured: false, ap: true, wifi_joined: false, mqtt_ok: false, time: "unit",
+           c: { wifi_on: true, ssid: "", wifi_pass_set: false, mode: "bridge", mqtt_on: true, mqtt_host: "", mqtt_port: 1883,
+                mqtt_user: "", mqtt_pass_set: false, mqtt_prefix: "comfoair", tz: "CET-1CEST,M3.5.0,M10.5.0/3", lang: "en",
+                dim_on: true, brightness: 60, night_on: false, night_start: 1320, night_end: 360, night_always: false,
+                wake_s: 30, filter_days: 21 } },
+  home:  { fw: "2.0.0", screen: true, rev: "Rev 4", configured: true, ap: false, wifi_joined: true, mqtt_ok: true, time: "net",
+           c: { wifi_on: true, ssid: "MyHome", wifi_pass_set: true, mode: "bridge", mqtt_on: true, mqtt_host: "192.168.1.10", mqtt_port: 1883,
+                mqtt_user: "ha", mqtt_pass_set: true, mqtt_prefix: "comfoair", tz: "CET-1CEST,M3.5.0,M10.5.0/3", lang: "de",
+                dim_on: true, brightness: 60, night_on: true, night_start: 1320, night_end: 360, night_always: false,
+                wake_s: 30, filter_days: 21 } },
+  box:   { fw: "2.0.0", screen: false, rev: "", configured: false, ap: true, wifi_joined: false, mqtt_ok: false, time: "unit",
+           c: { wifi_on: true, ssid: "", wifi_pass_set: false, mode: "bridge", mqtt_on: true, mqtt_host: "", mqtt_port: 1883,
+                mqtt_user: "", mqtt_pass_set: false, mqtt_prefix: "comfoair", tz: "CET-1CEST,M3.5.0,M10.5.0/3", lang: "en",
+                dim_on: false, brightness: 60, night_on: false, night_start: 1320, night_end: 360, night_always: false,
+                wake_s: 30, filter_days: 21 } },
+};
+const NETWORKS = [["MyHome", -52, true], ["MyHome-Guest", -58, true], ["Garage", -71, true], ["FRITZ!Box 7590", -80, true], ["Cafe open", -84, false]];
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const api = {
+  sample: "first",
+  async state() { return JSON.parse(JSON.stringify(SAMPLES[this.sample])); },
+  async scan() { await wait(900); return NETWORKS; },
+  async save(c) { await wait(700); return { restart: c.mode !== dev.c.mode || !c.wifi_on, join: c.wifi_on && (c.ssid !== dev.c.ssid || c.wifi_pass !== "") }; },
+  async joinResult(c) { await wait(1800); return c.wifi_pass === "wrong" ? { ok: false } : { ok: true, ip: "192.168.1.42" }; },
+};
+
+// ---- Page ----
+const $ = (id) => document.getElementById(id);
+let ui = 0, dev = null, nets = [], scanning = false;
+const t = (k, v) => (T[k] ? T[k][ui] : k).replace(/\{(\w+)\}/g, (_, n) => (v && v[n] !== undefined ? v[n] : ""));
+const hhmm = (m) => String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0");
+const bars = (rssi) => (rssi >= -60 ? "●●●" : rssi >= -70 ? "●●○" : rssi >= -80 ? "●○○" : "○○○");
+
+function fillStatic() {
+  $("ui-lang").innerHTML = LANGS.map((l, i) => `<option value="${i}">${l.toUpperCase()}</option>`).join("");
+  $("lang").innerHTML = LANG_NAMES.map((n, i) => `<option value="${LANGS[i]}">${n}</option>`).join("");
+  let o = "";
+  for (let m = 0; m < 1440; m += 30) o += `<option value="${m}">${hhmm(m)}</option>`;
+  $("night_start").innerHTML = o; $("night_end").innerHTML = o;
+}
+
+function applyTexts() {
+  document.documentElement.lang = LANGS[ui];
+  for (const e of document.querySelectorAll("[data-t]")) e.textContent = t(e.dataset.t);
+  for (const b of document.querySelectorAll("[data-show]")) b.textContent = t($(b.dataset.show).type === "password" ? "show" : "hide");
+  $("mqtt_host").placeholder = t("server_ph");
+  renderStatus(); renderNets(); renderZones(); setMsg(lastMsg[0], lastMsg[1], lastMsg[2]);
+}
+
+function renderStatus() {
+  if (!dev) return;
+  const board = dev.screen ? t("board_touch") + " " + dev.rev : t("board_box");
+  $("sub").textContent = `Firmware ${dev.fw} · ${board} · ${t(dev.c.mode === "client" ? "mode_client" : "mode_bridge")}`;
+  const chips = [];
+  if (!dev.c.wifi_on) chips.push(["", t("chip_wifi_off")]);
+  else if (dev.wifi_joined) chips.push(["ok", t("chip_wifi", { ssid: dev.c.ssid })]);
+  else chips.push(["no", t("chip_setup")]);
+  if (dev.c.mqtt_on) chips.push([dev.mqtt_ok ? "ok" : "no", t(dev.mqtt_ok ? "chip_mqtt_ok" : "chip_mqtt_no")]);
+  chips.push(["", t(dev.time === "net" ? "chip_time_net" : "chip_time_unit")]);
+  $("chips").innerHTML = "";
+  for (const [cls, text] of chips) { const s = document.createElement("span"); s.className = "chip " + cls; s.textContent = text; $("chips").appendChild(s); }
+}
+
+function renderNets() {
+  const sel = $("ssid_sel"), cur = sel.dataset.value !== undefined ? sel.dataset.value : (dev ? dev.c.ssid : "");
+  sel.innerHTML = "";
+  const add = (value, text) => { const o = document.createElement("option"); o.value = value; o.textContent = text; sel.appendChild(o); };
+  if (scanning) add("", t("scanning")); else if (!cur) add("", t("choose"));
+  const names = nets.map((n) => n[0]);
+  if (cur && cur !== "\u0000" && !names.includes(cur)) add(cur, cur);
+  for (const [name, rssi, lock] of nets) add(name, `${bars(rssi)}  ${name}${lock ? "" : "  (open)"}`);
+  add("\u0000", t("other_net"));
+  sel.value = cur || "";
+  $("ssid-manual").hidden = sel.value !== "\u0000";
+}
+
+function renderZones() {
+  const sel = $("tz_sel"), cur = sel.dataset.value !== undefined ? sel.dataset.value : null;
+  sel.innerHTML = "";
+  for (const [name] of ZONES) { const o = document.createElement("option"); o.value = name; o.textContent = name.replace(/_/g, " "); sel.appendChild(o); }
+  const o = document.createElement("option"); o.value = "\u0000"; o.textContent = t("tz_other"); sel.appendChild(o);
+  if (cur !== null) sel.value = cur;
+  $("tz-manual").hidden = sel.value !== "\u0000";
+  let mine = "";
+  try { mine = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch (e) { mine = ""; }
+  const known = ZONES.some((z) => z[0] === mine);
+  $("tz-this").hidden = !known || sel.value === mine;
+  $("tz-this").textContent = t("tz_this", { tz: mine.replace(/_/g, " ") });
+  $("tz-this").dataset.tz = mine;
+}
+
+function setZone(posix) {
+  // The first zone with this POSIX text; the phone's own zone wins when it matches
+  let mine = "";
+  try { mine = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch (e) { mine = ""; }
+  // Nothing set up yet: start with the zone of the phone or computer
+  const hit = (!dev.configured && ZONES.find((z) => z[0] === mine)) ||
+              ZONES.find((z) => z[0] === mine && z[1] === posix) || ZONES.find((z) => z[1] === posix);
+  $("tz_sel").dataset.value = hit ? hit[0] : "\u0000";
+  $("tz").value = hit ? "" : posix;
+  renderZones();
+}
+
+function load() {
+  const c = dev.c;
+  $("wifi_on").checked = c.wifi_on;
+  $("ssid_sel").dataset.value = c.ssid; $("ssid").value = "";
+  $("wifi_pass").value = ""; $("mqtt_pass").value = "";
+  for (const r of document.querySelectorAll("input[name=mode]")) r.checked = r.value === c.mode;
+  $("mqtt_on").checked = c.mqtt_on;
+  $("mqtt_host").value = c.mqtt_host; $("mqtt_port").value = c.mqtt_port; $("mqtt_user").value = c.mqtt_user; $("mqtt_prefix").value = c.mqtt_prefix;
+  setZone(c.tz);
+  $("lang").value = c.lang; $("dim_on").checked = c.dim_on; $("brightness").value = c.brightness;
+  $("night_on").checked = c.night_on; $("night_start").value = c.night_start; $("night_end").value = c.night_end;
+  $("night_always").checked = c.night_always; $("wake_s").value = c.wake_s; $("filter_days").value = c.filter_days;
+  $("wifi-pass-saved").hidden = !c.wifi_pass_set; $("mqtt-pass-saved").hidden = !c.mqtt_pass_set;
+  // The bridge box has no screen: always a bridge, Wi-Fi cannot be switched off from here
+  $("sec-mode").hidden = !dev.screen; $("sec-screen").hidden = !dev.screen; $("wifi-on-line").hidden = !dev.screen;
+  renderStatus(); renderNets(); sync();
+}
+
+// What depends on other fields
+function sync() {
+  const client = document.querySelector("input[name=mode]:checked").value === "client";
+  for (const m of document.querySelectorAll(".mode")) m.classList.toggle("on", m.querySelector("input").checked);
+  if (client) { $("wifi_on").checked = true; $("mqtt_on").checked = true; }
+  $("wifi_on").disabled = client; $("mqtt_on").disabled = client;
+  const wifi = $("wifi_on").checked;
+  $("wifi-fields").hidden = !wifi; $("wifi-warn").hidden = wifi;
+  $("mqtt-fields").hidden = !$("mqtt_on").checked;
+  $("bright-block").hidden = !$("dim_on").checked;
+  $("bright-val").textContent = $("brightness").value + " %";
+  $("night-fields").hidden = !$("night_on").checked;
+  $("night-window").hidden = $("night_always").checked;
+  $("ssid-manual").hidden = $("ssid_sel").value !== "\u0000";
+  $("tz-manual").hidden = $("tz_sel").value !== "\u0000";
+}
+
+function collect() {
+  const sel = $("ssid_sel").value, zone = $("tz_sel").value;
+  return {
+    wifi_on: $("wifi_on").checked, ssid: sel === "\u0000" ? $("ssid").value.trim() : sel, wifi_pass: $("wifi_pass").value,
+    mode: document.querySelector("input[name=mode]:checked").value,
+    mqtt_on: $("mqtt_on").checked, mqtt_host: $("mqtt_host").value.trim(), mqtt_port: Number($("mqtt_port").value),
+    mqtt_user: $("mqtt_user").value, mqtt_pass: $("mqtt_pass").value, mqtt_prefix: $("mqtt_prefix").value.trim(),
+    tz: zone === "\u0000" ? $("tz").value.trim() : (ZONES.find((z) => z[0] === zone) || ["", ""])[1],
+    lang: $("lang").value, dim_on: $("dim_on").checked, brightness: Number($("brightness").value),
+    night_on: $("night_on").checked, night_start: Number($("night_start").value), night_end: Number($("night_end").value),
+    night_always: $("night_always").checked, wake_s: Number($("wake_s").value), filter_days: Number($("filter_days").value),
+  };
+}
+
+function check(c) {
+  let ok = true;
+  const mark = (id, errId, bad, text) => { $(id).classList.toggle("bad", bad); if (errId) { $(errId).hidden = !bad; if (text) $(errId).textContent = text; } if (bad) ok = false; };
+  mark("ssid_sel", "ssid-err", c.wifi_on && !c.ssid);
+  mark("wifi_pass", "wifi-pass-err", c.wifi_on && c.wifi_pass !== "" && c.wifi_pass.length < 8);
+  const port = !(c.mqtt_port >= 1 && c.mqtt_port <= 65535);
+  mark("mqtt_host", "mqtt-host-err", c.mqtt_on && (!c.mqtt_host || port), !c.mqtt_host ? t("server") + ": " + t("err_required") : t("port") + ": " + t("err_port"));
+  $("mqtt_port").classList.toggle("bad", c.mqtt_on && port);
+  $("mqtt_host").classList.toggle("bad", c.mqtt_on && !c.mqtt_host);
+  mark("mqtt_prefix", "prefix-err", c.mqtt_on && !/^[A-Za-z0-9_-]+(\/[A-Za-z0-9_-]+)*$/.test(c.mqtt_prefix));
+  return ok;
+}
+
+let lastMsg = ["", null, false];
+function setMsg(key, vars, bad) { lastMsg = [key, vars, bad]; $("msg").textContent = key ? t(key, vars) : ""; $("msg").className = bad ? "bad" : ""; }
+
+async function scan() {
+  scanning = true; $("scan").disabled = true; renderNets();
+  nets = await api.scan();
+  scanning = false; $("scan").disabled = false; renderNets();
+}
+
+async function save(e) {
+  e.preventDefault();
+  const c = collect();
+  if (!check(c)) { setMsg("msg_fix", null, true); return; }
+  $("save").disabled = true; setMsg("", null, false);
+  const r = await api.save(c);
+  if (r.join) {
+    setMsg("msg_joining", { ssid: c.ssid }, false);
+    const j = await api.joinResult(c);
+    if (j.ok) setMsg("msg_joined", { ssid: c.ssid, ip: j.ip }, false); else setMsg("msg_failed", { ssid: c.ssid }, true);
+  } else setMsg(r.restart ? "msg_restart" : "msg_saved", null, false);
+  $("save").disabled = false;
+}
+
+function ask(titleKey, bodyKey, yesKey) {
+  $("dlg-t").textContent = t(titleKey); $("dlg-b").textContent = bodyKey ? t(bodyKey) : ""; $("dlg-b").hidden = !bodyKey;
+  $("dlg-yes").textContent = t(yesKey); $("dlg").hidden = false; $("dlg-no").focus();
+  return new Promise((res) => { $("dlg-yes").onclick = () => { $("dlg").hidden = true; res(true); }; $("dlg-no").onclick = () => { $("dlg").hidden = true; res(false); }; });
+}
+
+async function start() {
+  dev = await api.state();
+  ui = Math.max(0, LANGS.indexOf(dev.configured ? dev.c.lang : (navigator.language || "en").slice(0, 2)));
+  $("ui-lang").value = ui;
+  applyTexts(); load(); setMsg("", null, false);
+  scan();
+}
+
+fillStatic();
+$("f").addEventListener("submit", save);
+$("f").addEventListener("input", sync);
+$("f").addEventListener("change", (e) => {
+  if (e.target.id === "ssid_sel") e.target.dataset.value = e.target.value;
+  if (e.target.id === "tz_sel") { e.target.dataset.value = e.target.value; renderZones(); }
+  sync();
+});
+$("ui-lang").addEventListener("change", (e) => { ui = Number(e.target.value); applyTexts(); });
+$("scan").addEventListener("click", scan);
+$("tz-this").addEventListener("click", (e) => { $("tz_sel").dataset.value = e.currentTarget.dataset.tz; renderZones(); sync(); });
+for (const b of document.querySelectorAll("[data-show]")) b.addEventListener("click", () => {
+  const i = $(b.dataset.show); i.type = i.type === "password" ? "text" : "password"; b.textContent = t(i.type === "password" ? "show" : "hide");
+});
+$("restart").addEventListener("click", async () => { if (await ask("restart_title", null, "restart")) setMsg("msg_restart", null, false); });
+$("erase").addEventListener("click", async () => { if (await ask("erase_title", "erase_body", "erase")) setMsg("msg_restart", null, false); });
+$("log-link").addEventListener("click", (e) => e.preventDefault());   // mock: the device's log page is not here
+$("demo-state").addEventListener("change", (e) => { api.sample = e.target.value; $("ssid_sel").dataset.value = ""; delete $("ssid_sel").dataset.value; nets = []; start(); });
+window.__portal = { start, api, setLang: (l) => { ui = LANGS.indexOf(l); $("ui-lang").value = ui; applyTexts(); } };
+start();
+</script>
+</body>
+</html>
