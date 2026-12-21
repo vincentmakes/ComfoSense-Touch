@@ -103,14 +103,21 @@ DEFAULT_TABLE = [
 ]
 
 
-def image(size: int, seed: int, hashed: bool = False) -> bytes:
+def image(size: int, seed: int, hashed: bool = False, app: bool = False,
+          chip_id: int = 9) -> bytes:
     rnd = random.Random(seed)
     data = bytearray(rnd.getrandbits(8) for _ in range(size))
     data[0] = 0xE9
     data[1] = 3
     data[2] = 0x00  # qio
     data[3] = 0x2F  # 4MB, 80m
+    data[12:14] = struct.pack("<H", chip_id)  # chip id (9 = ESP32-S3)
     data[23] = 1 if hashed else 0
+    if app:
+        # esp_app_desc_t magic after the image and first segment headers
+        data[32:36] = struct.pack("<I", 0xABCD5432)
+    elif data[32:36] == struct.pack("<I", 0xABCD5432):
+        data[32] ^= 0xFF
     return bytes(data)
 
 
@@ -122,7 +129,7 @@ class Case:
         self.boot = image(0x1000, 1)
         self.table = table(DEFAULT_TABLE)
         self.app0 = bytes((i * 7) & 0xFF for i in range(0x2000))
-        self.app = image(0x8000, 2)
+        self.app = image(0x8000, 2, app=True)
         self.offsets = {"boot": 0x0, "table": 0x8000, "app0": 0xE000, "app": 0x10000}
         self.size = "16MB"
         self.fake_mode = "good"
@@ -255,7 +262,7 @@ def main() -> int:
         expect_failure(root, "overlap", "overlaps application", overlap)
 
         def app_too_big(c: Case) -> None:
-            c.app = image(0x10001, 3)
+            c.app = image(0x10001, 3, app=True)
         expect_failure(root, "app_too_big", "holds only 65536", app_too_big)
 
         def boot_too_long(c: Case) -> None:
@@ -270,6 +277,22 @@ def main() -> int:
         def bad_md5(c: Case) -> None:
             c.table = table(DEFAULT_TABLE, bad_md5=True)
         expect_failure(root, "bad_md5", "MD5 entry does not match", bad_md5)
+
+        def app_no_magic(c: Case) -> None:
+            c.app = image(0x8000, 6)  # e.g. a bootloader or a factory image
+        expect_failure(root, "app_no_magic",
+                       "application: the device's update page would refuse this file"
+                       " (no application description at offset 32", app_no_magic)
+
+        def app_wrong_chip(c: Case) -> None:
+            c.app = image(0x8000, 7, app=True, chip_id=0)  # an ESP32 image
+        expect_failure(root, "app_wrong_chip",
+                       "application: the device's update page would refuse this file"
+                       " (chip id 0, ESP32-S3 is 9)", app_wrong_chip)
+
+        def app_too_short(c: Case) -> None:
+            c.app = bytes([0xE9]) + bytes(34)
+        expect_failure(root, "app_too_short", "(35 bytes, at least 36 needed)", app_too_short)
 
         def size_detect(c: Case) -> None:
             c.size = "detect"

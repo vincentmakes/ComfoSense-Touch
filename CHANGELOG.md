@@ -96,6 +96,9 @@ zone); the settings made on the screen are kept.
 - The web log / update page loads nothing from the internet (it works on the
   setup Wi-Fi) and shows the log as text. The device has no login: who is on
   the network can open the pages, as before for the update page.
+- The update page refuses a file that is not a firmware update file (for
+  example the factory image of a release): nothing is written and the running
+  firmware stays.
 - The `tzapu/WiFiManager` dependency was removed (it was never used).
 
 ### Fixed

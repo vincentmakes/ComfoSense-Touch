@@ -88,7 +88,11 @@ has closed; a later save while that restart is still owed answers
 
 `POST /update` (web log page) answers `OK` and restarts only when the new
 firmware was written completely; otherwise `FAIL`, no restart, the device
-keeps the firmware it has.
+keeps the firmware it has. A file that is not an application image (its first
+bytes are checked, `src/ota/update_image.h`; for example a release's
+`-factory.bin`) is not written at all: the answer is
+`FAIL: not an update file`, no restart. An answer other than `OK` is a
+failure.
 
 What the page does:
 

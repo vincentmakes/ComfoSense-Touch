@@ -57,6 +57,17 @@ SUBTYPE_OTADATA = 0x00
 
 IMAGE_MAGIC = 0xE9
 
+# The device's update page (/update) takes only an application image:
+# src/ota/update_image.h, updateImageIsApp(). Same rule here, so a release
+# never has an update file that devices refuse. Change both together.
+# Chip id: esp_image_header_t.chip_id, u16 little-endian at offset 12
+# (ESP-IDF esp_app_format.h). esp_app_desc_t right after the image header
+# (24 bytes) and the first segment's header (8 bytes), first word
+# ESP_APP_DESC_MAGIC_WORD (esp_ota_get_partition_description()).
+CHIP_ID_OFFSET = 12
+APP_DESC_OFFSET = 24 + 8
+APP_DESC_MAGIC = 0xABCD5432
+
 # What esptool writes into byte 2 and 3 of the bootloader's image header
 # (esptool 4.5.1: cmds.py FLASH_MODES, targets/esp32.py FLASH_SIZES and
 # FLASH_FREQUENCY, used as they are by targets/esp32s3.py).
@@ -69,6 +80,7 @@ class ChipInfo:
     bootloader_offset: int
     flash_sizes: Dict[str, int]
     flash_freqs: Dict[str, int]
+    chip_id: int  # esp_image_header_t.chip_id (ESP_CHIP_ID_...)
 
 
 _ESP32_SIZES = {
@@ -78,7 +90,7 @@ _ESP32_SIZES = {
 _ESP32_FREQS = {"80m": 0xF, "40m": 0x0, "26m": 0x1, "20m": 0x2}
 
 CHIPS: Dict[str, ChipInfo] = {
-    "esp32s3": ChipInfo("ESP32-S3", 0x0, _ESP32_SIZES, _ESP32_FREQS),
+    "esp32s3": ChipInfo("ESP32-S3", 0x0, _ESP32_SIZES, _ESP32_FREQS, 0x0009),
 }
 
 
@@ -205,6 +217,23 @@ def parse_partition_table(data: bytes) -> List[Partition]:
 # ---------------------------------------------------------------- checks
 
 
+def app_image_problem(chip: ChipInfo, data: bytes) -> str:
+    """Why the update page would refuse this application ('' = it takes it)."""
+    end = APP_DESC_OFFSET + 4
+    if len(data) < end:
+        return "%d bytes, at least %d needed" % (len(data), end)
+    if data[0] != IMAGE_MAGIC:
+        return "first byte 0x%02x, not 0x%02x" % (data[0], IMAGE_MAGIC)
+    (chip_id,) = struct.unpack_from("<H", data, CHIP_ID_OFFSET)
+    if chip_id != chip.chip_id:
+        return "chip id %d, %s is %d" % (chip_id, chip.title, chip.chip_id)
+    (magic,) = struct.unpack_from("<I", data, APP_DESC_OFFSET)
+    if magic != APP_DESC_MAGIC:
+        return ("no application description at offset %d (0x%08x, not 0x%08x)"
+                % (APP_DESC_OFFSET, magic, APP_DESC_MAGIC))
+    return ""
+
+
 def check_before(chip: ChipInfo, parts: List[Part],
                  table: List[Partition]) -> None:
     by_role = {p.role: p for p in parts}
@@ -218,6 +247,11 @@ def check_before(chip: ChipInfo, parts: List[Part],
             raise ReleaseError(
                 "%s: %s does not start with the image magic byte 0x%02x"
                 % (p.role, p.path, IMAGE_MAGIC))
+
+    why = app_image_problem(chip, app.data)
+    if why:
+        raise ReleaseError(
+            "application: the device's update page would refuse this file (%s)" % why)
 
     if boot.offset != chip.bootloader_offset:
         raise ReleaseError(

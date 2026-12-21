@@ -6,6 +6,7 @@
 #include <Update.h>
 #include <time.h>
 #include "../portal/portal.h"
+#include "update_image.h"
 
 namespace comfoair {
   
@@ -110,8 +111,10 @@ static const char serverIndex[] PROGMEM =
 "    if (evt.lengthComputable) prg.textContent = 'progress: ' + Math.round(evt.loaded / evt.total * 100) + '%';"
 "  });"
 "  xhr.onload = function() {"
+"    var t = xhr.responseText;"
 "    if (xhr.status !== 200) prg.textContent = 'refused (' + xhr.status + ')';"
-"    else if (xhr.responseText === 'OK') prg.textContent = 'progress: 100% - OK, restarting';"
+"    else if (t === 'OK') prg.textContent = 'progress: 100% - OK, restarting';"
+"    else if (t === 'FAIL: not an update file') prg.textContent = 'This is not an update file. Use the file ending in -update.bin.';"
 "    else prg.textContent = 'update failed (the device keeps the firmware it has)';"
 "  };"
 "  xhr.onerror = function() { prg.textContent = 'upload failed'; };"
@@ -123,6 +126,8 @@ static const char serverIndex[] PROGMEM =
   static Portal* g_portal = nullptr;
   static bool update_refused = false;   // the running upload was refused at its start
   static bool update_ok = false;        // the last upload ended with Update.end() OK
+  static bool update_checked = false;   // the first bytes of the running upload were checked
+  static bool update_not_app = false;   // ... and they are not an application image
 
   void OTA::setup(Portal* portal) {
     g_portal = portal;
@@ -175,9 +180,10 @@ static const char serverIndex[] PROGMEM =
       if (g_portal && !g_portal->allow(true)) return;
       // Restart only after a written and verified image (Update.end() OK);
       // a failed update keeps the running firmware, no restart
-      bool ok = update_ok && !Update.hasError();
+      bool ok = update_ok && !update_not_app && !Update.hasError();
       server.sendHeader("Connection", "close");
-      server.send(200, "text/plain", ok ? "OK" : "FAIL");
+      server.send(200, "text/plain",
+                  ok ? "OK" : (update_not_app ? "FAIL: not an update file" : "FAIL"));
       if (!ok) {
         Serial.println("Update: failed - no restart");
         return;
@@ -188,6 +194,8 @@ static const char serverIndex[] PROGMEM =
       HTTPUpload& upload = server.upload();
       if (upload.status == UPLOAD_FILE_START) {
         update_ok = false;
+        update_checked = false;
+        update_not_app = false;
         // The request headers are read before the body: decide once
         update_refused = g_portal && !g_portal->allowed(true);
         if (update_refused) {
@@ -203,7 +211,26 @@ static const char serverIndex[] PROGMEM =
         }
       } else if (update_refused) {
         return;   // never began: Update is untouched
+      } else if (update_not_app) {
+        // Not an application image: nothing of this file is written,
+        // Update was aborted at the first chunk
+        if (upload.status == UPLOAD_FILE_ABORTED) Serial.println("Update: upload aborted");
+        return;
       } else if (upload.status == UPLOAD_FILE_WRITE) {
+        // First chunk: an application image? (update_image.h; a factory
+        // image starts with the bootloader, the device would not start it).
+        // The core's parser calls this with a full buffer (HTTP_UPLOAD_BUFLEN,
+        // 1436 bytes) or, for a shorter file, the whole file: a file of 36
+        // bytes or more is decided on its first chunk.
+        if (!update_checked) {
+          update_checked = true;
+          if (!updateImageIsApp(upload.buf, upload.currentSize)) {
+            update_not_app = true;
+            Update.abort();
+            Serial.println("Update: not an update file (first bytes are not an application image) - nothing written");
+            return;
+          }
+        }
         /* flashing firmware to ESP*/
         if (Update.write(upload.buf, upload.currentSize) != upload.currentSize) {
           Update.printError(Serial);
