@@ -2,7 +2,8 @@
 #define FILTER_DATA_H
 
 #include <Arduino.h>
-#include "../secrets.h"
+#include "../config/build_defaults.h"
+#include "../config/config_store.h"
 
 namespace comfoair {
 
@@ -18,6 +19,10 @@ public:
     
     // Get current filter days
     int getFilterDays();
+
+    // The warning threshold (config().filter_warn_days) changed: the
+    // warning sign is shown or hidden again. loop() context only.
+    void thresholdChanged();
     
 private:
     int filter_days_remaining;
@@ -36,11 +41,9 @@ private:
     static const unsigned long DATA_TIMEOUT = 86400000; // 24 hours in milliseconds
     static const int DUMMY_DAYS = 99;
 
-    #ifdef WARNING_THRESHOLD_DAYS
-            static const int WARNING_THRESHOLD = WARNING_THRESHOLD_DAYS;  //as per config in secrets.h
-    #else
-            static const int WARNING_THRESHOLD = 100 ; // Show warning when <= 21 days
-    #endif
+    // Warning sign at or below this many days (settings, WARNING_THRESHOLD_DAYS
+    // of secrets.h until changed)
+    static int warningThreshold() { return config().filter_warn_days; }
 
 
 };

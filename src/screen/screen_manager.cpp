@@ -1,6 +1,7 @@
 #include "screen_manager.h"
 #include "../board_config.h"
-#include "../secrets.h"
+#include "../config/build_defaults.h"
+#include "../config/config_store.h"
 #include "night_window.h"
 #include "brightness_limits.h"
 #include <time.h>
@@ -44,10 +45,10 @@ ScreenManager::ScreenManager()
       pwm_period_us(16700),  // 60Hz = 16700us period
                              // Flicker-free with R40=0Ω (no filtering), range is limited by R36
       ntm_enabled(NTM_ENABLED),
-      permanent_ntm(NTM_PERMANENT),
+      permanent_ntm(config().ntm_permanent),
       ntm_start_min(NTM_START_HOUR * 60),
       ntm_end_min(NTM_END_HOUR * 60),
-      wake_duration_ms(NTM_WAKE_DURATION_SEC * 1000UL),
+      wake_duration_ms(config().ntm_wake_s * 1000UL),
       ntm_saved_enabled(NTM_ENABLED),
       ntm_saved_start(NTM_START_HOUR * 60),
       ntm_saved_end(NTM_END_HOUR * 60),
@@ -80,8 +81,7 @@ void ScreenManager::begin(void (*backlightControlFn)(bool on),
     // ================================================================
     // DIMMING CONFIGURATION — version-aware
     // ================================================================
-    #ifdef DIMMING_ENABLED
-      #if DIMMING_ENABLED
+    if (config().dim_on) {
         if (isTouchLCDv3() && io_write) {
             // ---- V3: Software PWM via TCA9554 EXIO5 ----
             dimming_enabled = true;
@@ -122,16 +122,11 @@ void ScreenManager::begin(void (*backlightControlFn)(bool on),
             use_hardware_pwm = false;
             Serial.println("Dimming: DISABLED (no IO write function provided)");
         }
-      #else
+    } else {
         dimming_enabled = false;
         use_hardware_pwm = false;
         Serial.println("Dimming: DISABLED (DIMMING_ENABLED = false)");
-      #endif
-    #else
-      dimming_enabled = false;
-      use_hardware_pwm = false;
-      Serial.println("Dimming: DISABLED (DIMMING_ENABLED not defined)");
-    #endif
+    }
     
     Serial.printf("NTM Enabled: %s\n", ntm_enabled ? "YES" : "NO");
     
@@ -534,11 +529,14 @@ void ScreenManager::loadNightMode() {
         if (prefs.isKey(PREFS_KEY_NTM_END)) { end = prefs.getUShort(PREFS_KEY_NTM_END, default_end); stored = true; }
         prefs.end();
     }
+    // Where the values come from when nothing is stored: secrets.h if one was
+    // compiled in, else the built-in values of build_defaults.h
+    const char* default_label = BUILD_HAS_SECRETS_H ? "secrets.h" : "defaults";
     // The secrets.h window is always accepted (start == end there is an empty
     // window, as before); anything else must be a valid window
     if ((start != default_start || end != default_end) && !night_window_valid(start, end)) {
-        Serial.printf("[NTM] Stored window %u to %u (minutes) invalid - using secrets.h\n",
-                      (unsigned)start, (unsigned)end);
+        Serial.printf("[NTM] Stored window %u to %u (minutes) invalid - using %s\n",
+                      (unsigned)start, (unsigned)end, default_label);
         start = default_start;
         end = default_end;
         ntm_rewrite_window = true;   // what is stored is not what is used
@@ -550,7 +548,7 @@ void ScreenManager::loadNightMode() {
     ntm_saved_start = start;
     ntm_saved_end = end;
     Serial.printf("NTM settings: %s, %02d:%02d to %02d:%02d (%s)\n", enabled ? "on" : "off",
-                  start / 60, start % 60, end / 60, end % 60, stored ? "saved" : "secrets.h");
+                  start / 60, start % 60, end / 60, end % 60, stored ? "saved" : default_label);
 }
 
 void ScreenManager::saveNightModeIfDue() {

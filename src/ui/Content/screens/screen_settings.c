@@ -17,6 +17,13 @@
 
 #define OPA_BRIGHTNESS_OFF    178   // 70 %
 #define BRIGHTNESS_APPLY_MS   40    // live brightness while dragging, at most this often
+#define BRIGHTNESS_PANEL_H    99
+#define OFF_NOTE_X            20
+#define OFF_NOTE_W            (462 - 2 * OFF_NOTE_X)   // the slot: one line, or two
+#define OFF_NOTE_LINE_SPACE   2
+// Centre of the space under the title row (value text y 13, 20 px high) and
+// above the panel's bottom: one line at y 57, two lines at y 48 to 84
+#define OFF_NOTE_CENTER_Y     ((13 + 20 + BRIGHTNESS_PANEL_H) / 2)
 
 static lv_obj_t* brightness_value;
 static lv_obj_t* brightness_off_text;
@@ -160,7 +167,7 @@ static void brightness_slider_event_cb(lv_event_t* e) {
 }
 
 static void create_brightness_panel(lv_obj_t* screen) {
-    lv_obj_t* panel = GUI_create_box(screen, 9, 52, 462, 99, 20, GUI_COLOR_PANEL, LV_OPA_COVER);
+    lv_obj_t* panel = GUI_create_box(screen, 9, 52, 462, BRIGHTNESS_PANEL_H, 20, GUI_COLOR_PANEL, LV_OPA_COVER);
     // Clickable so a press on it is found by GUI_swipe_blocked_at(): a drag
     // that starts here never changes page
     lv_obj_add_flag(panel, LV_OBJ_FLAG_CLICKABLE);
@@ -232,8 +239,20 @@ static void create_brightness_panel(lv_obj_t* screen) {
 
     brightness_off_text = GUI_create_label_tr(panel, &defaultsmall_1, GUI_COLOR_SECONDARY,
                                               GUI_STR_DIMMING_OFF_NOTE);
-    lv_obj_set_pos(brightness_off_text, 20, 54);
+    lv_obj_set_width(brightness_off_text, OFF_NOTE_W);
+    lv_label_set_long_mode(brightness_off_text, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_line_space(brightness_off_text, OFF_NOTE_LINE_SPACE, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_pos(brightness_off_text, OFF_NOTE_X, OFF_NOTE_CENTER_Y);
     lv_obj_add_flag(brightness_off_text, LV_OBJ_FLAG_HIDDEN);
+}
+
+// The note wraps where it does not fit one line: centred on OFF_NOTE_CENTER_Y
+// for its number of lines (its text changes with the language)
+static void place_off_note(void) {
+    lv_point_t size;
+    lv_text_get_size(&size, lv_label_get_text(brightness_off_text), &defaultsmall_1, 0, OFF_NOTE_LINE_SPACE,
+                     OFF_NOTE_W, LV_TEXT_FLAG_NONE);
+    lv_obj_set_y(brightness_off_text, OFF_NOTE_CENTER_Y - size.y / 2);
 }
 
 void GUI_settings_init_brightness(void) {
@@ -261,6 +280,7 @@ void GUI_settings_init_brightness(void) {
         lv_obj_add_flag(sun_small, LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(sun_large, LV_OBJ_FLAG_HIDDEN);
         lv_obj_remove_flag(brightness_off_text, LV_OBJ_FLAG_HIDDEN);
+        place_off_note();
     }
 }
 
@@ -380,19 +400,7 @@ static void create_night_panel(lv_obj_t* screen) {
     lv_obj_t* label = GUI_create_label_tr(panel, &defaultsmall_1, GUI_COLOR_WHITE, GUI_STR_NIGHT_MODE);
     lv_obj_set_pos(label, 20, 14);
 
-    night_switch = lv_switch_create(panel);
-    lv_obj_set_size(night_switch, 56, 30);
-    lv_obj_set_pos(night_switch, 462 - 20 - 56, 9);
-    // The theme gives the switch a 120 ms knob animation: nothing drives the
-    // LVGL tick here, so it would only play during the next page slide
-    lv_obj_set_style_anim_duration(night_switch, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
-    lv_obj_set_style_bg_color(night_switch, GUI_COLOR_TRACK, LV_PART_MAIN | LV_STATE_DEFAULT);
-    lv_obj_set_style_bg_opa(night_switch, LV_OPA_COVER, LV_PART_MAIN | LV_STATE_DEFAULT);
-    lv_obj_set_style_bg_color(night_switch, GUI_COLOR_TRACK, LV_PART_INDICATOR | LV_STATE_DEFAULT);
-    lv_obj_set_style_bg_color(night_switch, GUI_COLOR_SUPPLY, LV_PART_INDICATOR | LV_STATE_CHECKED);
-    lv_obj_set_style_bg_opa(night_switch, LV_OPA_COVER, LV_PART_INDICATOR | LV_STATE_CHECKED);
-    lv_obj_set_style_bg_color(night_switch, GUI_COLOR_WHITE, LV_PART_KNOB | LV_STATE_DEFAULT);
-    lv_obj_set_style_outline_width(night_switch, 0, LV_PART_MAIN | LV_STATE_FOCUS_KEY);
+    night_switch = GUI_create_switch(panel, 462 - 20 - GUI_SWITCH_W, 9);
     lv_obj_add_event_cb(night_switch, night_switch_event_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
     create_night_stepper(panel, NIGHT_START_X, 0, GUI_STR_SCREEN_OFF_FROM);
@@ -415,7 +423,7 @@ void GUI_settings_init_night_mode(void) {
 #define DEVICE_ROW_PITCH    26
 #define DEVICE_VALUE_X      150
 
-// A tap: next language on all three screens at once, stored later by main.cpp.
+// A tap: next language on all screens at once, stored later by main.cpp.
 // A press that became a swipe gets no click (click-cancel in the touch callback).
 static void lang_button_event_cb(lv_event_t* e) {
     (void)e;
@@ -429,20 +437,11 @@ static void lang_button_event_cb(lv_event_t* e) {
     screen_language_changed();
 }
 
-// Pill in the track colour, white name, no shadow and no pressed zoom. No
-// LV_OBJ_FLAG_USER_1: a swipe may start on it.
+// Pill in the track colour, white name. No LV_OBJ_FLAG_USER_1: a swipe may
+// start on it.
 static void create_lang_button(lv_obj_t* panel) {
-    lv_obj_t* button = lv_button_create(panel);
-    lv_obj_remove_flag(button, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_size(button, LANG_BUTTON_W, LANG_BUTTON_H);
-    lv_obj_set_pos(button, 462 - 20 - LANG_BUTTON_W, LANG_BUTTON_Y);
-    lv_obj_set_style_radius(button, LANG_BUTTON_H / 2, LV_PART_MAIN | LV_STATE_DEFAULT);
-    lv_obj_set_style_bg_color(button, GUI_COLOR_TRACK, LV_PART_MAIN | LV_STATE_DEFAULT);
-    lv_obj_set_style_bg_opa(button, LV_OPA_COVER, LV_PART_MAIN | LV_STATE_DEFAULT);
-    lv_obj_set_style_shadow_width(button, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
-    lv_obj_set_style_pad_all(button, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
-    lv_obj_set_style_transform_width(button, 0, LV_PART_MAIN | LV_STATE_PRESSED);
-    lv_obj_set_style_transform_height(button, 0, LV_PART_MAIN | LV_STATE_PRESSED);
+    lv_obj_t* button = GUI_create_pill_button(panel, 462 - 20 - LANG_BUTTON_W, LANG_BUTTON_Y,
+                                              LANG_BUTTON_W, LANG_BUTTON_H, GUI_COLOR_TRACK);
     lv_obj_add_event_cb(button, lang_button_event_cb, LV_EVENT_CLICKED, NULL);
 
     lang_button_label = GUI_create_label(button, &defaultsmall_1, GUI_COLOR_WHITE, GUI_lang_name(GUI_get_lang()));
@@ -505,7 +504,10 @@ void GUI_update_device_info(const GUI_DeviceInfo_t* info) {
 void GUI_apply_language__settings(void) {
     if (GUI_Screen__settings == NULL) return;
     lv_label_set_text_static(lang_button_label, GUI_lang_name(GUI_get_lang()));
-    if (brightness_off_shown) lv_label_set_text_static(brightness_value, GUI_tr(GUI_STR_OFF));
+    if (brightness_off_shown) {
+        lv_label_set_text_static(brightness_value, GUI_tr(GUI_STR_OFF));
+        place_off_note();
+    }
     if (device_info_known) show_device_info(&device_info);
 }
 

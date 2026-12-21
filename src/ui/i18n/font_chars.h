@@ -6,6 +6,6 @@
 // fonts) hold exactly these; scripts/fonts/generate_fonts.sh reads the
 // string below. Add a letter here when a text needs it, regenerate the fonts
 // and run test/host/strings_test.cpp, which fails while one is missing.
-#define GUI_FONT_EXTRA_CHARS "ÀÁÄÇÉÍÑÓÜäéíóû"
+#define GUI_FONT_EXTRA_CHARS "¿ÀÁÄÇÉÊÍÑÓÖÜàäçéíñóöûü"
 
 #endif

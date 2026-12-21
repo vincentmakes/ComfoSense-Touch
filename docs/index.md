@@ -7,6 +7,7 @@ ComfoSense Touch is a firmware for the Waveshare ESP32-S3 4 inch touch display. 
 <td align="center" markdown="span">![Main screen](images/screen-main.png){ width="260" }<br>Main</td>
 <td align="center" markdown="span">![Performance screen](images/screen-performance.png){ width="260" }<br>Performance</td>
 <td align="center" markdown="span">![Settings screen](images/screen-settings.png){ width="260" }<br>Settings</td>
+<td align="center" markdown="span">![Network screen](images/screen-network.png){ width="260" }<br>Network</td>
 </tr>
 </table>
 
@@ -16,7 +17,8 @@ ComfoSense Touch is a firmware for the Waveshare ESP32-S3 4 inch touch display. 
 ## Features
 
 - **Touch control over the CAN bus**: fan speed, BOOST in 20 minute steps and the temperature profile (NORMAL, COOL, WARM), without going through the MQTT broker.
-- **Three pages**: MAIN, PERFORMANCE (two fan cards and nine tiles: consumption, flow balance, bypass, heat recovery, yearly figures) and SETTINGS (brightness, night mode, device information). Swipe to change the page.
+- **Four pages**: MAIN, PERFORMANCE (two fan cards and nine tiles: consumption, flow balance, bypass, heat recovery, yearly figures), SETTINGS (brightness, night mode, device information) and NETWORK (Wi-Fi, setup portal). Swipe to change the page.
+- **Set up from a phone**: no file to edit. At the first start the device opens its own Wi-Fi; a page on the phone holds every setting (Wi-Fi, MQTT, bridge or remote client, time zone, screen), in six languages. See [First Start and Setup Portal](getting-started/first-start.md).
 - **Six languages**: English, German, French, Italian, Dutch and Spanish, with Zehnder's own words.
 - **The unit always wins**: a change made at the unit, by its schedule or on a ComfoSense C is never overridden by an echo from Home Assistant. Speed commands are checked against what the unit reports.
 - **Auto and manual mode**: the mode button works as on the ComfoSense C and shows the mode the unit reports.
@@ -43,8 +45,8 @@ The photos of the board and the notes from the research behind this project are 
 
 | Section | What is in it |
 | --- | --- |
-| [Getting Started](getting-started/overview.md) | The two modes, the hardware, flashing, configuration and mounting |
-| [User Guide](user-guide/main-screen.md) | The three screens, auto and manual mode, languages, dimming and night mode, remote client, web log |
+| [Getting Started](getting-started/overview.md) | The two modes, the hardware, flashing, the first start and the setup portal, configuration and mounting |
+| [User Guide](user-guide/main-screen.md) | The four screens, auto and manual mode, languages, dimming and night mode, remote client, web log |
 | [Home Assistant & MQTT](home-assistant/mqtt.md) | MQTT commands, Home Assistant configuration, speed, bypass and dashboard |
 | [How It Works](how-it-works/fan-speed.md) | How the bridge checks fan speed and mode commands, and how a remote client stays in step |
 | [Developer Guide](developer-guide/display-touch.md) | Display and CAN notes, the Rev 4 technical guide, CAN emulation, roadmap |

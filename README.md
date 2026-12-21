@@ -12,13 +12,14 @@ A touch screen and MQTT bridge for the Zehnder ComfoAir Q ventilation unit, on t
 
 <img width="869" alt="Remote client mode: the touch screen on a desktop mount and the MQTT bridge, same firmware for both devices" src="https://github.com/user-attachments/assets/ad29c069-3cab-4e7a-9899-cef812fbbe6c" />
 
-The three pages of the screen:
+The four pages of the screen:
 
 <table>
   <tr>
     <td align="center"><img src="docs/images/screen-main.png" width="260" alt="Main screen"><br>Main</td>
     <td align="center"><img src="docs/images/screen-performance.png" width="260" alt="Performance screen"><br>Performance</td>
     <td align="center"><img src="docs/images/screen-settings.png" width="260" alt="Settings screen"><br>Settings</td>
+    <td align="center"><img src="docs/images/screen-network.png" width="260" alt="Network screen"><br>Network</td>
   </tr>
 </table>
 
@@ -32,9 +33,7 @@ This device replaces two Zehnder parts at once: the ComfoConnect LAN C (the brid
 
 ## What's new
 
-**v1.9.0:** The touch screen now speaks six languages: English, German, French, Italian, Dutch and Spanish, with Zehnder's own words. Choose it with the LANGUAGE button on the SETTINGS page (kept across restarts) or with `UI_LANGUAGE` in `secrets.h`. Some English words changed to Zehnder's too (COOL / WARM, EXTRACT, CONSUMPTION, AVOIDED HEAT.). See [Languages](https://docs-comfosense.verdet.me/user-guide/languages/) and the [changelog](CHANGELOG.md).
-
-A remote client now stays in step with the unit by itself: it reads the main screen's values again every minute and reconnects to the broker when the fan speed stays silent. Update bridge and client together (see [Remote Client Mode](https://docs-comfosense.verdet.me/user-guide/remote-client/)).
+**v2.0.0:** No file to edit any more: at the first start the device opens its own Wi-Fi, `ComfoSense-XXXX`, and every setting is made on a page that opens on the phone (Wi-Fi, MQTT, bridge or remote client, time zone, screen), in six languages. The touch screen has a fourth page, NETWORK: Wi-Fi on / off, the setup Wi-Fi with its password and a QR code, and where the time comes from. The device starts and works without Wi-Fi; with Wi-Fi off the time comes from the ventilation unit. A `secrets.h` still works as the defaults, and a device built with one keeps working as before after the update. See [First start](https://docs-comfosense.verdet.me/getting-started/first-start/), [Network screen](https://docs-comfosense.verdet.me/user-guide/network-screen/) and the [changelog](CHANGELOG.md).
 
 Tested on [Waveshare ESP32-S3-RS485 CAN](https://www.waveshare.com/esp32-s3-rs485-can.htm?&aff_id=142371) as MQTT Bridge (server) and [Waveshare ESP32-S3-Touch Rev4](https://www.waveshare.com/esp32-s3-touch-lcd-4.htm?&aff_id=142371) as client display (Works on both Rev3 and Rev4)
 
@@ -43,7 +42,8 @@ All versions: [Release Notes](https://docs-comfosense.verdet.me/release-notes/).
 ## Features
 
 - **Touch control over the CAN bus**: fan speed, BOOST in 20 minute steps and the temperature profile (NORMAL, COOL, WARM), without going through the MQTT broker.
-- **Three pages**: MAIN, PERFORMANCE (fans, bypass, energy) and SETTINGS (brightness, night mode, device information). Swipe to change the page.
+- **Four pages**: MAIN, PERFORMANCE (fans, bypass, energy), SETTINGS (brightness, night mode, device information) and NETWORK (Wi-Fi, setup portal). Swipe to change the page.
+- **Set up from a phone**: no file to edit. At the first start the device opens its own Wi-Fi and a page on the phone holds every setting, in six languages.
 - **Six languages**: English, German, French, Italian, Dutch and Spanish, with Zehnder's own words.
 - **The unit always wins**: a change made at the unit, by its schedule or on a ComfoSense C is never overridden by an echo from Home Assistant. Speed commands are checked against what the unit reports.
 - **Auto and manual mode**: the mode button works as on the ComfoSense C and shows the mode the unit reports.
@@ -63,9 +63,8 @@ Details, power and the mounting bracket: [Hardware](https://docs-comfosense.verd
 
 ## Quick start
 
-1. Copy `src/secrets_template.h` to `src/secrets.h` and fill in Wi-Fi, MQTT, night mode, dimming, timezone and screen language ([all settings](https://docs-comfosense.verdet.me/getting-started/configuration/)).
-2. In `platformio.ini`, set the path to your device (by default `/dev/cu.usbmodem1101`).
-3. Build, flash and watch the log with PlatformIO:
+1. In `platformio.ini`, set the path to your device (by default `/dev/cu.usbmodem1101`).
+2. Build, flash and watch the log with PlatformIO:
 
 ```shell
 pio run -t clean
@@ -73,6 +72,8 @@ pio run -e esp32s3
 pio run -t upload -e esp32s3
 pio device monitor -b 115200
 ```
+
+3. At the first start the device opens its own Wi-Fi, `ComfoSense-XXXX`. Join it with a phone (the touch screen shows the password and a QR code) and fill in Wi-Fi, MQTT, bridge or remote client, timezone and the screen settings on the page that opens ([first start](https://docs-comfosense.verdet.me/getting-started/first-start/)).
 
 The full guide: [Flashing the firmware](https://docs-comfosense.verdet.me/getting-started/flashing/).
 
@@ -88,8 +89,8 @@ Full documentation is published at **[docs-comfosense.verdet.me](https://docs-co
 
 | Section | Description |
 | --- | --- |
-| [Getting Started](https://docs-comfosense.verdet.me/getting-started/overview/) | The two modes, hardware, flashing, configuration, mounting |
-| [User Guide](https://docs-comfosense.verdet.me/user-guide/main-screen/) | The three screens, auto and manual mode, languages, dimming and night mode, remote client, web log |
+| [Getting Started](https://docs-comfosense.verdet.me/getting-started/overview/) | The two modes, hardware, flashing, first start and setup portal, configuration, mounting |
+| [User Guide](https://docs-comfosense.verdet.me/user-guide/main-screen/) | The four screens, auto and manual mode, languages, dimming and night mode, remote client, web log |
 | [Home Assistant & MQTT](https://docs-comfosense.verdet.me/home-assistant/mqtt/) | MQTT commands, Home Assistant configuration, speed, bypass, dashboard |
 | [How It Works](https://docs-comfosense.verdet.me/how-it-works/fan-speed/) | How the bridge checks fan speed and mode commands, how a remote client stays in step |
 | [Board photos and research](https://docs-comfosense.verdet.me/getting-started/hardware/#board-photos-and-research-notes) | Board photos, Rev 3 dimming modification, power, display and CAN notes |

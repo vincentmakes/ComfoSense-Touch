@@ -5,6 +5,7 @@
 #include <ESPmDNS.h>
 #include <Update.h>
 #include <time.h>
+#include "../portal/portal.h"
 
 namespace comfoair {
   
@@ -36,18 +37,24 @@ void OTA::addLog(const char* message) {
 }
 
 /*
- * Server Index Page with Serial Logs
+ * Web log and firmware update page. Plain script, nothing loaded from
+ * another host (it is also used on the setup Wi-Fi, without internet). Its
+ * POSTs carry the header the device asks for (portal.h).
  */
 
-const char* serverIndex =
+static const char serverIndex[] PROGMEM =
+"<!DOCTYPE html><html><head><meta charset='utf-8'>"
+"<meta name='viewport' content='width=device-width,initial-scale=1'>"
+"<title>ComfoSense - web log and firmware update</title>"
 "<style>"
 "body { font-family: Arial; margin: 20px; }"
-"#logs { background: #000; color: #0f0; padding: 10px; height: 400px; overflow-y: scroll; font-family: monospace; font-size: 12px; }"
+"#logs { background: #000; color: #0f0; padding: 10px; height: 400px; overflow-y: scroll; font-family: monospace; font-size: 12px; white-space: pre-wrap; word-break: break-all; }"
 "button { margin: 10px 5px; padding: 10px 20px; font-size: 14px; }"
 ".restart-btn { background-color: #ff6b6b; color: white; border: none; cursor: pointer; }"
 ".restart-btn:hover { background-color: #ff5252; }"
-"</style>"
+"</style></head><body>"
 "<h1>ComfoAir ESP32 - OTA Update & Debug</h1>"
+"<p><a href='/setup'>Settings (setup page)</a></p>"
 "<h2>Serial Logs (Last 300 messages)</h2>"
 "<div id='logs'>Loading logs...</div>"
 "<button onclick='refreshLogs()'>Refresh Logs</button>"
@@ -60,82 +67,87 @@ const char* serverIndex =
 "<input type='submit' value='Update Firmware'>"
 "</form>"
 "<div id='prg'>progress: 0%</div>"
-"<script src='https://ajax.googleapis.com/ajax/libs/jquery/3.2.1/jquery.min.js'></script>"
 "<script>"
 "var autoRefreshInterval = null;"
+"var logs = document.getElementById('logs');"
+"var HDR = {'X-Requested-With': 'ComfoSense'};"
 "function refreshLogs() {"
-"  $.get('/logs', function(data) {"
-"    $('#logs').html(data.replace(/\\n/g, '<br>'));"
-"    $('#logs').scrollTop($('#logs')[0].scrollHeight);"
-"  });"
+"  fetch('/logs', {cache: 'no-store'}).then(function(r) { return r.text(); }).then(function(t) {"
+"    logs.textContent = t;"
+"    logs.scrollTop = logs.scrollHeight;"
+"  }).catch(function() {});"
 "}"
-"function clearLogs() {"
-"  $('#logs').html('');"
-"}"
+"function clearLogs() { logs.textContent = ''; }"
 "function autoRefresh() {"
+"  var b = document.getElementById('autoBtn');"
 "  if (autoRefreshInterval) {"
 "    clearInterval(autoRefreshInterval);"
 "    autoRefreshInterval = null;"
-"    $('#autoBtn').text('Auto-Refresh: OFF');"
+"    b.textContent = 'Auto-Refresh: OFF';"
 "  } else {"
 "    autoRefreshInterval = setInterval(refreshLogs, 1000);"
-"    $('#autoBtn').text('Auto-Refresh: ON');"
+"    b.textContent = 'Auto-Refresh: ON';"
 "    refreshLogs();"
 "  }"
 "}"
 "function restartDevice() {"
 "  if (confirm('Are you sure you want to restart the device?')) {"
-"    $.post('/restart', function(data) {"
+"    fetch('/restart', {method: 'POST', headers: HDR}).then(function(r) {"
+"      if (!r.ok) { alert('The device refused the restart (' + r.status + ').'); return; }"
 "      alert('Device is restarting... Page will reload in 10 seconds.');"
 "      setTimeout(function() { location.reload(); }, 10000);"
-"    });"
+"    }).catch(function() { alert('No answer from the device.'); });"
 "  }"
 "}"
 "refreshLogs();"
-"$('form').submit(function(e){"
+"document.getElementById('upload_form').addEventListener('submit', function(e) {"
 "  e.preventDefault();"
-"  var form = $('#upload_form')[0];"
-"  var data = new FormData(form);"
-"  $.ajax({"
-"    url: '/update',"
-"    type: 'POST',"
-"    data: data,"
-"    contentType: false,"
-"    processData:false,"
-"    xhr: function() {"
-"      var xhr = new window.XMLHttpRequest();"
-"      xhr.upload.addEventListener('progress', function(evt) {"
-"        if (evt.lengthComputable) {"
-"          var per = evt.loaded / evt.total;"
-"          $('#prg').html('progress: ' + Math.round(per*100) + '%');"
-"        }"
-"      }, false);"
-"      return xhr;"
-"    },"
-"    success:function(d, s) {"
-"      console.log('success!')"
-"    },"
-"    error: function (a, b, c) {"
-"    }"
+"  var prg = document.getElementById('prg');"
+"  var xhr = new XMLHttpRequest();"
+"  xhr.open('POST', '/update');"
+"  xhr.setRequestHeader('X-Requested-With', 'ComfoSense');"
+"  xhr.upload.addEventListener('progress', function(evt) {"
+"    if (evt.lengthComputable) prg.textContent = 'progress: ' + Math.round(evt.loaded / evt.total * 100) + '%';"
 "  });"
+"  xhr.onload = function() {"
+"    if (xhr.status !== 200) prg.textContent = 'refused (' + xhr.status + ')';"
+"    else if (xhr.responseText === 'OK') prg.textContent = 'progress: 100% - OK, restarting';"
+"    else prg.textContent = 'update failed (the device keeps the firmware it has)';"
+"  };"
+"  xhr.onerror = function() { prg.textContent = 'upload failed'; };"
+"  xhr.send(new FormData(this));"
 "});"
-"</script>";
-  WebServer server(80);
+"</script></body></html>";
 
-  void OTA::setup() {
+  WebServer server(80);
+  static Portal* g_portal = nullptr;
+  static bool update_refused = false;   // the running upload was refused at its start
+  static bool update_ok = false;        // the last upload ended with Update.end() OK
+
+  void OTA::setup(Portal* portal) {
+    g_portal = portal;
     /*use mdns for host name resolution*/
-    if (!MDNS.begin("comfoesp32")) { //http://esp32.local
+    if (!MDNS.begin("comfoesp32")) { //http://comfoesp32.local
       Serial.println("Error setting up MDNS responder!");
     }
-    
+
+    // Setup portal first: header collection, /setup, /api/..., captive answer
+    if (g_portal) g_portal->setup(server);
+
     // Main page with logs and OTA
     server.on("/", HTTP_GET, []() {
+      // On the setup Wi-Fi (a foreign name, a phone's probe, or the access
+      // point's address without ?log): the setup page
+      if (g_portal && g_portal->captiveRedirect()) return;
       server.sendHeader("Connection", "close");
-      server.send(200, "text/html", serverIndex);
+      server.send_P(200, "text/html; charset=utf-8", serverIndex);
     });
     
     // Logs endpoint - returns last N log messages
+    // Host checked (portal.h): the log shows Wi-Fi names, addresses and MQTT
+    // traffic, a DNS-rebinding page must not read it
     server.on("/logs", HTTP_GET, []() {
+      if (g_portal && !g_portal->allow(false)) return;
       String response = "";
       response.reserve(LOG_BUFFER_SIZE * 128);  // Pre-allocate approximate size
       int start = (logCount < LOG_BUFFER_SIZE) ? 0 : logIndex;
@@ -144,28 +156,53 @@ const char* serverIndex =
         response += logBuffer[idx];
         response += "\n";
       }
-      server.send(200, "text/plain", response);
+      server.sendHeader("Cache-Control", "no-store");
+      server.send(200, "text/plain; charset=utf-8", response);
     });
     
-    // Restart endpoint - soft reset the device
+    // Restart endpoint - soft reset the device, after the answer is out
+    // (Portal::loop(), no delay() in a handler)
     server.on("/restart", HTTP_POST, []() {
+      if (g_portal && !g_portal->allow(true)) return;
       server.send(200, "text/plain", "Restarting...");
-      delay(500);  // Give time for response to be sent
-      ESP.restart();
+      if (g_portal) g_portal->restartSoon(false);
+      else ESP.restart();
     });
     
     /*handling uploading firmware file */
     server.on("/update", HTTP_POST, []() {
+      // Refused uploads were not written (upload callback below)
+      if (g_portal && !g_portal->allow(true)) return;
+      // Restart only after a written and verified image (Update.end() OK);
+      // a failed update keeps the running firmware, no restart
+      bool ok = update_ok && !Update.hasError();
       server.sendHeader("Connection", "close");
-      server.send(200, "text/plain", (Update.hasError()) ? "FAIL" : "OK");
-      ESP.restart();
+      server.send(200, "text/plain", ok ? "OK" : "FAIL");
+      if (!ok) {
+        Serial.println("Update: failed - no restart");
+        return;
+      }
+      if (g_portal) g_portal->restartSoon(false);
+      else ESP.restart();
     }, []() {
       HTTPUpload& upload = server.upload();
       if (upload.status == UPLOAD_FILE_START) {
+        update_ok = false;
+        // The request headers are read before the body: decide once
+        update_refused = g_portal && !g_portal->allowed(true);
+        if (update_refused) {
+          Serial.println("Update: refused (not from the device's own page)");
+          return;
+        }
+        // One left running by an upload that ended without UPLOAD_FILE_ABORTED
+        // would make begin() refuse ("already running")
+        if (Update.isRunning()) Update.abort();
         Serial.printf("Update: %s\n", upload.filename.c_str());
         if (!Update.begin(UPDATE_SIZE_UNKNOWN)) { //start with max available size
           Update.printError(Serial);
         }
+      } else if (update_refused) {
+        return;   // never began: Update is untouched
       } else if (upload.status == UPLOAD_FILE_WRITE) {
         /* flashing firmware to ESP*/
         if (Update.write(upload.buf, upload.currentSize) != upload.currentSize) {
@@ -173,10 +210,14 @@ const char* serverIndex =
         }
       } else if (upload.status == UPLOAD_FILE_END) {
         if (Update.end(true)) { //true to set the size to the current progress
+          update_ok = true;
           Serial.printf("Update Success: %u\nRebooting...\n", upload.totalSize);
         } else {
           Update.printError(Serial);
         }
+      } else if (upload.status == UPLOAD_FILE_ABORTED) {
+        Update.abort();
+        Serial.println("Update: upload aborted");
       }
     });
     server.begin();

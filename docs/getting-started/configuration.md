@@ -1,5 +1,8 @@
 # Configuration
 
+!!! note "Since 2.0.0"
+    Every setting below is made on the device's setup page (see [First Start and Setup Portal](first-start.md)), some also on the touch screen; the table under [Where each setting is made](#where-each-setting-is-made) lists where. `src/secrets.h` is optional: its values are the defaults, used until settings are saved on the device. Saved settings win.
+
 All settings are in `src/secrets.h`, your copy of `src/secrets_template.h` (see [Flashing the firmware](flashing.md)). It holds your Wi-Fi and MQTT passwords and is never committed.
 
 | Setting | Template value | Meaning | See |
@@ -24,7 +27,36 @@ All settings are in `src/secrets.h`, your copy of `src/secrets_template.h` (see 
 
 For a pure MQTT bridge, see [Hardware](hardware.md#other-option-as-a-pure-mqtt-bridge).
 
+## Where each setting is made
+
+Since 2.0.0. The words are those of the setup page and of the screen.
+
+| `secrets.h` (default only) | Setup page | Touch screen |
+| --- | --- | --- |
+| `WIFI_SSID`, `WIFI_PASS` | Wi-Fi: Network, Password (and Use Wi-Fi, on / off) | NETWORK page: Wi-Fi on / off |
+| `MQTT_ENABLED` | MQTT / Home Assistant: Use MQTT | |
+| `MQTT_HOST`, `MQTT_PORT` | MQTT / Home Assistant: Server, Port | |
+| `MQTT_USER`, `MQTT_PASS` | MQTT / Home Assistant: User, Password | |
+| `MQTT_PREFIX` | MQTT / Home Assistant: Topic prefix | |
+| `REMOTE_CLIENT_MODE` | Operating mode: Bridge or Remote client | NETWORK page: shown only |
+| `TIMEZONE` | Time: Time zone | |
+| `UI_LANGUAGE` | Screen: Language | SETTINGS page: language button |
+| `WARNING_THRESHOLD_DAYS` | Screen: Filter warning | |
+| `NTM_ENABLED`, `NTM_START_HOUR`, `NTM_END_HOUR` | Screen: Night mode, Screen off from, until | SETTINGS page: NIGHT MODE panel |
+| `NTM_PERMANENT` | Screen: Screen always off, a touch wakes it | |
+| `NTM_WAKE_DURATION_SEC` | Screen: Stays on after a touch | |
+| `DIMMING_ENABLED` | Screen: Dimming | |
+| `DIMMING_DEFAULT_BRIGHTNESS` | Screen: Brightness | SETTINGS page: brightness slider |
+
+* Without a `secrets.h` the device starts with the template's values, without Wi-Fi name and MQTT server, and opens its setup Wi-Fi.
+* A device updated from 1.9.0 with a firmware built with its `secrets.h` keeps working as before: when that file has a Wi-Fi name, the device counts as set up, opens no setup Wi-Fi at the start and uses the values of the file until settings are saved on the setup page. The settings made on the screen (brightness, language, night mode) are kept.
+* A change of the mode, of the MQTT settings or of dimming restarts the device; the other settings apply at once.
+
 ## Time Management
+
+!!! note "Since 2.0.0"
+    The time zone is set on the setup page (Time). With Wi-Fi off, or while the internet time is not known, the bridge shows the ventilation unit's own clock; see [Network screen](../user-guide/network-screen.md#switching-wi-fi-off).
+
 Time is fetched from NTP servers. The timezone can be setup in secrets.h : follow the instructions in there to get your correct timezone. 
 
 When used in direct mode, it fetches the time of the MVHR, compares it to the NTP server and sync it if needed. Be aware I have tested this setup currently in CET and not yet in CEST. We know the MVHR is handling its own Summer Time /Winter Time change so we'll have to see what's the outcome in April and adjust if needed.

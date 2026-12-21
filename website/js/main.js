@@ -76,7 +76,7 @@
 
   // --- Feature lists: show the one of the page the viewer starts on ---
   // js/viewer.js keeps them in step with the page buttons afterwards; this
-  // only spares the reader the three lists stacked before it has run.
+  // only spares the reader the four lists stacked before it has run.
   document.querySelectorAll('.feature-list[data-features-for][data-page]').forEach(function (list) {
     var viewer = document.getElementById(list.getAttribute('data-features-for'));
     if (viewer && viewer.hasAttribute('data-page')) {

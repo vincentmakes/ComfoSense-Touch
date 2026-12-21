@@ -1,6 +1,9 @@
 # MQTT commands to interact with the ventilation unit (copy / paste from repo mentionned in the [Overview](../getting-started/overview.md))
 This software publishes lots of values to the MQTT broker (nearly 40 in total), but it is also subscribed to the configured MQTT broker listening for the following topics being published below the `${MQTT_PREFIX}/commands/${KEY}` path, the available commands (${KEY} value) being :
 
+!!! note "Since 2.0.0"
+    The prefix is set on the setup page (MQTT / Home Assistant: Topic prefix), `comfoair` unless changed; `MQTT_PREFIX` in `secrets.h` is only the default. The topics on these pages (`comfoair/...`) are those with the default prefix. Bridge and remote client use the same prefix. See [First Start and Setup Portal](../getting-started/first-start.md#the-setup-page).
+
   * ventilation_level_0
   * ventilation_level_1
   * ventilation_level_2

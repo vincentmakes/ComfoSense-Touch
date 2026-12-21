@@ -16,6 +16,7 @@ const STILLS = [
   ['wall-main', 'wall', 'main'],
   ['wall-performance', 'wall', 'performance'],
   ['wall-settings', 'wall', 'settings'],
+  ['wall-network', 'wall', 'network'],
   ['desktop-main', 'desktop', 'main'],
   ['bridge', 'bridge', 'main'],
 ];

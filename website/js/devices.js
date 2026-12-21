@@ -33,9 +33,14 @@ export const DISPLAY_MARKERS = {
     { n: 3, id: 'language', title: 'Language', anchor: [460, 334], label: [580, 334] },
     { n: 4, id: 'device', title: 'Device information', anchor: [14, 400], label: [-95, 400] },
   ],
+  network: [
+    { n: 1, id: 'wifi', title: 'Wi-Fi', anchor: [14, 106], label: [-95, 106] },
+    { n: 2, id: 'portal', title: 'Setup portal', anchor: [462, 260], label: [580, 260] },
+    { n: 3, id: 'operation', title: 'Operation', anchor: [14, 415], label: [-95, 415] },
+  ],
 };
 
-export const PAGES = ['main', 'performance', 'settings'];
+export const PAGES = ['main', 'performance', 'settings', 'network'];
 export const LANGS = ['en', 'de', 'fr', 'it', 'nl', 'es'];
 
 // Display geometry shared by wall and desktop (4 inch, 480 x 480).
@@ -266,7 +271,7 @@ export const DEVICES = {
     camera: { fov: { labels: 24.0, numbers: 25.6, none: 23.0 }, stillFov: 25.6, elevation: 8, distance: 330, target: [0, 0, -11],
       shift: { labels: 0.075 }, leader: { labels: 0.75 } },
     pivot: [0, 0, -11],
-    stills: { main: 'wall-main.png', performance: 'wall-performance.png', settings: 'wall-settings.png' },
+    stills: { main: 'wall-main.png', performance: 'wall-performance.png', settings: 'wall-settings.png', network: 'wall-network.png' },
     build(parts, mats) {
       const g = new THREE.Group();
       const display = buildDisplayStack(g, parts, mats, 'Frame');

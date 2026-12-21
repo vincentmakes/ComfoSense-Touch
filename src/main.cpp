@@ -11,14 +11,11 @@
 // ============================================================================
 #include "board_config.h"  // Auto-detects Touch LCD V3/V4 vs RS485-CAN board
 
-// Configuration
-#include "secrets.h"  // CRITICAL: Must include for MQTT_ENABLED and NTM_* defines
-
-// Screen language before one is chosen on the settings screen (older
-// secrets.h files have no UI_LANGUAGE line)
-#ifndef UI_LANGUAGE
-#define UI_LANGUAGE "en"
-#endif
+// Configuration: secrets.h (optional) and built-in values, then the settings
+// saved in NVS (config_store.h)
+#include "config/build_defaults.h"
+#include "config/config_store.h"
+#include "mqtt/topic.h"
 
 // Your app modules
 #include "wifi/wifi.h"
@@ -32,6 +29,7 @@
 #include "mqtt/mqtt.h"
 #include "mqtt/main_feed_guard.h"
 #include "ota/ota.h"
+#include "portal/portal.h"
 
 #include "time/time_manager.h"
 #include <Preferences.h>
@@ -79,6 +77,7 @@ comfoair::ComfoAir *comfo = nullptr;
 comfoair::WiFi *wifi = nullptr;
 comfoair::MQTT *mqtt = nullptr;
 comfoair::OTA *ota = nullptr;
+comfoair::Portal *portal = nullptr;
 comfoair::TimeManager *timeMgr = nullptr;
 comfoair::SensorDataManager *sensorData = nullptr;
 comfoair::FilterDataManager *filterData = nullptr;
@@ -162,7 +161,7 @@ extern "C" {
   }
 
   bool screen_night_mode_permanent(void) {
-    return screenMgr ? screenMgr->isPermanentNightMode() : NTM_PERMANENT;
+    return screenMgr ? screenMgr->isPermanentNightMode() : comfoair::config().ntm_permanent;
   }
 }
 
@@ -224,6 +223,44 @@ extern "C" void screen_language_changed(void) {
 }
 
 // ============================================================================
+// SETUP PORTAL - a save applied while running (Portal::loop(), after the
+// answer was sent; loop() context). Each value through its owner, as the
+// settings screen does it; the screen parts only with a display.
+// ============================================================================
+void comfoair::portalApplySettings(const comfoair::PortalApply& a) {
+  if (a.tz && timeMgr) timeMgr->applyTimeZone();
+  if (screenMgr) {
+    if (a.permanent) screenMgr->setPermanentNightMode(comfoair::config().ntm_permanent);
+    if (a.wake) screenMgr->setWakeDuration(comfoair::config().ntm_wake_s * 1000UL);
+  }
+  if (!hasDisplay()) return;
+
+  bool redraw = false;
+  if (a.lang) {
+    GUI_set_lang(GUI_lang_from_code(a.lang_code));
+    GUI_apply_language();
+    screen_language_changed();   // stored 3 s later, as a tap on the screen
+    Serial.printf("[LANG] Screen language: %s (setup page)\n", a.lang_code);
+  }
+  if (a.brightness && screenMgr) {
+    screenMgr->setBrightness(a.brightness_value);
+    screenMgr->saveBrightness();
+    GUI_settings_init_brightness();
+    Serial.printf("[Dimming] Brightness %u%% (setup page)\n", (unsigned)a.brightness_value);
+    redraw = true;
+  }
+  if (screenMgr && (a.night_window || a.night_on || a.permanent)) {
+    // Window first: switching on takes the window state as it is then
+    if (a.night_window) screenMgr->setNightTimeWindow(a.night_start, a.night_end);
+    if (a.night_on) screenMgr->setNightTimeModeEnabled(a.night_on_value);
+    GUI_settings_init_night_mode();
+    redraw = true;
+  }
+  if (a.filter_days && filterData) filterData->thresholdChanged();
+  if (redraw) GUI_request_display_refresh();
+}
+
+// ============================================================================
 // PAGE SHOWN (GUI_Navigation.c, from GUI_process_navigation() in loop()).
 // Remote client: the 12 performance topics are only subscribed while the
 // PERFORMANCE page is shown. The hook only notes the page; loop() switches
@@ -238,16 +275,14 @@ extern "C" void screen_page_changed(int page) {
   page_change_pending = true;
 }
 
-#if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
-// Connection on which the bridge was last asked for the performance values
-// (0 = not asked since the page was opened)
+// Remote client only. Connection on which the bridge was last asked for the
+// performance values (0 = not asked since the page was opened)
 static uint32_t performance_asked_on = 0;
-#endif
 
 static void applyPageChange() {
   if (!page_change_pending) return;
   page_change_pending = false;
-#if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+  if (!comfoair::clientMode()) return;   // a wired screen ignores the hook
   bool performance = (shown_page == GUI_PAGE_ADVANCED);
   if (mqtt && mqtt->setGroupActive(comfoair::MQTT::GROUP_PERFORMANCE, performance)) {
     performance_asked_on = 0;
@@ -257,10 +292,9 @@ static void applyPageChange() {
       if (fanData) fanData->forgetRemoteValues();
     }
   }
-#endif
 }
 
-#if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+// Remote client only (called from loop() in client mode).
 // PERFORMANCE page shown: ask the bridge once per connection for the values
 // it knows (comfoair/commands/publish_performance), so the tiles fill at once
 // and not only when a value changes at the unit. Sent from loop(), after the
@@ -272,13 +306,13 @@ static void requestPerformanceValues() {
   uint32_t connects = mqtt->connectCount();
   if (performance_asked_on == connects) return;
   performance_asked_on = connects;
-  mqtt->writeToTopic(MQTT_PREFIX "/commands/publish_performance", "");
+  char t[comfoair::topic::SIZE];
+  mqtt->writeToTopic(comfoair::topic::command(t, sizeof(t), "publish_performance"), "");
 }
-#endif
 
-#if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
 // ============================================================================
-// MAIN-SCREEN FEED (remote client). fan_speed, the two mode topics, the
+// MAIN-SCREEN FEED (remote client; compiled in every build, used in client
+// mode only). fan_speed, the two mode topics, the
 // temperature profile and the filter days come once per change. Every 60 s
 // the client subscribes again to the main-screen topics, so the broker
 // re-sends their retained values (what a restart did); if fan_speed stays
@@ -290,19 +324,33 @@ static uint32_t feed_guard_connects = 0;
 static bool feed_guard_connected = false;
 static unsigned refresh_corrections = 0;   // refresh answers that changed the screen
 
-static const char* const MAIN_SCREEN_TOPICS[] = {
-  MQTT_PREFIX "/fan_speed",
-  MQTT_PREFIX "/operating_mode",
-  MQTT_PREFIX "/ventilation_mode",
-  MQTT_PREFIX "/temp_profile",
-  MQTT_PREFIX "/remaining_days_filter_replacement",
-  MQTT_PREFIX "/extract_air_temp",
-  MQTT_PREFIX "/outdoor_air_temp",
-  MQTT_PREFIX "/extract_air_humidity",
-  MQTT_PREFIX "/outdoor_air_humidity",
-  MQTT_PREFIX "/error_overheating",
-  MQTT_PREFIX "/alarm_filter",
+static const char* const MAIN_SCREEN_NAMES[] = {
+  "fan_speed",
+  "operating_mode",
+  "ventilation_mode",
+  "temp_profile",
+  "remaining_days_filter_replacement",
+  "extract_air_temp",
+  "outdoor_air_temp",
+  "extract_air_humidity",
+  "outdoor_air_humidity",
+  "error_overheating",
+  "alarm_filter",
 };
+static const size_t MAIN_SCREEN_TOPIC_COUNT = sizeof(MAIN_SCREEN_NAMES) / sizeof(MAIN_SCREEN_NAMES[0]);
+
+// Full topics, built once at boot with the prefix (refreshTopics() needs
+// them to live while it runs)
+static char main_screen_topic_buf[MAIN_SCREEN_TOPIC_COUNT][comfoair::topic::SIZE];
+static const char* MAIN_SCREEN_TOPICS[MAIN_SCREEN_TOPIC_COUNT];
+
+static void buildMainScreenTopics() {
+  for (size_t i = 0; i < MAIN_SCREEN_TOPIC_COUNT; i++) {
+    MAIN_SCREEN_TOPICS[i] = comfoair::topic::state(main_screen_topic_buf[i],
+                                                   sizeof(main_screen_topic_buf[i]),
+                                                   MAIN_SCREEN_NAMES[i]);
+  }
+}
 
 // A new connection is noticed here, also from inside a callback: the retained
 // values arrive while MQTT::loop() is still subscribing
@@ -325,7 +373,7 @@ static void runFeedGuard() {
   bool in_flight = controlMgr && controlMgr->commandInFlight();
   switch (feedGuard.tick(millis(), connected, in_flight)) {
     case comfoair::MainFeedGuard::REFRESH:
-      mqtt->refreshTopics(MAIN_SCREEN_TOPICS, sizeof(MAIN_SCREEN_TOPICS) / sizeof(MAIN_SCREEN_TOPICS[0]));
+      mqtt->refreshTopics(MAIN_SCREEN_TOPICS, MAIN_SCREEN_TOPIC_COUNT);
       break;
     case comfoair::MainFeedGuard::RECONNECT:
       Serial.printf("MQTT: no fan_speed after %d refreshes - reconnecting\n",
@@ -344,7 +392,6 @@ static void noteRefreshCorrection(const char* topic, const char* from, const cha
   Serial.printf("MQTT: refresh corrected %s %s -> %s (live update was missed, #%u)\n",
                 topic, from, to, refresh_corrections);
 }
-#endif
 
 // Global touch input device for manual polling
 static lv_indev_t *global_touch_indev = nullptr;
@@ -616,11 +663,11 @@ static void updateDeviceInfo() {
 
   GUI_DeviceInfo_t info;
   memset(&info, 0, sizeof(info));
-#if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
-  snprintf(info.firmware, sizeof(info.firmware), "%s (remote client)", FIRMWARE_VERSION);
-#else
-  snprintf(info.firmware, sizeof(info.firmware), "%s (bridge)", FIRMWARE_VERSION);
-#endif
+  if (comfoair::clientMode()) {
+    snprintf(info.firmware, sizeof(info.firmware), "%s (remote client)", FIRMWARE_VERSION);
+  } else {
+    snprintf(info.firmware, sizeof(info.firmware), "%s (bridge)", FIRMWARE_VERSION);
+  }
   info.wifi_connected = wifi && wifi->isConnected();
   if (info.wifi_connected) {
     IPAddress ip = ::WiFi.localIP();
@@ -629,6 +676,57 @@ static void updateDeviceInfo() {
   }
   info.mqtt_connected = info.wifi_connected && mqtt && mqtt->isConnected();
   GUI_update_device_info(&info);
+}
+
+// NETWORK screen: carries out the screen's request (Wi-Fi switch, portal
+// START / STOP), then hands over what it shows, every 500 ms and at once
+// after a request. Called from loop() with a display, never from LVGL. At the
+// first call of an unconfigured device the NETWORK page is asked for once, so
+// the access point's name, password and QR code are shown at once.
+static void updateNetworkScreen() {
+  static unsigned long last_update = 0;
+  static bool first = true;
+  if (!wifi) return;
+
+  bool now_due = first;
+  if (first && !comfoair::config().configured) GUI_request_page(GUI_PAGE_NETWORK);
+  first = false;
+
+  switch (GUI_take_network_request()) {
+    case GUI_NET_REQ_WIFI_ON:      wifi->setEnabled(true);     now_due = true; break;
+    case GUI_NET_REQ_WIFI_OFF:     wifi->setEnabled(false);    now_due = true; break;
+    case GUI_NET_REQ_PORTAL_START: wifi->requestPortal(true);  now_due = true; break;
+    case GUI_NET_REQ_PORTAL_STOP:  wifi->requestPortal(false); now_due = true; break;
+    default: break;
+  }
+
+  unsigned long now = millis();
+  if (!now_due && now - last_update < 500) return;
+  last_update = now;
+
+  const comfoair::DeviceConfig& cfg = comfoair::config();
+  GUI_NetworkView_t v;
+  memset(&v, 0, sizeof(v));
+  v.wifi_on = wifi->isEnabled();
+  v.wifi_locked = comfoair::clientMode();
+  if (!v.wifi_on) v.wifi_state = GUI_NET_WIFI_OFF;
+  else if (!cfg.wifi_ssid[0]) v.wifi_state = GUI_NET_WIFI_NOT_SET;
+  else if (wifi->isConnected()) v.wifi_state = GUI_NET_WIFI_CONNECTED;
+  else v.wifi_state = GUI_NET_WIFI_NOT_CONNECTED;
+  snprintf(v.ssid, sizeof(v.ssid), "%s", cfg.wifi_ssid);
+  v.portal_open = wifi->portalOpen();
+  bool user_portal = wifi->portalReason() == comfoair::NetPolicy::REASON_USER;
+  v.portal_can_stop = user_portal;
+  if (user_portal) v.portal_minutes_left = (uint16_t)((wifi->portalSecondsLeft() + 59) / 60);
+  snprintf(v.ap_name, sizeof(v.ap_name), "%s", wifi->apName());
+  snprintf(v.ap_pass, sizeof(v.ap_pass), "%s", wifi->apPassword());
+  wifi->apAddress(v.portal_addr, sizeof(v.portal_addr));
+  v.client_mode = comfoair::clientMode();
+  comfoair::timesrc::Source src = timeMgr ? timeMgr->source() : comfoair::timesrc::NONE;
+  v.time_source = src == comfoair::timesrc::NET  ? GUI_NET_TIME_INTERNET
+                : src == comfoair::timesrc::UNIT ? GUI_NET_TIME_UNIT
+                                                 : GUI_NET_TIME_NONE;
+  GUI_update_network_view(&v);
 }
 
 // ============================================================================
@@ -694,6 +792,13 @@ void setup() {
   // This configures ALL pins (I2C, CAN, Touch) based on detected hardware
   // ========================================================================
   initBoardConfig();
+
+  // Settings (secrets.h / built-in values, then NVS) before any subsystem
+  comfoair::configLoad(hasDisplay());
+  comfoair::topic::setPrefix(comfoair::config().mqtt_prefix);
+  if (comfoair::clientMode()) {
+    buildMainScreenTopics();
+  }
   
   // ========================================================================
   // STEP 2: CONDITIONAL DISPLAY INITIALIZATION
@@ -1029,30 +1134,36 @@ void setup() {
   wifi = new comfoair::WiFi();
   ota = new comfoair::OTA();
   timeMgr = new comfoair::TimeManager();
+  timeMgr->setWiFi(wifi);
   sensorData = new comfoair::SensorDataManager();
   filterData = new comfoair::FilterDataManager();
   controlMgr = new comfoair::ControlManager();
   errorData = new comfoair::ErrorDataManager();
   screenMgr = new comfoair::ScreenManager();
   fanData = new comfoair::FanDataManager();
+  portal = new comfoair::Portal();
   
-  // Initialize MQTT if enabled
-  #if MQTT_ENABLED
+  // MQTT if switched on (configSanitize() switches it on in client mode) and a
+  // server is set
+  bool mqtt_wanted = comfoair::config().mqtt_on;
+  if (mqtt_wanted && comfoair::config().mqtt_host[0]) {
     mqtt = new comfoair::MQTT();
-  #endif
+  } else if (mqtt_wanted) {
+    Serial.println("MQTT: no server set - MQTT not started");
+  }
   
   // ========================================================================
   // TIME MANAGER CONFIGURATION (Remote Client vs Normal Mode)
   // ========================================================================
-  #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+  if (comfoair::clientMode()) {
     // In remote client mode: NTP only (no device time sync via CAN)
     Serial.println("⚠️  REMOTE CLIENT MODE: NTP time only (no CAN time sync)");
-  #else
+  } else {
     // In normal mode: NTP + device time sync via CAN
     // CRITICAL: Link TimeManager to ComfoAir for time sync
     timeMgr->setComfoAir(comfo);
     comfo->setTimeManager(timeMgr);
-  #endif
+  }
   
   // Link data managers to ComfoAir (for CAN → display routing in normal mode)
   comfo->setSensorDataManager(sensorData);
@@ -1065,24 +1176,24 @@ void setup() {
   controlMgr->setComfoAir(comfo);
 
   // Link MQTT to control manager for remote client mode
-  #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+  if (comfoair::clientMode()) {
     if (mqtt) {
       controlMgr->setMQTT(mqtt);
       Serial.println("ControlManager: MQTT linked for remote command sending");
     }
-  #endif
+  }
   
   // Initialize managers
   // Note: In headless bridge mode, we still need sensorData for MQTT data storage,
   // but it must not call any LVGL display functions
   
-  #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+  if (comfoair::clientMode()) {
     // Remote client mode: Needs sensorData/filterData for MQTT data, but no display
     Serial.println("📊 Initializing data managers for MQTT (no display updates)");
     // TODO: These managers need a hasDisplay() check in their code to skip LVGL calls
     // For now, skip them to prevent crashes - data will come via MQTT directly
     Serial.println("⚠️  Manager setup skipped - will receive data via MQTT subscriptions");
-  #else
+  } else {
     // Normal mode: Full manager initialization with display updates
     if (hasDisplay()) {
       sensorData->setup();
@@ -1092,7 +1203,7 @@ void setup() {
     } else {
       Serial.println("⚠️  Display-dependent managers skipped (headless mode)");
     }
-  #endif
+  }
   
   // Control manager works in both modes (sends commands, doesn't update display directly)
   controlMgr->setup();
@@ -1109,25 +1220,28 @@ void setup() {
     screenMgr->begin(nullptr, nullptr);
   }
   
-  // Start WiFi connection (non-blocking, max 20 sec)
-  Serial.println("\n📡 STARTING WIFI CONNECTION");
-  #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
-    Serial.println("   Mode: REMOTE_CLIENT_MODE (Bridge)");
-  #else
-    Serial.println("   Mode: NORMAL_MODE");
-  #endif
+  // Start Wi-Fi (returns at once; joins in the background, see wifi.h)
+  Serial.println("\n📡 STARTING WIFI");
+  if (comfoair::clientMode()) {
+    Serial.println("   Mode: remote client");
+  } else {
+    Serial.println("   Mode: bridge");
+  }
   
   // Small delay to let peripherals settle after I2C init
   // Critical for reliability - I2C and WiFi share system resources
   delay(200);  // 200ms ensures stable peripheral state
   
-  Serial.println("   Calling wifi->setup()...");
   wifi->setup();
-  Serial.printf("   WiFi setup complete. Connected: %s\n", wifi->isConnected() ? "YES" : "NO");
   Serial.println("");
+  // Setup portal: its routes go onto the web server in ota->setup()
+  portal->begin(wifi, mqtt, timeMgr, screenMgr);
   
-  // Only initialize network-dependent services if WiFi connected
-  if (wifi->isConnected()) {
+  // Services do not depend on Wi-Fi at boot: MQTT only stores its settings
+  // and subscriptions here (it connects from loop() once the station is
+  // connected), the CAN bus does not need the network. The web server needs
+  // the network stack: started from loop().
+  {
     // MQTT setup (required in remote client mode, optional otherwise)
     if (mqtt) {
       mqtt->setup();
@@ -1136,36 +1250,38 @@ void setup() {
       // ========================================================================
       // MQTT DATA SUBSCRIPTIONS (Remote Client Mode)
       // ========================================================================
-      #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+      if (comfoair::clientMode()) {
         Serial.println("Setting up MQTT subscriptions for sensor data...");
+        // Topic of each subscription; subscribeTo() copies it
+        char t[comfoair::topic::SIZE];
         
         // Subscribe to sensor data from bridge. Each message is logged once
         // by the MQTT wrapper ("MQTT rx <topic> = <value>").
-        mqtt->subscribeTo(MQTT_PREFIX "/extract_air_temp", [](char const * _1, uint8_t const * _2, int _3) {
+        mqtt->subscribeTo(comfoair::topic::state(t, sizeof(t), "extract_air_temp"), [](char const * _1, uint8_t const * _2, int _3) {
           if (sensorData) sensorData->updateInsideTemp(atof((char*)_2));
           if (fanData) fanData->onValue("extract_air_temp", (const char*)_2);
         });
         
-        mqtt->subscribeTo(MQTT_PREFIX "/outdoor_air_temp", [](char const * _1, uint8_t const * _2, int _3) {
+        mqtt->subscribeTo(comfoair::topic::state(t, sizeof(t), "outdoor_air_temp"), [](char const * _1, uint8_t const * _2, int _3) {
           if (sensorData) sensorData->updateOutsideTemp(atof((char*)_2));
           if (fanData) fanData->onValue("outdoor_air_temp", (const char*)_2);
         });
         
-        mqtt->subscribeTo(MQTT_PREFIX "/extract_air_humidity", [](char const * _1, uint8_t const * _2, int _3) {
+        mqtt->subscribeTo(comfoair::topic::state(t, sizeof(t), "extract_air_humidity"), [](char const * _1, uint8_t const * _2, int _3) {
           if (sensorData) sensorData->updateInsideHumidity(atof((char*)_2));
         });
         
-        mqtt->subscribeTo(MQTT_PREFIX "/outdoor_air_humidity", [](char const * _1, uint8_t const * _2, int _3) {
+        mqtt->subscribeTo(comfoair::topic::state(t, sizeof(t), "outdoor_air_humidity"), [](char const * _1, uint8_t const * _2, int _3) {
           if (sensorData) sensorData->updateOutsideHumidity(atof((char*)_2));
         });
         
-        mqtt->subscribeTo(MQTT_PREFIX "/remaining_days_filter_replacement", [](char const * _1, uint8_t const * _2, int _3) {
+        mqtt->subscribeTo(comfoair::topic::state(t, sizeof(t), "remaining_days_filter_replacement"), [](char const * _1, uint8_t const * _2, int _3) {
           if (filterData) filterData->updateFilterDays(atoi((char*)_2));
         });
         
         // Fan speed: also the feed guard's sign of life. An empty or other
         // payload (a cleared retained topic) is not a speed and is ignored.
-        mqtt->subscribeTo(MQTT_PREFIX "/fan_speed", [](char const * _1, uint8_t const * _2, int _3) {
+        mqtt->subscribeTo(comfoair::topic::state(t, sizeof(t), "fan_speed"), [](char const * _1, uint8_t const * _2, int _3) {
           syncFeedGuardConnection();
           feedGuard.onFanSpeed(millis());
           if (!controlMgr || _3 < 1 || _2[0] < '0' || _2[0] > '3') return;
@@ -1179,7 +1295,7 @@ void setup() {
           }
         });
         
-        mqtt->subscribeTo(MQTT_PREFIX "/temp_profile", [](char const * _1, uint8_t const * _2, int _3) {
+        mqtt->subscribeTo(comfoair::topic::state(t, sizeof(t), "temp_profile"), [](char const * _1, uint8_t const * _2, int _3) {
           if (controlMgr) {
             uint8_t profile = 0;
             if (strcmp((char*)_2, "cold") == 0) profile = 1;
@@ -1190,7 +1306,7 @@ void setup() {
 
         // Unit's ventilation mode (PDO 56, retained by the bridge): manual or
         // auto. Drives the AUTO / MANUAL button.
-        mqtt->subscribeTo(MQTT_PREFIX "/ventilation_mode", [](char const * _1, uint8_t const * _2, int _3) {
+        mqtt->subscribeTo(comfoair::topic::state(t, sizeof(t), "ventilation_mode"), [](char const * _1, uint8_t const * _2, int _3) {
           if (controlMgr && _3 > 0) {
             int8_t flag = comfoair::ModeCommand::manualFlagFromName((char*)_2);
             if (flag != comfoair::ModeCommand::FLAG_UNKNOWN) {
@@ -1207,7 +1323,7 @@ void setup() {
         // Unit's operating mode (PDO 49, retained by the bridge): the active
         // preset timer. Tells whether the unit follows the schedule; drives the
         // button only with a bridge that does not publish ventilation_mode.
-        mqtt->subscribeTo(MQTT_PREFIX "/operating_mode", [](char const * _1, uint8_t const * _2, int _3) {
+        mqtt->subscribeTo(comfoair::topic::state(t, sizeof(t), "operating_mode"), [](char const * _1, uint8_t const * _2, int _3) {
           if (controlMgr && _3 > 0) {
             controlMgr->updateOperatingModeFromCAN(comfoair::ModeCommand::modeFromName((char*)_2));
           }
@@ -1219,39 +1335,39 @@ void setup() {
         // Subscribed only while the PERFORMANCE page is shown (applyPageChange()),
         // not logged (several messages a second).
         {
-          static const char* const fan_topics[] = {
-            MQTT_PREFIX "/supply_fan_duty",
-            MQTT_PREFIX "/exhaust_fan_duty",
-            MQTT_PREFIX "/supply_fan_flow",
-            MQTT_PREFIX "/exhaust_fan_flow",
-            MQTT_PREFIX "/supply_fan_speed",
-            MQTT_PREFIX "/exhaust_fan_speed",
-            MQTT_PREFIX "/power_consumption_current",
-            MQTT_PREFIX "/bypass_state",
-            MQTT_PREFIX "/post_heater_temp_after",
-            MQTT_PREFIX "/ah_actual",
-            MQTT_PREFIX "/power_consumption_ytd",
-            MQTT_PREFIX "/ah_ytd",
+          static const char* const fan_names[] = {
+            "supply_fan_duty",
+            "exhaust_fan_duty",
+            "supply_fan_flow",
+            "exhaust_fan_flow",
+            "supply_fan_speed",
+            "exhaust_fan_speed",
+            "power_consumption_current",
+            "bypass_state",
+            "post_heater_temp_after",
+            "ah_actual",
+            "power_consumption_ytd",
+            "ah_ytd",
           };
-          for (size_t i = 0; i < sizeof(fan_topics) / sizeof(fan_topics[0]); i++) {
-            mqtt->subscribeTo(fan_topics[i], [](char const * _1, uint8_t const * _2, int _3) {
+          for (size_t i = 0; i < sizeof(fan_names) / sizeof(fan_names[0]); i++) {
+            mqtt->subscribeTo(comfoair::topic::state(t, sizeof(t), fan_names[i]), [](char const * _1, uint8_t const * _2, int _3) {
               if (!fanData || _3 <= 0) return;
-              const size_t prefix_len = sizeof(MQTT_PREFIX "/") - 1;
-              if (strncmp(_1, MQTT_PREFIX "/", prefix_len) != 0) return;
-              fanData->onValue(_1 + prefix_len, (const char*)_2);
+              const char* name = comfoair::topic::nameOf(_1);
+              if (!name) return;
+              fanData->onValue(name, (const char*)_2);
             }, comfoair::MQTT::GROUP_PERFORMANCE, true);
           }
         }
 
         // Subscribe to error/alarm messages
-        mqtt->subscribeTo(MQTT_PREFIX "/error_overheating", [](char const * _1, uint8_t const * _2, int _3) {
+        mqtt->subscribeTo(comfoair::topic::state(t, sizeof(t), "error_overheating"), [](char const * _1, uint8_t const * _2, int _3) {
           if (errorData) {
             bool active = (strcmp((char*)_2, "ACTIVE") == 0);
             errorData->updateErrorOverheating(active);
           }
         });
         
-        mqtt->subscribeTo(MQTT_PREFIX "/alarm_filter", [](char const * _1, uint8_t const * _2, int _3) {
+        mqtt->subscribeTo(comfoair::topic::state(t, sizeof(t), "alarm_filter"), [](char const * _1, uint8_t const * _2, int _3) {
           if (errorData) {
             bool active = (strcmp((char*)_2, "REPLACE") == 0 || strcmp((char*)_2, "ACTIVE") == 0);
             errorData->updateAlarmFilter(active);
@@ -1259,16 +1375,16 @@ void setup() {
         });
         
         Serial.println("MQTT sensor data subscriptions complete");
-      #endif
+      }
       // ========================================================================
     }
     
     // ============================================================================
     // CAN BUS INITIALIZATION (only in non-remote client mode)
     // ============================================================================
-    #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+    if (comfoair::clientMode()) {
       Serial.println("CAN bus initialization SKIPPED (Remote Client Mode)");
-    #else
+    } else {
       // Initialize CAN bus with MQTT subscriptions if available
       if (mqtt) {
         Serial.println("MQTT ready - initializing CAN bus with MQTT subscriptions");
@@ -1276,27 +1392,13 @@ void setup() {
         Serial.println("MQTT disabled - initializing CAN bus without MQTT subscriptions");
       }
       comfo->setup();
-    #endif
-    
-    ota->setup();
-    
-    // TimeManager setup - always needed for NTP time display
-    // In remote client mode: NTP only (no device time sync)
-    // In normal mode: NTP + device time sync via CAN
-    if (timeMgr) {
-      timeMgr->setup();  // This will sync NTP time (and device time if not in remote mode)
     }
     
-  } else {
-    Serial.println("No WiFi connection");
-    
-    #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
-      Serial.println("CRITICAL: Remote Client Mode requires WiFi connection!");
-      Serial.println("Device will not function without MQTT connectivity");
-    #else
-      Serial.println("Initializing CAN bus without MQTT subscriptions");
-      comfo->setup();
-    #endif
+    // Time zone now; internet time once the station is connected, the
+    // unit's clock (bridge) from about 10 s after boot. Never waits.
+    if (timeMgr) {
+      timeMgr->setup();
+    }
   }
 
   Serial.println("\n=== System Ready ===");
@@ -1330,6 +1432,7 @@ void loop() {
     GUI_process_navigation();
     applyPageChange();   // remote client: performance topics on / off
     updateDeviceInfo();
+    updateNetworkScreen();   // NETWORK page: its requests, then what it shows
     
     // ✅ PRIORITY 2: Process display refreshes (instant for button presses)
     GUI_process_display_refresh();
@@ -1364,12 +1467,12 @@ void loop() {
   // ============================================================================
   // CAN PROCESSING (only in non-remote client mode)
   // ============================================================================
-  #if !defined(REMOTE_CLIENT_MODE) || !REMOTE_CLIENT_MODE
+  if (!comfoair::clientMode()) {
     // No throttle — comfo->loop() drains all queued RX frames in a while loop.
     // The old 10ms throttle let the 32-frame TWAI RX queue overflow during
     // LVGL redraws (10-50ms), dropping CAN frames from the MVHR.
     if (comfo) comfo->loop();
-  #endif
+  }
   
   // ✅ PRIORITY 5: Manager loops (these handle batched updates)
   // Display-dependent managers only run if display exists
@@ -1384,21 +1487,34 @@ void loop() {
   // ✅ PRIORITY 6: Network services (lower priority)
   if (wifi) wifi->loop();
   
-  // Only process network services if WiFi is connected
+  // Web log / update page: needs the network stack, which exists only once
+  // the Wi-Fi driver was started; started the first time the station has an
+  // address or the setup access point is up, then served while the radio is on
+  // (with the setup portal's routes, see portal.h)
+  static bool ota_started = false;
+  if (ota && wifi && !ota_started && wifi->networkUp()) {
+    ota->setup(portal);
+    ota_started = true;
+    Serial.println("Web log / update page started");
+  }
+  if (ota && wifi && ota_started && wifi->radioOn()) ota->loop();
+  // Setup portal: captive DNS while the access point is open, and what a
+  // request asked for after its answer (apply, join test, restart)
+  if (portal) portal->loop();
+
+  // MQTT only while the station is connected
   if (wifi && wifi->isConnected()) {
     // MQTT loop (critical in remote client mode)
     if (mqtt) mqtt->loop();
 
-    #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+    if (comfoair::clientMode()) {
       runFeedGuard();   // re-read the main screen's retained values every 60 s
       requestPerformanceValues();   // PERFORMANCE page opened, or reconnected while shown
-    #endif
-    
-    if (ota) ota->loop();
-    
-    // TimeManager loop - always needed for time display updates
-    if (timeMgr) timeMgr->loop();
+    }
   }
+
+  // Clock: internet time or the unit's clock, also without Wi-Fi
+  if (timeMgr) timeMgr->loop();
   
   // Small delay to allow other tasks
   delay(1);

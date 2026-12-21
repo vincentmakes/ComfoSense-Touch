@@ -1,0 +1,281 @@
+// Stand-in for the device's web server, for looking at and testing the setup
+// page without a device. Plain node, no npm.
+//
+//   node portal/tools/mock_device.mjs [--port 8080] [--scenario first|home|box]
+//
+// Serves the page of src/portal/portal_page.h (the bytes the firmware serves)
+// at /setup and the HTTP API of portal/README.md with state in memory.
+// Test-only routes (not on the device):
+//   POST /__test/scenario  {"name":"first|home|box", ...options}  start again
+//   POST /__test/down      {"mode":"drop"|"hang"|false}            stop / start answering
+//   GET  /__test/log       requests seen, settings stored (passwords included)
+// Options: rev ("Rev 3" / "Rev 4", screen boards), restart_on_save (every save needs a restart), vanish_after_join
+// (stops answering once a join starts), reject (field names a save answers
+// 400 with), join_ms, scan_ms, restart_ms, nets, prefix (the stored MQTT prefix).
+// A join fails when the Wi-Fi password starts with "wrong".
+import http from "node:http";
+import fs from "node:fs";
+import path from "node:path";
+import zlib from "node:zlib";
+import { fileURLToPath } from "node:url";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+const HEADER = path.join(ROOT, "src", "portal", "portal_page.h");
+
+// The gzip bytes of the firmware's header
+export function pageBytes() {
+  const text = fs.readFileSync(HEADER, "utf8");
+  const body = text.match(/PORTAL_PAGE_GZ\[\] PROGMEM = \{([^}]*)\};/);
+  if (!body) throw new Error("cannot read " + HEADER);
+  return Buffer.from(body[1].match(/0x[0-9a-fA-F]{2}/g).map((x) => parseInt(x, 16)));
+}
+
+const NETS = [["MyHome", -52, true], ["MyHome-Guest", -58, true], ["Garage", -71, true], ["FRITZ!Box 7590", -80, true], ["Cafe open", -84, false]];
+
+function defaults(screen) {
+  return {
+    wifi_on: true, ssid: "", wifi_pass: "", mode: "bridge", mqtt_on: true, mqtt_host: "", mqtt_port: 1883,
+    mqtt_user: "", mqtt_pass: "", mqtt_prefix: "comfoair", tz: "CET-1CEST,M3.5.0,M10.5.0/3", lang: "en",
+    dim_on: screen, brightness: 60, night_on: false, night_start: 1320, night_end: 360, night_always: false,
+    wake_s: 30, filter_days: 21,
+  };
+}
+
+function scenario(name, opts) {
+  const s = {
+    name, opts: Object.assign({ join_ms: 1500, scan_ms: 1200, restart_ms: 2000, nets: NETS, reject: [] }, opts || {}),
+    fw: "2.0.0", screen: name !== "box", rev: name === "box" ? "" : "Rev 4", configured: false, ap: true,
+    wifi_joined: false, ip: "", rssi: 0, mqtt_ok: false, time: "unit", c: defaults(name !== "box"),
+    scanUntil: 0, scanned: false, join: null, downUntil: 0, down: false, restarts: 0, erased: 0, owed: false,
+  };
+  if (opts && opts.prefix) s.c.mqtt_prefix = opts.prefix;
+  if (opts && opts.rev && s.screen) s.rev = opts.rev;   // "Rev 3" or "Rev 4", as the device sends it
+  if (name === "home") {
+    Object.assign(s, { configured: true, ap: false, wifi_joined: true, ip: "192.168.1.42", rssi: -55, mqtt_ok: true, time: "net" });
+    Object.assign(s.c, { ssid: "MyHome", wifi_pass: "home-secret-1", mqtt_host: "192.168.1.10", mqtt_user: "ha",
+                         mqtt_pass: "mqtt-secret-1", lang: "de", night_on: true });
+    if (opts && opts.prefix) s.c.mqtt_prefix = opts.prefix;
+  }
+  return s;
+}
+
+// The device's rules: applyForm() of src/portal/portal_logic.h (checks of
+// src/config/device_config.h). A missing field keeps the old value; fields
+// of a switched-off group (Wi-Fi, MQTT, night mode, dimming off) are stored
+// if valid, else the old value is kept, never an error. Lengths in bytes.
+const FIELDS = ["wifi_on", "ssid", "wifi_pass", "mode", "mqtt_on", "mqtt_host", "mqtt_port", "mqtt_user", "mqtt_pass",
+                "mqtt_prefix", "tz", "lang", "dim_on", "brightness", "night_on", "night_start", "night_end", "night_always",
+                "wake_s", "filter_days"];
+const intIn = (v, lo, hi) => /^\d{1,7}$/.test(v) && Number(v) >= lo && Number(v) <= hi;
+const bytes = (v) => Buffer.byteLength(v, "utf8");
+const ascii = (v, max) => new RegExp(`^[!-~]{1,${max}}$`).test(v);
+const passOk = (v) => (bytes(v) >= 8 && bytes(v) <= 63) || /^[0-9A-Fa-f]{64}$/.test(v);
+const windowOk = (a, b) => a !== b;
+
+function applyForm(s, f) {
+  const old = s.c, c = Object.assign({}, old), e = new Set();
+  const has = (k) => k in f;
+  const bool = (k, cur) => (!has(k) ? cur : f[k] === "1" ? true : f[k] === "0" ? false : (e.add(k), cur));
+  const whole = (k, lo, hi, cur, checked) => {
+    if (!has(k)) return cur;
+    if (intIn(f[k], lo, hi)) return Number(f[k]);
+    if (checked) e.add(k);
+    return cur;
+  };
+  const text = (k, valid, checked) => {
+    if (has(k) && valid(f[k])) c[k] = f[k];
+    else if (has(k) && checked) e.add(k);
+  };
+
+  if (has("mode")) {
+    if (f.mode === "bridge") c.mode = "bridge";
+    else if (f.mode === "client" && s.screen) c.mode = "client";
+    else e.add("mode");
+  }
+  if (!s.screen) c.mode = "bridge";
+  if (s.screen) c.wifi_on = bool("wifi_on", c.wifi_on);
+  if (!s.screen || c.mode === "client") c.wifi_on = true;
+
+  const ssidOk = (v) => bytes(v) >= 1 && bytes(v) <= 32;
+  if (has("ssid") && ssidOk(f.ssid)) c.ssid = f.ssid;
+  else if (c.wifi_on && (has("ssid") || !ssidOk(c.ssid))) e.add("ssid");
+  // Passwords: empty with the same network keeps it, with another network = open network
+  const same = c.ssid === old.ssid;
+  let passSent = false;
+  if (has("wifi_pass") && f.wifi_pass !== "") {
+    if (passOk(f.wifi_pass)) { c.wifi_pass = f.wifi_pass; passSent = true; }
+    else if (c.wifi_on) e.add("wifi_pass");
+    else if (!same) c.wifi_pass = "";
+  } else if (has("wifi_pass") && !same) c.wifi_pass = "";
+
+  c.mqtt_on = bool("mqtt_on", c.mqtt_on);
+  if (c.mode === "client") c.mqtt_on = true;
+  const mq = c.mqtt_on;
+  text("mqtt_host", (v) => ascii(v, 63), mq);
+  if (mq && !e.has("mqtt_host") && !ascii(c.mqtt_host, 63)) e.add("mqtt_host");
+  c.mqtt_port = whole("mqtt_port", 1, 65535, c.mqtt_port, mq);
+  text("mqtt_user", (v) => bytes(v) <= 63, mq);
+  // Empty MQTT password keeps it while there is a user; no user = no login
+  if (c.mqtt_user === "") c.mqtt_pass = "";
+  else if (has("mqtt_pass") && f.mqtt_pass !== "") {
+    if (bytes(f.mqtt_pass) <= 63) c.mqtt_pass = f.mqtt_pass;
+    else if (mq) e.add("mqtt_pass");
+  }
+  text("mqtt_prefix", (v) => ascii(v, 32) && !/[+#]/.test(v), mq);
+  if (has("tz")) { if (ascii(f.tz, 47)) c.tz = f.tz; else e.add("tz"); }
+
+  if (s.screen) {
+    if (has("lang")) { if (["en", "de", "fr", "it", "nl", "es"].includes(f.lang)) c.lang = f.lang; else e.add("lang"); }
+    c.dim_on = bool("dim_on", c.dim_on);
+    c.brightness = whole("brightness", 5, 100, c.brightness, c.dim_on);
+    c.night_on = bool("night_on", c.night_on);
+    c.night_always = bool("night_always", c.night_always);
+    const night = c.night_on;
+    const time = (k) => (has(k) && !(intIn(f[k], 0, 1439) && Number(f[k]) % 30 === 0) ? (night && e.add(k), null) : has(k) ? Number(f[k]) : c[k]);
+    const start = time("night_start"), end = time("night_end");
+    if (start !== null && end !== null && (has("night_start") || has("night_end"))) {
+      if (windowOk(start, end)) { c.night_start = start; c.night_end = end; }
+      else if (night && !c.night_always) { e.add("night_start"); e.add("night_end"); }
+    }
+    c.wake_s = whole("wake_s", 5, 3600, c.wake_s, night);
+    c.filter_days = whole("filter_days", 0, 365, c.filter_days, true);
+  }
+  for (const k of s.opts.reject) e.add(k);
+  const errors = FIELDS.filter((k) => e.has(k));
+  // restart: what the device reads only at boot (configNeedsRestart())
+  const restart = !!s.opts.restart_on_save || ["mode", "mqtt_on", "mqtt_host", "mqtt_port", "mqtt_user", "mqtt_pass",
+    "mqtt_prefix", "dim_on"].some((k) => c[k] !== old[k]);
+  const join = c.wifi_on && c.ssid !== "" && (c.ssid !== old.ssid || passSent || !s.wifi_joined);
+  const needed = restart || s.owed;
+  return { errors, c, join, restart: needed && !join, owe: needed && join };
+}
+
+function publicState(s) {
+  const c = Object.assign({}, s.c);
+  c.wifi_pass_set = c.wifi_pass !== ""; c.mqtt_pass_set = c.mqtt_pass !== "";
+  delete c.wifi_pass; delete c.mqtt_pass;
+  for (const k of ["night_start", "night_end", "brightness", "wake_s", "filter_days", "mqtt_port"]) c[k] = Number(c[k]);
+  return { fw: s.fw, screen: s.screen, rev: s.rev, configured: s.configured, ap: s.ap, wifi_joined: s.wifi_joined,
+           ip: s.wifi_joined ? s.ip : "", rssi: s.wifi_joined ? s.rssi : 0, mqtt_ok: s.mqtt_ok, time: s.time, c };
+}
+
+export function startMock({ port = 0, name = "first", opts = {}, quiet = true } = {}) {
+  const gz = pageBytes();
+  let s = scenario(name, opts);
+  const log = [];
+  const hanging = new Set();
+
+  const send = (res, code, obj) => {
+    const b = Buffer.from(JSON.stringify(obj));
+    res.writeHead(code, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "Content-Length": b.length });
+    res.end(b);
+  };
+  const restartSoon = () => { setTimeout(() => { s.downUntil = Date.now() + s.opts.restart_ms; s.restarts++; }, 1500); };
+  // A restart owed by a save waits for its join test: 5 s after OK, at once
+  // after a failure while the setup Wi-Fi is closed (owedRestartDue())
+  const owedRestart = (ms) => { s.owed = false; setTimeout(() => { s.downUntil = Date.now() + s.opts.restart_ms; s.restarts++; }, ms); };
+  const joinState = () => {
+    const j = s.join;
+    if (!j) return { state: "idle", ip: "" };
+    if (Date.now() < j.until) return { state: "trying", ip: "" };
+    if (j.fail) { if (s.owed && !s.ap) owedRestart(0); return { state: "failed", ip: "" }; }
+    s.wifi_joined = true; s.ip = "192.168.1.42"; s.rssi = -55;
+    if (s.owed) owedRestart(5000);
+    return { state: "ok", ip: s.ip };
+  };
+
+  const server = http.createServer((req, res) => {
+    const chunks = [];
+    req.on("data", (d) => chunks.push(d));
+    req.on("end", () => {
+      const body = Buffer.concat(chunks).toString("utf8");
+      const url = new URL(req.url, "http://device");
+      const p = url.pathname;
+      log.push({ method: req.method, path: p, headers: req.headers, body, at: Date.now() });
+      if (!quiet) console.log(req.method, req.url);
+
+      if (p.startsWith("/__test/")) {
+        const j = body ? JSON.parse(body) : {};
+        if (p === "/__test/scenario" && req.method === "POST") {
+          const { name: n, ...o } = j;
+          s = scenario(n || "first", o); log.length = 0;
+          return send(res, 200, { ok: true });
+        }
+        if (p === "/__test/down" && req.method === "POST") {
+          s.down = j.mode || false;
+          if (!s.down) { for (const r of hanging) r.destroy(); hanging.clear(); }
+          return send(res, 200, { ok: true });
+        }
+        if (p === "/__test/log") return send(res, 200, { requests: log, stored: s.c, restarts: s.restarts, erased: s.erased });
+        return send(res, 404, { ok: false });
+      }
+
+      // Not answering: restarting, gone to another network, or told so by a test
+      const down = s.down || (Date.now() < s.downUntil ? "drop" : false);
+      if (down === "drop") return req.socket.destroy();
+      if (down === "hang") { hanging.add(req.socket); req.socket.on("close", () => hanging.delete(req.socket)); return; }
+
+      if (req.method === "POST" && req.headers["x-requested-with"] !== "ComfoSense") {
+        res.writeHead(403, { "Content-Type": "text/plain" }); return res.end("Forbidden");
+      }
+      if (req.method === "GET" && p === "/setup") {
+        res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Content-Encoding": "gzip", "Cache-Control": "no-store", "Content-Length": gz.length });
+        return res.end(gz);
+      }
+      if (req.method === "GET" && p === "/") {
+        // Reached over the setup Wi-Fi without ?log: the device sends it to /setup
+        if (s.ap && !url.searchParams.has("log")) {
+          res.writeHead(302, { "Location": "/setup", "Cache-Control": "no-store" }); return res.end();
+        }
+        // The device's existing web log / firmware update page
+        res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+        return res.end("<!DOCTYPE html><title>Web log</title><h1 id=\"weblog\">Web log</h1>");
+      }
+      if (req.method === "GET" && p === "/api/state") return send(res, 200, publicState(s));
+      if (p === "/api/scan" && req.method === "POST") {
+        // No scan during a join test (the device refuses it: empty list)
+        const joining = s.join && Date.now() < s.join.until;
+        s.scanUntil = joining ? 0 : Date.now() + s.opts.scan_ms; s.scanned = true; s.scanNets = joining ? [] : s.opts.nets;
+        return send(res, 200, { ok: true });
+      }
+      if (p === "/api/scan" && req.method === "GET") {
+        if (Date.now() < s.scanUntil) return send(res, 200, { scanning: true });
+        return send(res, 200, { scanning: false, nets: s.scanned ? s.scanNets : [] });
+      }
+      if (p === "/api/save" && req.method === "POST") {
+        if (!/^application\/x-www-form-urlencoded/.test(req.headers["content-type"] || "")) return send(res, 400, { ok: false, errors: [] });
+        const f = Object.fromEntries(new URLSearchParams(body));
+        const r = applyForm(s, f);
+        if (r.errors.length) return send(res, 400, { ok: false, errors: r.errors });
+        s.c = r.c; s.configured = true; s.owed = r.owe;
+        if (r.restart) restartSoon();
+        if (r.join) {
+          s.join = { until: Date.now() + s.opts.join_ms, fail: s.c.wifi_pass.startsWith("wrong") };
+          s.wifi_joined = false;
+          if (s.opts.vanish_after_join) setTimeout(() => { s.down = "drop"; }, 50);
+        }
+        return send(res, 200, { ok: true, restart: r.restart, join: r.join });
+      }
+      if (p === "/api/join" && req.method === "GET") return send(res, 200, joinState());
+      if (p === "/api/restart" && req.method === "POST") { restartSoon(); return send(res, 200, { ok: true }); }
+      if (p === "/api/erase" && req.method === "POST") {
+        const opts0 = s.opts, n = s.screen ? "first" : "box", erased = s.erased + 1;
+        s = scenario(n, opts0); s.erased = erased; restartSoon();
+        return send(res, 200, { ok: true });
+      }
+      res.writeHead(404, { "Content-Type": "text/plain" }); res.end("Not found");
+    });
+  });
+  return new Promise((resolve) => server.listen(port, "127.0.0.1", () => {
+    resolve({ server, port: server.address().port, close: () => new Promise((r) => { for (const x of hanging) x.destroy(); server.closeAllConnections(); server.close(r); }) });
+  }));
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
+  const name = arg("--scenario", "first");
+  if (!["first", "home", "box"].includes(name)) { console.error("scenario: first, home or box"); process.exit(2); }
+  startMock({ port: Number(arg("--port", 8080)), name, quiet: false }).then(({ port }) => {
+    console.log(`mock device (${name}) at http://127.0.0.1:${port}/setup`);
+  });
+}

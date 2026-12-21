@@ -4,9 +4,14 @@
 #include <Arduino.h>
 
 namespace comfoair {
+  class Portal;
+
   class OTA {
     public:
-      void setup();
+      // The web server (port 80): web log, firmware update and the setup
+      // portal's routes (portal->setup()), then begin(). Once, from loop(),
+      // when the network stack exists.
+      void setup(Portal* portal);
       void loop();
       
       // Serial logging buffer

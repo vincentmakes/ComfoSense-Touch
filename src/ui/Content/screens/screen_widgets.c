@@ -3,7 +3,7 @@
 #include <stdio.h>
 
 // ============================================================================
-// Building blocks shared by the performance and settings screens
+// Building blocks shared by the performance, settings and network screens
 // ============================================================================
 
 lv_obj_t* GUI_create_box(lv_obj_t* parent, int32_t x, int32_t y, int32_t w, int32_t h,
@@ -45,6 +45,38 @@ lv_obj_t* GUI_create_label_tr(lv_obj_t* parent, const lv_font_t* font, lv_color_
     return label;
 }
 
+lv_obj_t* GUI_create_switch(lv_obj_t* parent, int32_t x, int32_t y) {
+    lv_obj_t* sw = lv_switch_create(parent);
+    lv_obj_set_size(sw, GUI_SWITCH_W, GUI_SWITCH_H);
+    lv_obj_set_pos(sw, x, y);
+    // The theme gives the switch a 120 ms knob animation: nothing drives the
+    // LVGL tick here, so it would only play during the next page slide
+    lv_obj_set_style_anim_duration(sw, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_color(sw, GUI_COLOR_TRACK, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_opa(sw, LV_OPA_COVER, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_color(sw, GUI_COLOR_TRACK, LV_PART_INDICATOR | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_color(sw, GUI_COLOR_SUPPLY, LV_PART_INDICATOR | LV_STATE_CHECKED);
+    lv_obj_set_style_bg_opa(sw, LV_OPA_COVER, LV_PART_INDICATOR | LV_STATE_CHECKED);
+    lv_obj_set_style_bg_color(sw, GUI_COLOR_WHITE, LV_PART_KNOB | LV_STATE_DEFAULT);
+    lv_obj_set_style_outline_width(sw, 0, LV_PART_MAIN | LV_STATE_FOCUS_KEY);
+    return sw;
+}
+
+lv_obj_t* GUI_create_pill_button(lv_obj_t* parent, int32_t x, int32_t y, int32_t w, int32_t h, lv_color_t color) {
+    lv_obj_t* button = lv_button_create(parent);
+    lv_obj_remove_flag(button, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_size(button, w, h);
+    lv_obj_set_pos(button, x, y);
+    lv_obj_set_style_radius(button, h / 2, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_color(button, color, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_opa(button, LV_OPA_COVER, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_shadow_width(button, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_pad_all(button, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_transform_width(button, 0, LV_PART_MAIN | LV_STATE_PRESSED);
+    lv_obj_set_style_transform_height(button, 0, LV_PART_MAIN | LV_STATE_PRESSED);
+    return button;
+}
+
 void GUI_create_header(lv_obj_t* screen, GUI_StringId title, int page) {
     lv_obj_t* label = GUI_create_label_tr(screen, &largebold_1, GUI_COLOR_WHITE, title);
     lv_obj_set_pos(label, 20, 16);
@@ -61,7 +93,7 @@ void GUI_create_header(lv_obj_t* screen, GUI_StringId title, int page) {
 // literals (lv_label_set_text_static, nothing from the LVGL pool).
 // ============================================================================
 
-#define GUI_BOUND_TEXTS_MAX   40
+#define GUI_BOUND_TEXTS_MAX   48   // 36 in use: 24 of the first three pages, 12 network
 
 typedef struct {
     lv_obj_t* label;
@@ -91,6 +123,7 @@ void GUI_apply_language(void) {
     }
     GUI_apply_language__screen();
     GUI_apply_language__settings();
+    GUI_apply_language__network();
     GUI_apply_language__mode_button();
     GUI_request_display_refresh();
 }

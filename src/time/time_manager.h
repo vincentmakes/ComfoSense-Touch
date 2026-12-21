@@ -3,49 +3,71 @@
 
 #include <Arduino.h>
 #include "time.h"
+#include "time_source.h"
 
 namespace comfoair {
 
-// Forward declaration
+// Forward declarations
 class ComfoAir;
+class WiFi;
 
+// The clock: internet time (SNTP) or, without it, the ventilation unit's
+// clock (bridge). Never blocks. Rules: time_source.h.
 class TimeManager {
 public:
     TimeManager();
-    void setup();
-    void loop();
+    void setup();      // at boot, without waiting for Wi-Fi: time zone, unit clock timer
+    void loop();       // always (also without Wi-Fi)
     void updateDisplay();
     void setComfoAir(ComfoAir* comfo_ptr);
-    
+    void setWiFi(WiFi* wifi_ptr);
+
     // Callback for when device time is received from CAN bus
     void onDeviceTimeReceived(uint32_t device_seconds);
 
+    // Where the clock comes from now (NETWORK screen); NONE = not set
+    timesrc::Source source();
+
+    // config().tz changed (setup portal): new TZ at once, clock and date
+    // redrawn on the next loop(). loop() context only.
+    void applyTimeZone();
+
 private:
-    bool time_synced;
-    unsigned long last_update;
-    unsigned long last_sync_check;
-    
-    // OPTIMIZED: Display updates every 1 second (fast, no NTP calls)
-    static const unsigned long UPDATE_INTERVAL = 10000; // 10 second
-    
-    // OPTIMIZED: NTP sync every 8 hours instead of every hour
-    static const unsigned long SYNC_CHECK_INTERVAL = 28800000; // 8 hours (8 * 60 * 60 * 1000)
-    
-    static const int TIME_DIFFERENCE_THRESHOLD = 10; // 60 seconds = 1 minute
-    
+    static void onSntpSync(struct timeval* tv);
+    static volatile bool sntp_event;     // set in the SNTP callback (lwIP task)
+
     ComfoAir* comfoair;
+    WiFi* wifi;
+
+    bool sntp_started;
+    bool ntp_valid;          // an SNTP sync in this boot, and the clock not set from the unit since
+    bool prev_sta;
+    bool prev_wifi_on;
+
+    bool unit_known;         // a reading of the unit's clock after 2020-01-01
+    bool unit_asked_once;
+    bool unit_answered;
+    bool unit_ask_now;
     bool waiting_for_device_time;
-    unsigned long device_time_request_timestamp;
-    
-    void syncTime();
-    void checkAndSyncDeviceTime();
-    void setDeviceTime(time_t ntp_time);
-    String getTimeString();
-    
-    // Helper to convert time_t to seconds since 2000-01-01
-    uint32_t timeToDeviceSeconds(time_t unix_time);
-    // Helper to convert device seconds to time_t
-    time_t deviceSecondsToTime(uint32_t device_seconds);
+    bool timeout_logged;
+    unsigned long unit_last_ask;
+
+    timesrc::Source last_source;
+    bool display_due;
+    unsigned long last_update;
+
+    static const unsigned long UPDATE_INTERVAL = 10000;      // clock and date on the screen
+    static const unsigned long DEVICE_TIME_TIMEOUT = 5000;
+    static const int TIME_DIFFERENCE_THRESHOLD = 10;         // unit's clock written when further off (s)
+    static const int ADOPT_THRESHOLD = 2;                    // system clock set from the unit when further off (s)
+
+    bool bridge();
+    bool wifiOn();
+    void startSntp(const char* why);
+    void consumeSntp();
+    void askUnit();
+    void setDeviceTime(time_t utc);
+    int32_t utcOffsetNow(time_t t);
 };
 
 } // namespace comfoair

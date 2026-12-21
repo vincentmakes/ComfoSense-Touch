@@ -1,0 +1,9 @@
+# SETTINGS with dimming not available: the note of the brightness panel
+# (RUNFLAGS="--lang=XX"). It wraps where one line is too long: inside the
+# panel, at most two lines, and the fit check.
+1000 call dim_off
+1000 call goto settings
+1010 shot settings-dim-off.ppm
+1010 maxlines dimnote 2
+1010 fitcheck
+1010 end

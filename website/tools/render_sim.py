@@ -49,7 +49,7 @@ SCREENS = WEBSITE / 'assets' / 'screens'
 OUT_DEFAULT = WEBSITE / 'assets' / 'sim'
 
 LANGS = ['en', 'de', 'fr', 'it', 'nl', 'es']
-PAGES = ['main', 'performance', 'settings']
+PAGES = ['main', 'performance', 'settings', 'network']
 SIZE = 480
 MARGIN = 2          # safety margin around a piece's changing pixels
 ZONE_GROW = 8       # zone around a firmware object in which its changes are looked for
@@ -57,6 +57,7 @@ SLOT_MS = 100       # simulated time per state in a renderer script
 STATES_PER_SCRIPT = 400
 TIMES = list(range(0, 1440, 30))
 BRIGHT = list(range(5, 101))
+PORTAL_MIN = list(range(1, 11))   # "Closes in N min" of a portal opened with START (600 s, rounded up)
 PRESSABLE_MAIN = ['minus', 'plus', 'boost', 'mode', 'profile']
 STEPPERS = ['startMinus', 'startPlus', 'endMinus', 'endPlus']
 # js/sim.js PRESSED_PIECE
@@ -66,7 +67,11 @@ PRESSED_PIECE = {
     'startMinus': lambda s: 'startMinus_p', 'startPlus': lambda s: 'startPlus_p',
     'endMinus': lambda s: 'endMinus_p', 'endPlus': lambda s: 'endPlus_p',
     'lang': lambda s: 'langbtn_p',
+    'setup': lambda s: 'setup_stop_p' if s['portal'] else 'setup_start_p',
+    'msgCancel': lambda s: 'msg_cancel_p', 'msgOff': lambda s: 'msg_off_p',
 }
+# js/sim.js pressable things of the NETWORK page -> the renderer's `coords` name
+PRESS_COORDS = {'setup': 'setupbtn', 'msgCancel': 'msgbtn0', 'msgOff': 'msgbtn1'}
 
 
 class Fail(Exception):
@@ -131,11 +136,18 @@ def diff_box(a, b, zone=None):
 # A state is a dict like js/sim.js `state`, plus page and lang:
 #   page, lang, speed 0..3, boost None | minutes (0 = boost picture without timer),
 #   mode 'auto'|'manual', profile 0..2, list bool, bri 5..100, on bool, start, end
-#   (minutes of the day), pressed None | name (minus, plus, boost, mode, profile,
-#   item0..2, switch, startMinus.., lang, dot0..2, slider)
+#   (minutes of the day), wifi bool (on and connected, or off), portal None |
+#   minutes left 1..10 (START), msg bool ("Turn Wi-Fi off?" shown, Wi-Fi on and
+#   NETWORK page only), pressed None | name (minus, plus, boost, mode, profile,
+#   item0..2, switch, startMinus.., lang, dot0..3, slider, netswitch, setup,
+#   msgCancel, msgOff)
 
 SETTINGS_NAMES = {'brightpanel', 'slider', 'pct', 'nightpanel', 'switch', 'startMinus', 'startPlus', 'endMinus',
-                  'endPlus', 'startTime', 'endTime', 'lang', 'langlabel'}
+                  'endPlus', 'startTime', 'endTime', 'lang', 'langlabel', 'devicepanel'}
+NETWORK_NAMES = {'netswitch', 'setupbtn', 'qrbox', 'qr', 'msgshade', 'msgbox', 'msgbtn0', 'msgbtn1',
+                 'netwifipanel', 'netsetuppanel', 'netoppanel', 'netstatus', 'netcloses', 'nettime'}
+# labels: their width follows the language (not compared across languages, never a zone)
+LABEL_NAMES = {'langlabel', 'netstatus', 'netcloses', 'nettime'}
 
 
 def name_page(name):
@@ -144,6 +156,8 @@ def name_page(name):
         return ('performance', False)
     if name.startswith('settings.') or name in SETTINGS_NAMES:
         return ('settings', False)
+    if name.startswith('network.') or name in NETWORK_NAMES:
+        return ('network', False)
     if name == 'list' or name.startswith('item'):
         return ('main', True)
     return ('main', False)
@@ -242,17 +256,23 @@ class Renderer:
         norm = {re.sub(r'lang \S+ ', '', s) for s in starts}
         if len(norm) != 1:
             raise Fail('the base pictures do not share one state: %s' % sorted(starts))
-        m = re.match(r'^\[state\] fan (\S+) timer (\S+) mode (\S+) profile (\d) list (\d) bri (\d+) night (\d) (\d\d):(\d\d) (\d\d):(\d\d)$',
+        m = re.match(r'^\[state\] fan (\S+) timer (\S+) mode (\S+) profile (\d) list (\d) bri (\d+) night (\d) (\d\d):(\d\d) (\d\d):(\d\d)'
+                     r' wifi (-?\d) net (-?\d) (\d) portal (\d) (\d+) msg (\S+) time (\d)$',
                      norm.pop())
         if not m:
             raise Fail('cannot read the renderer state report')
         fan, timer = m.group(1), m.group(2)
         if fan not in '0123' or timer != '-' or m.group(3) not in ('auto', 'manual') or m.group(5) != '0':
             raise Fail('unexpected start state: %s' % m.group(0))
+        # NETWORK start (js/sim.js): Wi-Fi on and connected (icon at full signal), portal
+        # closed, no message, time from internet
+        if m.group(12, 13, 14, 15, 17, 18) != ('3', '1', '3', '0', 'none', '1'):
+            raise Fail('unexpected NETWORK start state (want wifi 3 net 1 3 portal 0 msg none time 1): %s' % m.group(0))
         start = {
             'page': 'main', 'lang': 'en', 'speed': int(fan), 'boost': None, 'mode': m.group(3),
             'profile': int(m.group(4)), 'list': False, 'bri': int(m.group(6)), 'on': m.group(7) == '1',
             'start': int(m.group(8)) * 60 + int(m.group(9)), 'end': int(m.group(10)) * 60 + int(m.group(11)),
+            'wifi': True, 'portal': None, 'msg': False,
             'pressed': None,
         }
         return start, base
@@ -260,7 +280,7 @@ class Renderer:
     def read_coords(self, lang='en'):
         """`coords all` on each page (and on the main page with the list open); a
         name is taken only from the section of its own page."""
-        sections = [('main', False), ('main', True), ('performance', False), ('settings', False)]
+        sections = [('main', False), ('main', True), ('performance', False), ('settings', False), ('network', False)]
         c = {}
         for page, lst in sections:
             lines = ['1000 call ' + x for x in self.setup] + ['1000 call lang ' + lang, '1100 call goto main']
@@ -268,6 +288,9 @@ class Renderer:
                 lines.append('1100 call goto ' + page)
             if lst:
                 lines.append('1100 call dd_open')
+            if page == 'network':
+                # portal open: the "Closes in" line is placed
+                lines.append('1100 call net portal=1 stop=1 min=10')
             lines += ['1110 page ' + page, '1110 coords all', '1110 end']
             out, d = self.run(lines, 'coords-%s-%s%s' % (lang, page, '-list' if lst else ''))
             shutil.rmtree(d)
@@ -283,7 +306,7 @@ class Renderer:
         if p.startswith('dot'):
             r = c['%s.%s' % (st['page'], p)]
         else:
-            r = c[p]
+            r = c[PRESS_COORDS.get(p, p)]
         return r[0] + r[2] // 2, r[1] + r[3] // 2
 
     def state_lines(self, st, t, shot):
@@ -308,8 +331,23 @@ class Renderer:
         a(0, 'call bri %d' % st['bri'])
         a(0, 'call night_on' if st['on'] else 'call night_off')
         a(0, 'call times %s %s' % (clock(st['start']), clock(st['end'])))
+        # Wi-Fi on and connected, or off (main.cpp updateNetworkScreen(), updateDeviceInfo(),
+        # WiFi::updateWiFiIcon(): no signal while not connected)
+        w, pm = st['wifi'], st['portal']
+        a(0, 'call wifi %d' % (3 if w else -1))
+        a(0, 'call device_info' if w else 'call device_offline')
+        a(0, 'call net on=%d state=%d time=%d portal=%d stop=1 min=%d'
+          % (w, 3 if w else 0, 1 if w else 2, pm is not None, pm or 0))
         if st['list']:
             a(0, 'call dd_open')
+        if st['msg']:
+            if st['page'] != 'network' or not w:
+                raise Fail('the message needs the NETWORK page and Wi-Fi on: %s' % state_id(st))
+            # a tap on the switch shows it; the rest of the slot moves by 40 ms
+            sx, sy = self.press_point(make_state(st, pressed='netswitch'))
+            a(4, 'touch %d %d' % (sx, sy))
+            a(14, 'release')
+            t += 40
         if st['pressed']:
             x, y = self.press_point(st)
             # the touch is read (every 5 ms) before the redraw that shows the pressed look
@@ -366,6 +404,7 @@ class Renderer:
 def piece_list(st, time_end_dx):
     keys = []
     if st['page'] == 'main':
+        keys.append(('wifiicon_on' if st['wifi'] else 'wifiicon_off', 0))
         if st['boost'] is not None:
             keys.append(('fanboost', 0))
             if st['boost'] > 0:
@@ -382,6 +421,7 @@ def piece_list(st, time_end_dx):
             if p and p.startswith('item'):
                 keys.append(('list%d_p%s' % (st['profile'], p[4:]), 0))
     elif st['page'] == 'settings':
+        keys.append(('devinfo_on' if st['wifi'] else 'devinfo_off', 0))
         keys.append(('night_on' if st['on'] else 'night_off', 0))
         t = 'time' if st['on'] else 'timeoff'
         keys.append((t + hhmm(st['start']), 0))
@@ -392,6 +432,21 @@ def piece_list(st, time_end_dx):
         p = st['pressed']
         if p and p in PRESSED_PIECE:
             keys.append((PRESSED_PIECE[p](st), 0))
+    elif st['page'] == 'network':
+        keys.append(('net_on' if st['wifi'] else 'net_off', 0))
+        keys.append(('nettime_net' if st['wifi'] else 'nettime_unit', 0))
+        if st['portal']:
+            keys.append(('portal', 0))
+            keys.append(('closes%02d' % st['portal'], 0))
+        p = st['pressed']
+        if p == 'setup':
+            keys.append((PRESSED_PIECE[p](st), 0))
+        if st['msg']:
+            keys.append(('msg', 0))
+            if st['portal']:
+                keys += [('msgportalL', 0), ('msgportalR', 0)]
+            if p in ('msgCancel', 'msgOff'):
+                keys.append((PRESSED_PIECE[p](st), 0))
     return keys
 
 
@@ -513,6 +568,44 @@ def build_groups(start, c, langs):
              unpressed)]))
     G.append(Group('langbtn', 'lang', 'settings', r_grow(c['lang'], ZONE_GROW), [
         ('langbtn_p', [P(pressed='lang'), P(pressed='lang', on=False, bri=100)], unpressed)]))
+    # Wi-Fi off on the main page (the icon without signal) and the settings page (DEVICE panel)
+    G.append(Group('wifiicon', 'common', 'main', r_grow(c['wifi'], ZONE_GROW), [
+        ('wifiicon_on', [S(wifi=True)], same(wifi=False)),
+        ('wifiicon_off', [S(wifi=False), S(wifi=False, boost=20, mode='manual', list=True)], same(wifi=True))]))
+    G.append(Group('devinfo', 'lang', 'settings', c['devicepanel'], [
+        ('devinfo_on', [P(wifi=True)], same(wifi=False)),
+        ('devinfo_off', [P(wifi=False), P(wifi=False, on=False, bri=5)], same(wifi=True))]))
+    # NETWORK page
+    N = lambda **kw: S(page='network', **kw)
+    G.append(Group('netwifi', 'lang', 'network', c['netwifipanel'], [
+        ('net_on', [N(wifi=True), N(wifi=True, portal=4)], same(wifi=False)),
+        ('net_off', [N(wifi=False), N(wifi=False, portal=4)], same(wifi=True))]))
+    G.append(Group('nettime', 'lang', 'network', c['netoppanel'], [
+        ('nettime_net', [N(wifi=True), N(wifi=True, portal=9)], same(wifi=False)),
+        ('nettime_unit', [N(wifi=False), N(wifi=False, portal=9)], same(wifi=True))]))
+    G.append(Group('portal', 'lang', 'network', c['netsetuppanel'], [
+        ('portal', [N(portal=10), N(portal=10, wifi=False)], same(portal=None))]))
+    # "Closes in N min": left of the QR code, on the line of the label
+    sp, qb, cl = c['netsetuppanel'], c['qrbox'], c['netcloses']
+    cz = [sp[0], cl[1] - ZONE_GROW, qb[0] - sp[0], cl[3] + 2 * ZONE_GROW]
+    G.append(Group('closes', 'lang', 'network', cz,
+                   [('closes%02d' % m, [N(portal=m), N(portal=m, wifi=False)], same(portal=10)) for m in PORTAL_MIN]))
+    G.append(Group('setupbtn', 'lang', 'network', r_grow(c['setupbtn'], ZONE_GROW), [
+        ('setup_start_p', [N(pressed='setup'), N(pressed='setup', wifi=False)], unpressed),
+        ('setup_stop_p', [N(pressed='setup', portal=10), N(pressed='setup', portal=1, wifi=False)], unpressed)]))
+    # the message: the whole screen under the 60 % shade, over the page with the portal closed
+    G.append(Group('msg', 'lang', 'network', [0, 0, SIZE, SIZE], [('msg', [N(msg=True)], same(msg=False))]))
+    # under the shade the open portal shows only beside the message box (one pixel column each side)
+    mb = c['msgbox']
+    pz_y = [sp[1] - ZONE_GROW, sp[3] + 2 * ZONE_GROW]
+    G.append(Group('msgportalL', 'common', 'network', [0, pz_y[0], mb[0] + 1, pz_y[1]], [
+        ('msgportalL', [N(msg=True, portal=10), N(msg=True, portal=1)], same(portal=None))]))
+    G.append(Group('msgportalR', 'common', 'network', [mb[0] + mb[2] - 1, pz_y[0], SIZE - (mb[0] + mb[2] - 1), pz_y[1]], [
+        ('msgportalR', [N(msg=True, portal=10), N(msg=True, portal=1)], same(portal=None))]))
+    G.append(Group('msgbtn0', 'lang', 'network', r_grow(c['msgbtn0'], ZONE_GROW), [
+        ('msg_cancel_p', [N(msg=True, pressed='msgCancel'), N(msg=True, pressed='msgCancel', portal=7)], unpressed)]))
+    G.append(Group('msgbtn1', 'lang', 'network', r_grow(c['msgbtn1'], ZONE_GROW), [
+        ('msg_off_p', [N(msg=True, pressed='msgOff'), N(msg=True, pressed='msgOff', portal=7)], unpressed)]))
     return G, dx
 
 
@@ -560,8 +653,29 @@ def proof_states(start):
     # presses without a pressed look on the device
     pressed += [S(page='settings', pressed='switch', lang='en'), S(page='settings', pressed='switch', on=False, lang='fr'),
                 S(page='settings', pressed='slider', bri=37, lang='es'), S(pressed='dot2', lang='en'),
-                S(page='settings', pressed='dot0', lang='it')]
+                S(page='settings', pressed='dot0', lang='it'), S(pressed='dot3', lang='nl'),
+                S(page='settings', pressed='dot3', wifi=False, lang='de')]
+    # NETWORK page: pressed START / STOP, message buttons, the switch (no pressed look), dots
+    N = lambda **kw: S(page='network', **kw)
+    for i, lang in enumerate(LANGS):
+        pressed += [N(pressed='setup', lang=lang), N(pressed='setup', portal=PORTAL_MIN[i], lang=lang),
+                    N(pressed='setup', wifi=False, lang=lang), N(pressed='setup', wifi=False, portal=10 - i, lang=lang),
+                    N(msg=True, pressed='msgCancel', lang=lang), N(msg=True, pressed='msgCancel', portal=1 + i, lang=lang),
+                    N(msg=True, pressed='msgOff', lang=lang), N(msg=True, pressed='msgOff', portal=5 + i, lang=lang),
+                    N(pressed='netswitch', lang=lang), N(pressed='netswitch', wifi=False, portal=3, lang=lang),
+                    N(pressed='dot%d' % (i % 3), lang=lang)]
     out += pressed
+    # Wi-Fi on / off x portal closed / open at every minute value, with and without the
+    # message (Wi-Fi on only), and Wi-Fi off on the other pages
+    for lang in LANGS:
+        for w in (True, False):
+            for pm in [None] + PORTAL_MIN:
+                out.append(N(lang=lang, wifi=w, portal=pm))
+                if w:
+                    out.append(N(lang=lang, wifi=w, portal=pm, msg=True))
+        out += [S(lang=lang, wifi=False), S(lang=lang, wifi=False, speed=0, mode='manual', profile=2),
+                S(lang=lang, wifi=False, boost=33, list=True), S(lang=lang, page='performance', wifi=False),
+                S(page='settings', lang=lang, wifi=False), S(page='settings', lang=lang, wifi=False, on=False, bri=100)]
     pairs = [(1320, 360), (0, 1410), (1410, 0), (0, 30), (660, 1110), (1110, 660), (690, 1050), (1050, 690),
              (120, 210), (30, 1380), (600, 1200), (750, 1260)]
     for lang in LANGS:
@@ -571,8 +685,8 @@ def proof_states(start):
                     out.append(S(page='settings', lang=lang, bri=bri, on=on, start=s, end=e))
     rnd = random.Random(20261220)
     for _ in range(200):
-        page = rnd.choice(['main', 'main', 'settings', 'performance'])
-        st = S(page=page, lang=rnd.choice(LANGS))
+        page = rnd.choice(['main', 'main', 'settings', 'performance', 'network'])
+        st = S(page=page, lang=rnd.choice(LANGS), wifi=rnd.random() < 0.7)
         if page == 'main':
             st['mode'] = rnd.choice(['auto', 'manual'])
             st['profile'] = rnd.randrange(3)
@@ -589,7 +703,7 @@ def proof_states(start):
                 elif r < 0.45:
                     st['pressed'] = 'profile'
             elif r < 0.5:
-                st['pressed'] = rnd.choice(PRESSABLE_MAIN + ['dot1', 'dot2'])
+                st['pressed'] = rnd.choice(PRESSABLE_MAIN + ['dot1', 'dot2', 'dot3'])
         elif page == 'settings':
             st['bri'] = rnd.randint(5, 100)
             st['on'] = rnd.random() < 0.6
@@ -598,9 +712,14 @@ def proof_states(start):
             if rnd.random() < 0.4:
                 choices = ['lang', 'switch', 'dot0', 'dot1'] + (STEPPERS if st['on'] else [])
                 st['pressed'] = rnd.choice(choices)
+        elif page == 'network':
+            st['portal'] = rnd.choice([None, None] + PORTAL_MIN)
+            st['msg'] = st['wifi'] and rnd.random() < 0.3
+            if rnd.random() < 0.4:
+                st['pressed'] = rnd.choice(['msgCancel', 'msgOff'] if st['msg'] else ['setup', 'netswitch', 'dot0', 'dot1', 'dot2'])
         else:
             if rnd.random() < 0.3:
-                st['pressed'] = rnd.choice(['dot0', 'dot2'])
+                st['pressed'] = rnd.choice(['dot0', 'dot2', 'dot3'])
         out.append(st)
     return out
 
@@ -776,7 +895,7 @@ def make_atlas(crops_by_lang, keys, langs):
 def hit_rects(c, measured_slider_x):
     def dots(page):
         rs = []
-        for i in range(3):
+        for i in range(len(PAGES)):
             r = c['%s.dot%d' % (page, i)]
             w, h = max(16, r[2]), max(24, r[3])
             rs.append([r[0] + r[2] // 2 - w // 2, r[1] + r[3] // 2 - h // 2, w, h])
@@ -799,10 +918,16 @@ def hit_rects(c, measured_slider_x):
             'lang': c['lang'][:4],
             'dots': dots('settings'),
         },
+        'network': {
+            'netswitch': c['netswitch'][:4], 'setup': c['setupbtn'][:4],
+            # while the message is shown its shade takes every press: only its buttons react
+            'msgCancel': c['msgbtn0'][:4], 'msgOff': c['msgbtn1'][:4],
+            'dots': dots('network'),
+        },
     }
     # the grown dots overlap neither each other nor another pressable thing of their page
     for page, h in hit.items():
-        rects = [(n, r) for n, r in h.items() if n not in ('dots', 'sliderX', 'listItems', 'list')]
+        rects = [(n, r) for n, r in h.items() if n not in ('dots', 'sliderX', 'listItems', 'list', 'msgCancel', 'msgOff')]
         for i, d in enumerate(h['dots']):
             for j, e in enumerate(h['dots']):
                 if i < j and r_meets(d, e):
@@ -914,7 +1039,7 @@ def run(args, work):
     c = r.read_coords('en')
     for lang in LANGS[1:]:
         cl = r.read_coords(lang)
-        diffs = sorted(k for k in set(c) | set(cl) if k != 'langlabel' and c.get(k) != cl.get(k))
+        diffs = sorted(k for k in set(c) | set(cl) if k not in LABEL_NAMES and c.get(k) != cl.get(k))
         if diffs:
             raise Fail('coords differ in %s: %s' % (lang, diffs))
     r.coords = c
@@ -987,13 +1112,15 @@ def run(args, work):
         'version': 1,
         'size': SIZE,
         'langs': LANGS,
+        'pages': PAGES,
         'atlases': dict([('common', 'atlas-common.png')] + [(l, 'atlas-%s.png' % l) for l in LANGS]),
         'pieces': pieces,
         'hit': hit,
         'draw': {'timeEndDx': dx},
         'start': {'speed': start['speed'], 'mode': start['mode'], 'profile': start['profile'],
                   'brightness': start['bri'],
-                  'night': {'on': start['on'], 'start': start['start'], 'end': start['end']}},
+                  'night': {'on': start['on'], 'start': start['start'], 'end': start['end']},
+                  'wifi': start['wifi']},
     }
     write_json(out / 'sim.json', manifest)
 

@@ -221,6 +221,53 @@ int main() {
     CHECK_STR(GUI_month_abbr(GUI_LANG_EN, 13), "");
   }
 
+  TEST("network screen: one %s / one %d in each format, nothing else for printf");
+  {
+    for (int l = 0; l < GUI_LANG_COUNT; l++) {
+      const char* hint = GUI_tr_entry(ALL[l], GUI_STR_NET_SETUP_HINT2);
+      const char* closes = GUI_tr_entry(ALL[l], GUI_STR_NET_CLOSES_IN);
+      CHECK(hint != NULL && closes != NULL);
+      if (hint == NULL || closes == NULL) continue;
+      const char* p = strchr(hint, '%');
+      CHECK(p != NULL && p[1] == 's' && strchr(p + 1, '%') == NULL);
+      p = strchr(closes, '%');
+      CHECK(p != NULL && p[1] == 'd' && strchr(p + 1, '%') == NULL);
+      // No other text of the screen is a format
+      for (int id = GUI_STR_NETWORK; id < GUI_STR_COUNT; id++) {
+        if (id == GUI_STR_NET_SETUP_HINT2 || id == GUI_STR_NET_CLOSES_IN) continue;
+        CHECK(strchr(GUI_tr_lang(ALL[l], (GUI_StringId)id), '%') == NULL);
+      }
+      char buf[GUI_SETUP_HINT_MAX];
+      const char* longest = "12345678901234567890123456789012";   // 32 bytes, the longest SSID
+      int n = GUI_format_setup_hint_lang(ALL[l], buf, sizeof buf, longest);
+      CHECK(n > 0 && n < (int)sizeof buf);
+      char cbuf[GUI_CLOSES_IN_MAX];
+      n = GUI_format_closes_in_lang(ALL[l], cbuf, sizeof cbuf, 999);
+      CHECK(n > 0 && n < (int)sizeof cbuf);
+    }
+    char buf[GUI_SETUP_HINT_MAX];
+    GUI_format_setup_hint_lang(GUI_LANG_EN, buf, sizeof buf, "ComfoSense-A1B2");
+    CHECK_STR(buf, "START opens the Wi-Fi ComfoSense-A1B2 for 10 minutes.");
+    GUI_format_setup_hint_lang(GUI_LANG_DE, buf, sizeof buf, "ComfoSense-A1B2");
+    CHECK_STR(buf, "STARTEN öffnet das WLAN ComfoSense-A1B2 für 10 Minuten.");
+    GUI_format_setup_hint_lang(GUI_LANG_ES, buf, sizeof buf, NULL);
+    CHECK_STR(buf, "INICIAR abre la Wi-Fi  durante 10 minutos.");
+    GUI_format_closes_in_lang(GUI_LANG_EN, buf, sizeof buf, 9);  CHECK_STR(buf, "Closes in 9 min");
+    GUI_format_closes_in_lang(GUI_LANG_DE, buf, sizeof buf, 9);  CHECK_STR(buf, "Endet in 9 Min.");
+    GUI_format_closes_in_lang(GUI_LANG_FR, buf, sizeof buf, 10); CHECK_STR(buf, "Fermeture dans 10 min");
+    // The start button's word opens the hint (texts.json, approved together)
+    for (int l = 0; l < GUI_LANG_COUNT; l++) {
+      const char* start = GUI_tr_lang(ALL[l], GUI_STR_NET_START);
+      CHECK(strncmp(GUI_tr_lang(ALL[l], GUI_STR_NET_SETUP_HINT2), start, strlen(start)) == 0);
+    }
+    CHECK_STR(GUI_tr_lang(GUI_LANG_EN, GUI_STR_NETWORK), "NETWORK");
+    CHECK_STR(GUI_tr_lang(GUI_LANG_FR, GUI_STR_NET_STOP), "ARRÊTER");
+    CHECK_STR(GUI_tr_lang(GUI_LANG_ES, GUI_STR_NET_OFF_TITLE), "¿Desactivar la Wi-Fi?");
+    CHECK_STR(GUI_tr_lang(GUI_LANG_IT, GUI_STR_NET_TIME_UNIT), "unità di ventilazione");
+    CHECK_STR(GUI_tr_lang(GUI_LANG_EN, GUI_STR_DIMMING_OFF_NOTE), "Dimming is switched off in the setup portal");
+    CHECK(strstr(GUI_tr_lang(GUI_LANG_DE, GUI_STR_DIMMING_OFF_NOTE), "secrets.h") == NULL);
+  }
+
   TEST("language codes and names");
   {
     for (int l = 0; l < GUI_LANG_COUNT; l++) {

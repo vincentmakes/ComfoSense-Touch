@@ -1,0 +1,164 @@
+# NETWORK page by touch: swipes through the four pages and back, the Wi-Fi
+# switch and its messages, START, a swipe that starts on the message, the
+# idle return held at the first start, the message hidden when the page is
+# left, a change of language while the portal is open. The text checks are
+# English (the script starts in it); RUNFLAGS="--rot180" for the Rev 4 input.
+1000 call lang en
+1000 call sample_state
+1000 call wifi 3
+1000 call fan_data
+1000 call device_info
+1000 call net zero on=1 state=3 ssid=MyHome ap=ComfoSense-A1B2 pass=7KQ4-MXWP addr=192.168.4.1 time=1
+# Four swipes to the left: main -> performance -> settings -> network, a fifth does nothing
+1100 shot touch-main.ppm
+1200 touch 400 240
+1210 move 220 240 120
+1400 release
+1800 page performance
+1800 shot touch-performance.ppm
+1900 touch 400 240
+1910 move 220 240 120
+2100 release
+2500 page settings
+2500 shot touch-settings.ppm
+2600 touch 400 240
+2610 move 220 240 120
+2800 release
+3200 page network
+3200 pagehook 3 3
+3200 shot touch-network.ppm
+3300 touch 400 240
+3310 move 220 240 120
+3500 release
+3900 page network
+3900 pagehook 3 3
+# ... and back to the main page
+4000 touch 100 240
+4010 move 280 240 120
+4200 release
+4600 page settings
+4700 touch 100 240
+4710 move 280 240 120
+4900 release
+5300 page performance
+5400 touch 100 240
+5410 move 280 240 120
+5600 release
+6000 page main
+6000 pagehook 6 0
+6000 call goto network
+6010 page network
+6010 reset
+# Switch on -> message -> CANCEL: no request, the switch stays on
+6100 touch 423 76
+6120 release
+6200 netmsg off
+6200 netswitch 1
+6200 shot touch-msg-off.ppm
+6300 touch 143 334
+6320 release
+6400 netmsg none
+6400 netswitch 1
+6400 netreq none
+# Switch -> TURN OFF: request WIFI_OFF, the switch shows off
+6500 touch 423 76
+6520 release
+6600 netmsg off
+6700 touch 337 334
+6720 release
+6800 netmsg none
+6800 netswitch 0
+6800 netreq wifi_off
+6800 netreq none
+# The view is the truth: the firmware still says on
+6810 call net on=1
+6820 netswitch 1
+# Wi-Fi off in the view: a tap asks for WIFI_ON at once, no message
+6830 call net on=0 state=0
+6900 touch 423 76
+6920 release
+7000 netmsg none
+7000 netswitch 1
+7000 netreq wifi_on
+7010 call net on=1 state=3
+# START: request PORTAL_START, the button says START until the view changes
+7100 touch 376 196
+7120 release
+7200 netreq start
+7200 textis setupbtn START
+7210 call net portal=1 stop=1 min=9
+7220 textis setupbtn STOP
+7220 textis netcloses Closes in 9 min
+7300 touch 376 196
+7320 release
+7400 netreq stop
+7410 call net portal=0
+# Remote client: the dimmed switch explains, OK closes, nothing is asked for
+7500 call net client=1 locked=1
+7600 touch 423 76
+7620 release
+7700 netmsg client
+7700 netswitch 1
+7700 shot touch-msg-client.ppm
+7800 touch 240 334
+7820 release
+7900 netmsg none
+7900 netreq none
+7900 netswitch 1
+7910 call net client=0 locked=0
+# A press on the message (box, beside it) is never a swipe, nothing under it is pressed
+8000 touch 423 76
+8020 release
+8100 netmsg off
+8100 reset
+8200 touch 400 250
+8210 move 100 250 120
+8400 release
+8800 page network
+8800 netmsg off
+8900 touch 240 450
+8910 move 440 450 120
+9100 release
+9500 page network
+9500 netmsg off
+9500 swipes
+# a tap beside the box: on the shade, nothing under it (the START button) is pressed
+9600 touch 376 196
+9620 release
+9700 netreq none
+9700 netmsg off
+# Leaving the page hides the message (night mode switches the screen off)
+9800 call screen_off
+9900 page main
+9900 netmsg none
+9900 call screen_on
+# Idle return: after 60 s without touch back to the main page ...
+10000 call goto network
+69900 page network
+70400 page main
+# ... but not at the first start (portal open, cannot be stopped)
+70600 call net on=1 state=1 ssid= portal=1 stop=0 min=0 time=2
+70600 call goto network
+70600 holds 1
+70700 shot touch-first.ppm
+140000 page network
+# once it is done, the 60 s count from then
+140000 call net on=1 state=3 ssid=MyHome portal=0 stop=1 time=1
+140000 holds 0
+199900 page network
+200300 page main
+# Language change while the portal is shown: the composed lines follow
+200600 call net portal=1 stop=1 min=9
+200600 call goto network
+200700 call lang de
+200700 textis setupbtn BEENDEN
+200700 textis netcloses Endet in 9 Min.
+200700 textis netstatus verbunden
+200710 shot touch-portal-de.ppm
+200710 fitcheck
+200800 call net portal=0
+200800 textis nethint2 STARTEN öffnet das WLAN ComfoSense-A1B2 für 10 Minuten.
+200900 call lang en
+200900 textis nethint2 START opens the Wi-Fi ComfoSense-A1B2 for 10 minutes.
+200900 anims
+200900 end

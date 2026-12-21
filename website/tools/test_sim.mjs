@@ -43,6 +43,8 @@ const COMMON_KEYS = [
   'sw_on', 'sw_off',
   ...TIMES.map((t) => 'time' + t), ...TIMES.map((t) => 'timeoff' + t),
   'startMinus_p', 'startPlus_p', 'endMinus_p', 'endPlus_p',
+  // Wi-Fi icon of the main page; the open portal beside the message box
+  'wifiicon_on', 'wifiicon_off', 'msgportalL', 'msgportalR',
 ];
 const LANG_KEYS = [
   'mode_auto', 'mode_manual', 'mode_auto_p', 'mode_manual_p',
@@ -50,6 +52,9 @@ const LANG_KEYS = [
   'list0', 'list1', 'list2', 'night_on', 'night_off', 'langbtn_p',
   // the pressed option of the open list: list<selected>_p<pressed>
   ...[0, 1, 2].flatMap((s) => [0, 1, 2].map((i) => 'list' + s + '_p' + i)),
+  // DEVICE panel of the settings page; the NETWORK page
+  'devinfo_on', 'devinfo_off', 'net_on', 'net_off', 'nettime_net', 'nettime_unit', 'portal',
+  ...range(1, 10).map((m) => 'closes' + p2(m)), 'setup_start_p', 'setup_stop_p', 'msg', 'msg_cancel_p', 'msg_off_p',
 ];
 const CONTRACT_KEYS = new Set([...COMMON_KEYS, ...LANG_KEYS]);
 
@@ -61,7 +66,8 @@ function table(keys) {
   keys.forEach((k, i) => { t[k] = [0, i, 40, 1, 100, 100]; });
   return t;
 }
-const DOTS = [[216, 456, 16, 24], [232, 456, 16, 24], [248, 456, 16, 24]];
+const DOTS = [[216, 456, 16, 24], [232, 456, 16, 24], [248, 456, 16, 24], [264, 456, 16, 24]];
+const PAGES = ['main', 'performance', 'settings', 'network'];
 const MANIFEST = {
   version: 1,
   size: 480,
@@ -83,9 +89,13 @@ const MANIFEST = {
       endMinus: [260, 240, 40, 40], endPlus: [360, 240, 40, 40],
       lang: [300, 320, 140, 34], dots: DOTS,
     },
+    network: {
+      netswitch: [395, 61, 56, 30], setup: [301, 180, 150, 32],
+      msgCancel: [54, 310, 178, 48], msgOff: [248, 310, 178, 48], dots: DOTS,
+    },
   },
   draw: { timeEndDx: TIME_END_DX },
-  start: { speed: 2, mode: 'auto', profile: 0, brightness: 60, night: { on: true, start: 1320, end: 360 } },
+  start: { speed: 2, mode: 'auto', profile: 0, brightness: 60, night: { on: true, start: 1320, end: 360 }, wifi: true },
 };
 const START = JSON.parse(JSON.stringify(MANIFEST.start));
 
@@ -147,7 +157,7 @@ group('module: no globals touched, no window / document needed', (check) => {
   check(eq(MANIFEST.start, START), 'manifest.start was changed by createSim');
   check(eq({ ...sim.state, night: { ...sim.state.night } },
     { speed: 2, boost: null, mode: 'auto', profile: 0, listOpen: false, brightness: 60,
-      night: { on: true, start: 1320, end: 360 }, pressed: null }), 'start state ' + show(sim.state));
+      night: { on: true, start: 1320, end: 360 }, wifi: true, portal: null, msg: false, pressed: null }), 'start state ' + show(sim.state));
 });
 
 group('fan speed: minus / plus, limits at 0 and 3', (check) => {
@@ -178,16 +188,16 @@ group('boost: start, displayed minutes, end by time', (check) => {
     [19 * MIN - 1, 2], [19 * MIN, 1], [20 * MIN - 1, 1], [20 * MIN, 0]];
   for (const [dt, want] of cases) check(sim.minutesLeft(t0 + dt) === want, 'minutesLeft(+' + dt + ') = ' + sim.minutesLeft(t0 + dt) + ', want ' + want);
   check(!sim.tick(t0 + 30000), 'tick within the first minute changes nothing');
-  check(drawnKeys(sim, 'main').join() === 'base,fanboost,timer20,mode_auto,profile0', 'picture at +30 s ' + drawnKeys(sim, 'main'));
+  check(drawnKeys(sim, 'main').join() === 'base,wifiicon_on,fanboost,timer20,mode_auto,profile0', 'picture at +30 s ' + drawnKeys(sim, 'main'));
   check(sim.tick(t0 + MIN), 'tick at +1 min changes the picture');
-  check(drawnKeys(sim, 'main')[2] === 'timer19', 'timer19 at +1 min');
+  check(drawnKeys(sim, 'main')[3] === 'timer19', 'timer19 at +1 min');
   check(!sim.tick(t0 + MIN + 5000), 'no change within the minute');
   for (let m = 4; m < 20; m += 4) keepAlive(sim, t0 + m * MIN);
-  check(sim.tick(t0 + 19 * MIN) && drawnKeys(sim, 'main')[2] === 'timer01', 'timer01 at +19 min');
+  check(sim.tick(t0 + 19 * MIN) && drawnKeys(sim, 'main')[3] === 'timer01', 'timer01 at +19 min');
   check(!sim.tick(t0 + 20 * MIN - 1) && sim.state.boost, 'still running 1 ms before the end');
   check(sim.tick(t0 + 20 * MIN), 'end of boost changes the picture');
   check(sim.state.boost === null && sim.state.speed === 1, 'after the end: speed from before ' + show(sim.state));
-  check(drawnKeys(sim, 'main').join() === 'base,fan1,mode_auto,profile0', 'picture after the end');
+  check(drawnKeys(sim, 'main').join() === 'base,wifiicon_on,fan1,mode_auto,profile0', 'picture after the end');
 });
 
 group('boost: extension by a second press, 99 cap on the display', (check) => {
@@ -204,11 +214,11 @@ group('boost: extension by a second press, 99 cap on the display', (check) => {
   check(sim2.minutesLeft(t0) === 99 && sim2.minutesLeft(t0 + MIN + 1) === 99 && sim2.minutesLeft(t0 + 2 * MIN) === 98,
     '99 cap: ' + [sim2.minutesLeft(t0), sim2.minutesLeft(t0 + MIN + 1), sim2.minutesLeft(t0 + 2 * MIN)]);
   sim2.tick(t0);
-  check(drawnKeys(sim2, 'main')[2] === 'timer99', 'timer99 drawn');
+  check(drawnKeys(sim2, 'main')[3] === 'timer99', 'timer99 drawn');
   check(sim2.minutesLeft(t0 + 99 * MIN + 1) === 1 && sim2.state.boost, 'real end later than 99 min');
   for (let m = 4; m < 100; m += 4) keepAlive(sim2, t0 + m * MIN);
   sim2.tick(t0 + 99 * MIN + 1);
-  check(sim2.state.boost && drawnKeys(sim2, 'main')[2] === 'timer01', 'still running after 99 min');
+  check(sim2.state.boost && drawnKeys(sim2, 'main')[3] === 'timer01', 'still running after 99 min');
   check(sim2.tick(t0 + 100 * MIN) && sim2.state.boost === null && sim2.state.speed === 2, 'ends at 100 min');
 });
 
@@ -264,7 +274,7 @@ group('profile list: open, select, close', (check) => {
   const sim = newSim();
   let r = click(sim, 'main', 'profile');
   check(sim.state.listOpen && r.changed && r.say === 'Profile list open', 'opens ' + show(r));
-  check(drawnKeys(sim, 'main').join() === 'base,fan2,mode_auto,profile0,list0', 'list drawn last ' + drawnKeys(sim, 'main'));
+  check(drawnKeys(sim, 'main').join() === 'base,wifiicon_on,fan2,mode_auto,profile0,list0', 'list drawn last ' + drawnKeys(sim, 'main'));
   r = click(sim, 'main', 'item2');
   check(sim.state.profile === 2 && !sim.state.listOpen && r.say === 'Profile warm', 'select item 2 ' + show(r));
   // A click on the closed button again closes it, no change
@@ -310,9 +320,9 @@ group('profile list: closed on a page change wish', (check) => {
 
 group('dots: page wishes', (check) => {
   const sim = newSim();
-  const pages = ['main', 'performance', 'settings'];
+  const pages = PAGES;
   for (const from of pages) {
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 4; i++) {
       const r = click(sim, from, 'dot' + i);
       if (pages[i] === from) check(r.page === undefined && !r.changed, from + ': own dot asks nothing');
       else check(r.page === pages[i] && r.say === 'Page ' + pages[i], from + ' dot' + i + ' -> ' + show(r));
@@ -378,7 +388,7 @@ group('settings: switch, steppers disabled when off', (check) => {
   r = click(sim, 'settings', 'switch');
   check(!sim.state.night.on && r.say === 'Night mode off' && r.changed, 'switch off');
   const keys = drawnKeys(sim, 'settings');
-  check(keys.join() === 'base,night_off,timeoff2230,timeoff0600,sw_off,pct060,sl060', 'off look ' + keys);
+  check(keys.join() === 'base,devinfo_on,night_off,timeoff2230,timeoff0600,sw_off,pct060,sl060', 'off look ' + keys);
   for (const s of ['startMinus', 'startPlus', 'endMinus', 'endPlus']) {
     const [x, y] = centre(rectOf('settings', s));
     check(sim.hit('settings', x, y) === null, s + ' not pressable while off');
@@ -450,7 +460,7 @@ group('press, cancel, release', (check) => {
   const sim = newSim();
   const [px, py] = centre(rectOf('main', 'plus'));
   check(sim.down('main', px, py, 0) === true && sim.state.pressed === 'plus', 'down shows the pressed piece');
-  check(drawnKeys(sim, 'main').join() === 'base,fan2,mode_auto,profile0,plus_p', 'plus_p drawn ' + drawnKeys(sim, 'main'));
+  check(drawnKeys(sim, 'main').join() === 'base,wifiicon_on,fan2,mode_auto,profile0,plus_p', 'plus_p drawn ' + drawnKeys(sim, 'main'));
   check(sim.cancel() === true && sim.state.pressed === null, 'cancel clears it');
   let r = sim.up('main', px, py, 0);
   check(!r.changed && sim.state.speed === 2, 'up after cancel: no click');
@@ -463,7 +473,7 @@ group('press, cancel, release', (check) => {
   check(!r.changed, 'up on nothing');
   const [mx, my] = centre(rectOf('main', 'mode'));
   sim.down('main', mx, my, 0);
-  check(drawnKeys(sim, 'main').join() === 'base,fan3,mode_auto,profile0,mode_auto_p', 'mode pressed ' + drawnKeys(sim, 'main'));
+  check(drawnKeys(sim, 'main').join() === 'base,wifiicon_on,fan3,mode_auto,profile0,mode_auto_p', 'mode pressed ' + drawnKeys(sim, 'main'));
   sim.cancel();
   check(sim.down('main', ...centre(DOTS[1]), 0) === false, 'a dot has no pressed look');
   check(sim.cancel() === false, 'cancel without a pressed piece');
@@ -493,7 +503,7 @@ group('idle reset after 5 minutes', (check) => {
   check(typeof r === 'boolean', 'tick returns only a boolean (no page / language wish)');
   check(eq({ ...sim.state, night: { ...sim.state.night } },
     { speed: 2, boost: null, mode: 'auto', profile: 0, listOpen: false, brightness: 60,
-      night: { on: true, start: 1320, end: 360 }, pressed: null }), 'back to start ' + show(sim.state));
+      night: { on: true, start: 1320, end: 360 }, wifi: true, portal: null, msg: false, pressed: null }), 'back to start ' + show(sim.state));
   check(!sim.tick(t0 + 20 * MIN), 'nothing later');
   // A key counts as input
   sim.key('main', '+', 0);
@@ -536,12 +546,12 @@ group('keys on the main page', (check) => {
 
 group('draw: piece order for a few states', (check) => {
   const sim = newSim();
-  check(drawnKeys(sim, 'main').join() === 'base,fan2,mode_auto,profile0', 'main start ' + drawnKeys(sim, 'main'));
+  check(drawnKeys(sim, 'main').join() === 'base,wifiicon_on,fan2,mode_auto,profile0', 'main start ' + drawnKeys(sim, 'main'));
   const ctx = fakeCtx();
   sim.draw(ctx, 'settings', 'en', IMAGES);
   const pieces = ctx.ops.filter((o) => o.op === 'piece');
-  check(pieces.map((o) => o.key).join() === 'night_on,time2200,time0600,sw_on,pct060,sl060', 'settings start ' + pieces.map((o) => o.key));
-  check(pieces[1].dx === 100 && pieces[2].dx === 100 + TIME_END_DX, 'end time moved by timeEndDx ' + pieces[2].dx);
+  check(pieces.map((o) => o.key).join() === 'devinfo_on,night_on,time2200,time0600,sw_on,pct060,sl060', 'settings start ' + pieces.map((o) => o.key));
+  check(pieces[2].dx === 100 && pieces[3].dx === 100 + TIME_END_DX, 'end time moved by timeEndDx ' + pieces[3].dx);
   // Stepper pressed: after the slider piece
   const sp = newSim();
   sp.down('settings', ...centre(rectOf('settings', 'endPlus')), 0);
@@ -549,12 +559,12 @@ group('draw: piece order for a few states', (check) => {
   // Boost minutes from draw()'s own `now`, else from the latest time seen
   const sb = newSim();
   click(sb, 'main', 'boost', 0);
-  check(drawnKeys(sb, 'main', 'en', 5 * MIN)[2] === 'timer15', 'draw at +5 min shows 15 without a tick');
-  check(drawnKeys(sb, 'main', 'en', 5 * MIN - 1)[2] === 'timer16', 'draw 1 ms earlier shows 16');
-  check(drawnKeys(sb, 'main')[2] === 'timer20', 'no now: the latest time seen (the press)');
+  check(drawnKeys(sb, 'main', 'en', 5 * MIN)[3] === 'timer15', 'draw at +5 min shows 15 without a tick');
+  check(drawnKeys(sb, 'main', 'en', 5 * MIN - 1)[3] === 'timer16', 'draw 1 ms earlier shows 16');
+  check(drawnKeys(sb, 'main')[3] === 'timer20', 'no now: the latest time seen (the press)');
   sb.tick(3 * MIN);
-  check(drawnKeys(sb, 'main')[2] === 'timer17', 'no now: the latest tick');
-  check(drawnKeys(sb, 'main', 'en', 30 * MIN).join() === 'base,fanboost,mode_auto,profile0', 'past the end, not ticked: no timer piece');
+  check(drawnKeys(sb, 'main')[3] === 'timer17', 'no now: the latest tick');
+  check(drawnKeys(sb, 'main', 'en', 30 * MIN).join() === 'base,wifiicon_on,fanboost,mode_auto,profile0', 'past the end, not ticked: no timer piece');
   // Boost, manual, profile 1 pressed, list open
   const t0 = 0;
   click(sim, 'main', 'mode', t0);
@@ -564,18 +574,19 @@ group('draw: piece order for a few states', (check) => {
   sim.tick(t0 + 3 * MIN);
   click(sim, 'main', 'profile', t0 + 3 * MIN);
   sim.down('main', ...centre(rectOf('main', 'profile')), t0 + 3 * MIN);
-  check(drawnKeys(sim, 'main').join() === 'base,fanboost,timer17,mode_manual,profile1,profile1_p,list1',
+  check(drawnKeys(sim, 'main').join() === 'base,wifiicon_on,fanboost,timer17,mode_manual,profile1,profile1_p,list1',
     'boost + manual + pressed + list ' + drawnKeys(sim, 'main'));
   sim.cancel();
   // Boost pressed piece drawn after the state pieces
   sim.down('main', ...centre(rectOf('main', 'boost')), t0 + 3 * MIN);
-  check(drawnKeys(sim, 'main').join() === 'base,fanboost,timer17,mode_manual,profile1,boost_p', 'boost_p ' + drawnKeys(sim, 'main'));
+  check(drawnKeys(sim, 'main').join() === 'base,wifiicon_on,fanboost,timer17,mode_manual,profile1,boost_p', 'boost_p ' + drawnKeys(sim, 'main'));
   // Missing pieces are skipped without an error
   const bare = createSim({ ...MANIFEST, pieces: { common: {}, lang: {} }, draw: {} });
   const c2 = fakeCtx();
   bare.draw(c2, 'settings', 'en', IMAGES);
   bare.draw(c2, 'main', 'en', IMAGES);
-  check(c2.ops.length === 2 && c2.ops.every((o) => o.op === 'base'), 'empty manifest: base only ' + show(c2.ops));
+  bare.draw(c2, 'network', 'en', IMAGES);
+  check(c2.ops.length === 3 && c2.ops.every((o) => o.op === 'base'), 'empty manifest: base only ' + show(c2.ops));
 });
 
 group('draw: the pressed option of the open list', (check) => {
@@ -583,12 +594,12 @@ group('draw: the pressed option of the open list', (check) => {
   click(sim, 'main', 'profile');
   const [x, y] = centre(rectOf('main', 'item1'));
   check(sim.down('main', x, y, 0), 'press on an option changes the picture');
-  check(drawnKeys(sim, 'main').join() === 'base,fan2,mode_auto,profile0,list0,list0_p1', 'pressed option after the list ' + drawnKeys(sim, 'main'));
+  check(drawnKeys(sim, 'main').join() === 'base,wifiicon_on,fan2,mode_auto,profile0,list0,list0_p1', 'pressed option after the list ' + drawnKeys(sim, 'main'));
   check(sim.cancel() === true, 'cancel clears the pressed option');
-  check(drawnKeys(sim, 'main').join() === 'base,fan2,mode_auto,profile0,list0', 'list without the pressed option ' + drawnKeys(sim, 'main'));
+  check(drawnKeys(sim, 'main').join() === 'base,wifiicon_on,fan2,mode_auto,profile0,list0', 'list without the pressed option ' + drawnKeys(sim, 'main'));
   sim.down('main', x, y, 0);
   sim.up('main', x, y, 0);
-  check(drawnKeys(sim, 'main').join() === 'base,fan2,mode_auto,profile1', 'after the click: list closed, profile 1 ' + drawnKeys(sim, 'main'));
+  check(drawnKeys(sim, 'main').join() === 'base,wifiicon_on,fan2,mode_auto,profile1', 'after the click: list closed, profile 1 ' + drawnKeys(sim, 'main'));
 });
 
 group('draw: every key the module can draw is a contract key', (check) => {
@@ -598,7 +609,22 @@ group('draw: every key the module can draw is a contract key', (check) => {
   const sim = createSim({ ...MANIFEST, pieces: { common: any(), lang: any() } });
   const ctx = { drawImage() {} };
   const s = sim.state;
-  const pressable = { main: ['minus', 'plus', 'boost', 'mode', 'profile', 'item0', 'item1', 'item2', 'dot0'], settings: ['startMinus', 'startPlus', 'endMinus', 'endPlus', 'lang', 'switch', 'dot1'] };
+  const pressable = { main: ['minus', 'plus', 'boost', 'mode', 'profile', 'item0', 'item1', 'item2', 'dot0'], settings: ['startMinus', 'startPlus', 'endMinus', 'endPlus', 'lang', 'switch', 'dot1'],
+    network: ['netswitch', 'setup', 'msgCancel', 'msgOff', 'dot2'] };
+  for (const wifi of [true, false]) {
+    s.wifi = wifi;
+    sim.draw(ctx, 'main', 'en', IMAGES);
+    sim.draw(ctx, 'settings', 'en', IMAGES);
+    for (let m = 0; m <= 10; m++) {
+      for (const msg of [false, true]) {
+        for (const pressed of [null, ...pressable.network]) {
+          Object.assign(s, { msg, pressed, portal: m ? { idleEnd: m * MIN, joinEnd: null } : null });
+          sim.draw(ctx, 'network', 'en', IMAGES, 0);
+        }
+      }
+    }
+  }
+  Object.assign(s, { wifi: true, msg: false, portal: null, pressed: null });
   for (const speed of [0, 1, 2, 3]) {
     for (const mode of ['auto', 'manual']) {
       for (const profile of [0, 1, 2]) {
@@ -633,7 +659,7 @@ group('draw: every key the module can draw is a contract key', (check) => {
   const unused = [...CONTRACT_KEYS].filter((k) => !asked.has(k));
   check(extra.length === 0, 'keys not in the contract: ' + extra.slice(0, 10).join(', '));
   check(unused.length === 0, 'contract keys never drawn: ' + unused.slice(0, 10).join(', '));
-  check(CONTRACT_KEYS.size === 5 + 99 + 3 + 96 + 96 + 2 + 96 + 4 + 16 + 9, 'contract key count ' + CONTRACT_KEYS.size);
+  check(CONTRACT_KEYS.size === 5 + 99 + 3 + 96 + 96 + 2 + 96 + 4 + 4 + 16 + 9 + 7 + 10 + 5, 'contract key count ' + CONTRACT_KEYS.size);
 });
 
 group('slider cancel: the value from before sliderStart', (check) => {
@@ -721,6 +747,202 @@ group('nextChange: boost minutes, end, 99 cap, idle', (check) => {
   const n4 = r4.n, t4 = r4.t;
   check(s4.state.boost === null, 'long boost ended while held');
   check(n4 === 99 && t4 === t0 + 120 * MIN, 'long boost: 98 minute changes + the end at 120 min ' + n4 + ' ' + (t4 - t0) / MIN);
+});
+
+// ---------------------------------------------------------------- NETWORK page (screen_network.c)
+const netKeys = (sim, now) => drawnKeys(sim, 'network', 'en', now).join();
+
+group('network: start state and its picture', (check) => {
+  const sim = newSim();
+  check(netKeys(sim) === 'base,net_on,nettime_net', 'start ' + netKeys(sim));
+  check(sim.hit('network', ...centre(rectOf('network', 'netswitch'))) === 'netswitch', 'switch hit');
+  check(sim.hit('network', ...centre(rectOf('network', 'setup'))) === 'setup', 'START hit');
+  check(sim.hit('network', ...centre(rectOf('network', 'msgCancel'))) === null, 'message buttons not there while closed');
+  check(sim.hit('network', 240, 420) === null, 'OPERATION panel: nothing pressable');
+  const ws = createSim({ ...MANIFEST, start: { ...MANIFEST.start, wifi: false } });
+  check(!ws.state.wifi && netKeys(ws) === 'base,net_off,nettime_unit', 'a manifest starting with Wi-Fi off');
+  const old = createSim({ ...MANIFEST, start: { speed: 2, mode: 'auto', profile: 0, brightness: 60, night: { on: true, start: 1320, end: 360 } } });
+  check(old.state.wifi === true, 'no wifi in the manifest: on');
+});
+
+group('network: Wi-Fi switch, the question, CANCEL, TURN OFF, on again', (check) => {
+  const sim = newSim();
+  let r = click(sim, 'network', 'netswitch', 1000);
+  check(sim.state.msg && sim.state.wifi && r.changed && r.say === 'Turn Wi-Fi off?', 'on -> the question ' + show(r));
+  check(netKeys(sim) === 'base,net_on,nettime_net,msg', 'message drawn last ' + netKeys(sim));
+  // CANCEL: closes, Wi-Fi stays on
+  check(sim.down('network', ...centre(rectOf('network', 'msgCancel')), 1000) === true, 'CANCEL has a pressed look');
+  check(netKeys(sim) === 'base,net_on,nettime_net,msg,msg_cancel_p', 'CANCEL pressed ' + netKeys(sim));
+  r = sim.up('network', ...centre(rectOf('network', 'msgCancel')), 1000);
+  check(!sim.state.msg && sim.state.wifi && r.changed && r.say === 'Wi-Fi on', 'CANCEL ' + show(r));
+  check(netKeys(sim) === 'base,net_on,nettime_net', 'back to the page ' + netKeys(sim));
+  // TURN OFF
+  click(sim, 'network', 'netswitch', 1000);
+  sim.down('network', ...centre(rectOf('network', 'msgOff')), 1000);
+  check(netKeys(sim) === 'base,net_on,nettime_net,msg,msg_off_p', 'TURN OFF pressed ' + netKeys(sim));
+  r = sim.up('network', ...centre(rectOf('network', 'msgOff')), 1000);
+  check(!sim.state.msg && !sim.state.wifi && r.changed && r.say === 'Wi-Fi off', 'TURN OFF ' + show(r));
+  check(netKeys(sim) === 'base,net_off,nettime_unit', 'off: status off, time from the unit ' + netKeys(sim));
+  check(drawnKeys(sim, 'main')[1] === 'wifiicon_off', 'main page: icon without signal ' + drawnKeys(sim, 'main'));
+  check(drawnKeys(sim, 'settings')[1] === 'devinfo_off', 'settings page: DEVICE offline ' + drawnKeys(sim, 'settings'));
+  // off -> on at once, no question
+  r = click(sim, 'network', 'netswitch', 1000);
+  check(sim.state.wifi && !sim.state.msg && r.changed && r.say === 'Wi-Fi on', 'off -> on at once ' + show(r));
+  check(netKeys(sim) === 'base,net_on,nettime_net' && drawnKeys(sim, 'main')[1] === 'wifiicon_on', 'on: connected, internet');
+  // the switch has no pressed look
+  check(sim.down('network', ...centre(rectOf('network', 'netswitch')), 1000) === false, 'switch: no pressed look');
+  sim.cancel();
+  check(!sim.state.msg, 'cancelled press on the switch: no question');
+  // release elsewhere still clicks (press lock)
+  sim.down('network', ...centre(rectOf('network', 'netswitch')), 1000);
+  sim.up('network', 10, 470, 1000);
+  check(sim.state.msg, 'release off the switch: the question');
+});
+
+group('network: the shade takes every press while the message is shown', (check) => {
+  const sim = newSim();
+  click(sim, 'network', 'netswitch', 0);
+  for (const name of ['netswitch', 'setup', 'dot0', 'dot1', 'dot2']) {
+    const [x, y] = centre(rectOf('network', name));
+    check(sim.hit('network', x, y) === null, name + ' under the shade: no hit');
+    check(sim.down('network', x, y, 0) === false, name + ': no pressed look');
+    const r = sim.up('network', x, y, 0);
+    check(!r.changed && r.page === undefined && r.say === undefined && sim.state.msg && sim.state.wifi && !sim.state.portal,
+      name + ': nothing happens ' + show(r));
+  }
+  for (let y = 0; y < 480; y += 20) {
+    for (let x = 0; x < 480; x += 20) {
+      const h = sim.hit('network', x, y);
+      if (h !== null && h !== 'msgCancel' && h !== 'msgOff') check(false, 'hit ' + h + ' at ' + x + ',' + y);
+    }
+  }
+  // the site's page buttons: closeList() closes the message
+  check(sim.closeList() === true && !sim.state.msg && sim.state.wifi, 'page change by the site closes the message');
+  check(sim.closeList() === false, 'nothing to close');
+  // a message button clicked after the message was closed does nothing
+  click(sim, 'network', 'netswitch', 0);
+  sim.down('network', ...centre(rectOf('network', 'msgOff')), 0);
+  sim.closeList();
+  const r = sim.up('network', ...centre(rectOf('network', 'msgOff')), 0);
+  check(sim.state.wifi && !r.say, 'TURN OFF after the page was left: nothing ' + show(r));
+});
+
+group('network: setup portal START / STOP, minutes rounded up, close at 10 min', (check) => {
+  const sim = newSim();
+  const t0 = 5000;
+  sim.down('network', ...centre(rectOf('network', 'setup')), t0);
+  check(netKeys(sim) === 'base,net_on,nettime_net,setup_start_p', 'START pressed ' + netKeys(sim));
+  let r = sim.up('network', ...centre(rectOf('network', 'setup')), t0);
+  check(sim.state.portal && r.changed && r.say === 'Setup portal open, 10 minutes', 'START ' + show(r));
+  check(netKeys(sim, t0) === 'base,net_on,nettime_net,portal,closes10', 'open: 10 min ' + netKeys(sim, t0));
+  // (seconds + 59) / 60 with the seconds rounded up: 10 until 9 min are left
+  for (let m = 10; m >= 1; m--) {
+    const at = t0 + (10 - m) * MIN;
+    check(sim.portalMinutes(at) === m && sim.portalMinutes(at + MIN - 1) === m, m + ' min shown for a whole minute');
+    check(netKeys(sim, at + 30000).endsWith('closes' + p2(m)), 'closes' + p2(m) + ' drawn');
+  }
+  sim.down('network', ...centre(rectOf('network', 'setup')), t0 + 2 * MIN);
+  check(netKeys(sim, t0 + 2 * MIN) === 'base,net_on,nettime_net,portal,closes08,setup_stop_p', 'STOP pressed ' + netKeys(sim, t0 + 2 * MIN));
+  sim.cancel();
+  // closes by itself at 10 min (a finger held elsewhere keeps the idle reset away)
+  sim.down('main', ...centre(rectOf('main', 'minus')), t0);
+  sim.tick(t0 + 10 * MIN - 1);
+  check(sim.state.portal && netKeys(sim).endsWith('closes01'), 'open 1 ms before 10 min, 1 min shown');
+  check(sim.tick(t0 + 10 * MIN) && sim.state.portal === null, 'closed at 10 min');
+  check(netKeys(sim) === 'base,net_on,nettime_net', 'closed picture');
+  sim.cancel();
+  // STOP closes it
+  click(sim, 'network', 'setup', t0);
+  r = click(sim, 'network', 'setup', t0 + 3 * MIN);
+  check(sim.state.portal === null && r.changed && r.say === 'Setup portal closed', 'STOP ' + show(r));
+  // START with Wi-Fi off
+  click(sim, 'network', 'netswitch', t0);
+  click(sim, 'network', 'msgOff', t0);
+  r = click(sim, 'network', 'setup', t0);
+  check(sim.state.portal && !sim.state.wifi && netKeys(sim, t0) === 'base,net_off,nettime_unit,portal,closes10', 'START with Wi-Fi off ' + netKeys(sim, t0));
+  // the message over an open portal: the portal beside the box
+  click(sim, 'network', 'netswitch', t0);   // on again (joins: rule 5)
+  click(sim, 'network', 'netswitch', t0);   // the question
+  check(netKeys(sim, t0) === 'base,net_on,nettime_net,portal,closes01,msg,msgportalL,msgportalR', 'message over the portal ' + netKeys(sim, t0));
+});
+
+group('network: rule 5, joining while the portal is open closes it 60 s later', (check) => {
+  const sim = newSim();
+  const t0 = 0;
+  click(sim, 'network', 'netswitch', t0);
+  click(sim, 'network', 'msgOff', t0);
+  click(sim, 'network', 'setup', t0);                 // open, Wi-Fi off
+  click(sim, 'network', 'netswitch', t0 + 2 * MIN);   // on: joins
+  check(sim.portalMinutes(t0 + 2 * MIN) === 1, 'closes in 1 min after the join ' + sim.portalMinutes(t0 + 2 * MIN));
+  sim.down('main', ...centre(rectOf('main', 'minus')), t0 + 2 * MIN);
+  check(sim.nextChange(t0 + 2 * MIN) === t0 + 3 * MIN, 'next change: the close 60 s after the join');
+  check(!sim.tick(t0 + 3 * MIN - 1) && sim.tick(t0 + 3 * MIN) && sim.state.portal === null, 'closed 60 s after the join');
+  sim.cancel();
+  // a drop within the 60 s keeps it open: the 10 minutes count again
+  const s2 = newSim();
+  click(s2, 'network', 'netswitch', t0);
+  click(s2, 'network', 'msgOff', t0);
+  click(s2, 'network', 'setup', t0);
+  click(s2, 'network', 'netswitch', t0 + MIN);        // join
+  click(s2, 'network', 'netswitch', t0 + MIN + 10000); // the question
+  click(s2, 'network', 'msgOff', t0 + MIN + 20000);   // drop
+  check(s2.portalMinutes(t0 + MIN + 20000) === 9, 'after the drop: the idle limit again ' + s2.portalMinutes(t0 + MIN + 20000));
+  // joined before START (the usual case): START gives the full 10 minutes
+  const s3 = newSim();
+  click(s3, 'network', 'setup', t0);
+  check(s3.portalMinutes(t0 + 30000) === 10, 'START while connected: 10 min');
+});
+
+group('network: language, keys, dots, idle reset', (check) => {
+  const sim = newSim();
+  click(sim, 'network', 'setup', 0);
+  click(sim, 'network', 'netswitch', 0);
+  // the language changes only the atlas: the same pieces in every language
+  const en = netKeys(sim, 0);
+  for (const l of MANIFEST.langs) check(drawnKeys(sim, 'network', l, 0).join() === en, 'same pieces in ' + l);
+  // keys are for the main page only
+  for (const k of ['+', '-', 'b', 'm', 'p']) check(!sim.key('network', k, 0).changed, 'key ' + k + ' does nothing here');
+  check(sim.state.msg && sim.state.speed === 2, 'state kept');
+  click(sim, 'network', 'msgCancel', 0);
+  // dots work while no message is shown
+  const r = click(sim, 'network', 'dot0', 0);
+  check(r.page === 'main' && r.say === 'Page main', 'dot0 -> main ' + show(r));
+  // idle reset: start state, portal closed, Wi-Fi on
+  click(sim, 'network', 'netswitch', 0);
+  click(sim, 'network', 'msgOff', 0);
+  check(sim.nextChange(0) === MIN, 'next: the portal minute ' + sim.nextChange(0));
+  check(sim.tick(4 * MIN) && sim.state.portal && !sim.state.wifi, 'portal and Wi-Fi off kept for 4 min');
+  check(sim.tick(5 * MIN) && sim.state.wifi && !sim.state.portal && !sim.state.msg, 'idle reset ' + show(sim.state));
+  check(sim.nextChange(5 * MIN) === Infinity, 'nothing pending after the reset');
+  // the message alone is not the start state
+  const s2 = newSim();
+  click(s2, 'network', 'netswitch', 0);
+  check(s2.nextChange(0) === 5 * MIN && s2.tick(5 * MIN) && !s2.state.msg, 'message closed by the idle reset');
+});
+
+group('nextChange: the portal minutes (every change announced, none before)', (check) => {
+  const sim = newSim();
+  const t0 = 1234;
+  click(sim, 'network', 'setup', t0);
+  // idle reset first: then nothing
+  check(sim.nextChange(t0) === t0 + MIN, 'first: 10 -> 9 at +1 min ' + (sim.nextChange(t0) - t0));
+  // held down: 9 minute changes and the close
+  sim.down('main', ...centre(rectOf('main', 'minus')), t0);
+  const r = walk(check, sim, t0, 'portal');
+  check(r.n === 10 && r.t === t0 + 10 * MIN && sim.state.portal === null, 'portal: 10 changes, closed at 10 min ' + show(r));
+  sim.cancel();
+  // boost and portal together: every change of both
+  const s2 = newSim();
+  click(s2, 'main', 'boost', t0);
+  click(s2, 'network', 'setup', t0 + 30000);
+  s2.down('main', ...centre(rectOf('main', 'minus')), t0 + 30000);
+  const r2 = walk(check, s2, t0 + 30000, 'boost + portal');
+  check(r2.n === 20 + 10 && s2.state.boost === null && s2.state.portal === null, 'boost + portal: 30 changes ' + show(r2));
+  // overdue close: now
+  const s3 = newSim();
+  click(s3, 'network', 'setup', 0);
+  s3.down('main', ...centre(rectOf('main', 'minus')), 0);
+  check(s3.nextChange(11 * MIN) === 11 * MIN, 'overdue close: now');
 });
 
 console.log((groups - failedGroups) + ' of ' + groups + ' groups passed, ' + checks + ' checks');

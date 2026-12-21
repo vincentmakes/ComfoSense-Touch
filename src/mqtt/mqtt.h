@@ -18,6 +18,9 @@ namespace comfoair {
       };
 
       MQTT();
+      // No copies: the PubSubClient inside owns a buffer it frees itself
+      MQTT(const MQTT&) = delete;
+      MQTT& operator=(const MQTT&) = delete;
       // quiet: received messages are not logged (high-traffic topics)
       void subscribeTo(const char* topic, MQTT_CALLBACK_SIGNATURE,
                        Group group = GROUP_MAIN, bool quiet = false);

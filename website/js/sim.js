@@ -22,13 +22,19 @@ const BRIGHT_MAX = 100;
 const SLIDER_DRAG_PX = 10;
 // Site rule (not on the device): 5 minutes without input = start state
 const IDLE_MS = 5 * 60 * 1000;
+// net_policy.h USER_IDLE_MS: the setup portal opened with START closes after
+// 10 minutes (no phone ever joins it in the demo); CLOSE_AFTER_JOIN_MS: the
+// station joining while it is open closes it 60 s later (rule 5)
+const PORTAL_MS = 10 * 60 * 1000;
+const PORTAL_JOIN_MS = 60 * 1000;
 
 // strings.c lang_codes[] / GUI_lang_next(): the order of the language button
 const LANGS = ['en', 'de', 'fr', 'it', 'nl', 'es'];
 const LANG_NAMES = { en: 'English', de: 'Deutsch', fr: 'Français', it: 'Italiano', nl: 'Nederlands', es: 'Español' };
 // Order of the profile button (control_manager.h setTempProfile: 0 normal, 1 cool, 2 warm)
 const PROFILE_NAMES = ['normal', 'cool', 'warm'];
-const PAGES = ['main', 'performance', 'settings'];
+// GUI_Navigation.c GUI_Page_t: the order of the pages and their dots
+const PAGES = ['main', 'performance', 'settings', 'network'];
 
 // Pressable things and their pressed piece (none: no pressed look on the device)
 const PRESSED_PIECE = {
@@ -42,6 +48,9 @@ const PRESSED_PIECE = {
   endMinus: () => 'endMinus_p',
   endPlus: () => 'endPlus_p',
   lang: () => 'langbtn_p',
+  setup: (s) => (s.portal ? 'setup_stop_p' : 'setup_start_p'),
+  msgCancel: () => 'msg_cancel_p',
+  msgOff: () => 'msg_off_p',
 };
 const STEPPERS = ['startMinus', 'startPlus', 'endMinus', 'endPlus'];
 
@@ -79,6 +88,11 @@ export function createSim(manifest) {
       listOpen: false,
       brightness: start.brightness,
       night: { on: start.night.on, start: start.night.start, end: start.night.end },
+      // NETWORK page: Wi-Fi on (and connected at once) or off; the setup portal
+      // (null or { idleEnd, joinEnd }); the message "Turn Wi-Fi off?" shown
+      wifi: start.wifi !== false,
+      portal: null,
+      msg: false,
       pressed: null,
     };
   }
@@ -185,6 +199,59 @@ export function createSim(manifest) {
     return 'Screen off from ' + clock(n.start) + ' until ' + clock(n.end);
   }
 
+  // ------------------------------------------------------------ network
+
+  // net_policy.h secondsLeft(): the idle limit, or the 60 s after a join if
+  // that comes first; main.cpp updateNetworkScreen(): minutes shown =
+  // (seconds + 59) / 60, seconds rounded up from milliseconds (= the
+  // milliseconds rounded up to minutes)
+  function portalEnd() {
+    const p = state.portal;
+    return p.joinEnd === null ? p.idleEnd : Math.min(p.idleEnd, p.joinEnd);
+  }
+  function portalMinutes(now) {
+    if (!state.portal) return 0;
+    const left = portalEnd() - now;
+    return left <= 0 ? 0 : Math.floor((left + 59999) / 60000);
+  }
+
+  // screen_network.c wifi_switch_event_cb(): on -> the question first; off ->
+  // on at once (main.cpp: WiFi::setEnabled(true); the demo joins at once, time
+  // from internet). net_policy.h rule 5: a join while the portal is open
+  // closes it 60 s later
+  function wifiSwitch(now) {
+    if (state.wifi) {
+      state.msg = true;
+      return 'Turn Wi-Fi off?';
+    }
+    state.wifi = true;
+    if (state.portal && state.portal.joinEnd === null) state.portal.joinEnd = now + PORTAL_JOIN_MS;
+    return 'Wi-Fi on';
+  }
+
+  // screen_network.c msg_button_event_cb(): CANCEL only closes; TURN OFF asks
+  // for Wi-Fi off (status off, time from the ventilation unit, no signal on
+  // the main page's icon). net_policy.h rule 5: a drop within the 60 s keeps
+  // the portal open
+  function msgButton(which) {
+    state.msg = false;
+    if (which !== 'msgOff') return 'Wi-Fi on';
+    state.wifi = false;
+    if (state.portal) state.portal.joinEnd = null;
+    return 'Wi-Fi off';
+  }
+
+  // screen_network.c setup_button_event_cb(): START or STOP (net_policy.h
+  // requestOpen() / requestClose(), rules 2 and 6); START also with Wi-Fi off
+  function setupButton(now) {
+    if (state.portal) {
+      state.portal = null;
+      return 'Setup portal closed';
+    }
+    state.portal = { idleEnd: now + PORTAL_MS, joinEnd: null };
+    return 'Setup portal open, ' + portalMinutes(now) + ' minutes';
+  }
+
   // ------------------------------------------------------------ hit testing
 
   // Item of the open list under y: LVGL lv_dropdown.c get_id_on_point()
@@ -219,6 +286,16 @@ export function createSim(manifest) {
       if (state.night.on) {
         for (const name of STEPPERS) if (inRect(h[name], x, y)) return name;
       }
+    } else if (page === 'network') {
+      // screen_network.c create_message(): while the message is shown its
+      // shade (clickable, over everything) takes every press, the dots included
+      if (state.msg) {
+        if (inRect(h.msgCancel, x, y)) return 'msgCancel';
+        if (inRect(h.msgOff, x, y)) return 'msgOff';
+        return null;
+      }
+      if (inRect(h.netswitch, x, y)) return 'netswitch';
+      if (inRect(h.setup, x, y)) return 'setup';
     }
     const dot = (h.dots || []).findIndex((r) => inRect(r, x, y));
     return dot >= 0 ? 'dot' + dot : null;
@@ -234,6 +311,8 @@ export function createSim(manifest) {
     const keys = [];
     const push = (...ks) => ks.forEach((k) => keys.push([k, 0]));
     if (page === 'main') {
+      // Wi-Fi icon: full signal, or none while not connected (wifi_signal.h wifiIconLevel())
+      push(s.wifi ? 'wifiicon_on' : 'wifiicon_off');
       if (s.boost) {
         push('fanboost');
         const m = minutesLeft(now);
@@ -250,6 +329,8 @@ export function createSim(manifest) {
       }
     } else if (page === 'settings') {
       const n = s.night;
+      // DEVICE panel: IP address, Wi-Fi and MQTT (main.cpp updateDeviceInfo())
+      push(s.wifi ? 'devinfo_on' : 'devinfo_off');
       // Switch off: captions, times and steppers in the dimmed look
       push(n.on ? 'night_on' : 'night_off');
       const t = n.on ? 'time' : 'timeoff';
@@ -258,12 +339,25 @@ export function createSim(manifest) {
       // Value text, then the slider band (track, bar and knob) for that value
       push(n.on ? 'sw_on' : 'sw_off', 'pct' + pad(s.brightness, 3), 'sl' + pad(s.brightness, 3));
       if (s.pressed && PRESSED_PIECE[s.pressed]) push(PRESSED_PIECE[s.pressed](s));
+    } else if (page === 'network') {
+      // WI-FI panel (switch, status) and the time row of OPERATION
+      push(s.wifi ? 'net_on' : 'net_off', s.wifi ? 'nettime_net' : 'nettime_unit');
+      // SETUP panel open (STOP, steps, QR code), then its "Closes in N min"
+      const m = portalMinutes(now);
+      if (m > 0) push('portal', 'closes' + pad(m, 2));
+      if (s.pressed === 'setup') push(PRESSED_PIECE.setup({ portal: m > 0 }));
+      if (s.msg) {
+        // the whole screen under the shade; an open portal shows beside the box
+        push('msg');
+        if (m > 0) push('msgportalL', 'msgportalR');
+        if (s.pressed === 'msgCancel' || s.pressed === 'msgOff') push(PRESSED_PIECE[s.pressed](s));
+      }
     }
     return keys;
   }
 
-  // What the two pressable pages look like now (to tell whether a call changed the picture)
-  const picture = () => JSON.stringify([pieceList('main', lastNow), pieceList('settings', lastNow)]);
+  // What the pressable pages look like now (to tell whether a call changed the picture)
+  const picture = () => JSON.stringify([pieceList('main', lastNow), pieceList('settings', lastNow), pieceList('network', lastNow)]);
 
   function drawPiece(ctx, images, key, dxOffset) {
     let rect = pieces.common && pieces.common[key];
@@ -326,6 +420,11 @@ export function createSim(manifest) {
         // screen_settings.c night_switch_event_cb()
         state.night.on = !state.night.on;
         return { say: state.night.on ? 'Night mode on' : 'Night mode off' };
+      case 'netswitch': return { say: wifiSwitch(lastNow) };
+      case 'msgCancel':
+      case 'msgOff':
+        return state.msg ? { say: msgButton(name) } : {};
+      case 'setup': return { say: setupButton(lastNow) };
       case 'lang': {
         // screen_settings.c lang_button_event_cb(): GUI_lang_next()
         const next = LANGS[(Math.max(0, LANGS.indexOf(lang)) + 1) % LANGS.length];
@@ -436,22 +535,28 @@ export function createSim(manifest) {
     const s = state, st = startState();
     return s.speed === st.speed && !s.boost && s.mode === st.mode && s.profile === st.profile && !s.listOpen
       && s.brightness === st.brightness && s.night.on === st.night.on && s.night.start === st.night.start
-      && s.night.end === st.night.end;
+      && s.night.end === st.night.end && s.wifi === st.wifi && !s.portal && !s.msg;
   }
 
   // The time at which tick() will next change the picture by itself:
   // the next boost minute shown (rounded up, capped at 99) or the boost end,
-  // or the idle reset when the state is not the start state and no finger is
-  // down. Infinity when nothing is pending
+  // the next portal minute or its close, or the idle reset when the state is
+  // not the start state and no finger is down. Infinity when nothing is pending
   function nextChange(now) {
     let next = Infinity;
+    if (state.portal) {
+      const end = portalEnd();
+      if (end <= now) next = now;
+      // shown m becomes m - 1 when (m - 1) minutes are left (0 = closed)
+      else next = end - (portalMinutes(now) - 1) * 60000;
+    }
     if (state.boost) {
       const left = state.boost.until - now;
-      if (left <= 0) next = now;
+      if (left <= 0) next = Math.min(next, now);
       else {
         // shown m (1..99) becomes m - 1 when the time left reaches (m - 1) minutes
         const m = Math.min(BOOST_SHOWN_MAX, Math.floor((left + 59999) / 60000));
-        next = state.boost.until - (m - 1) * 60000;
+        next = Math.min(next, state.boost.until - (m - 1) * 60000);
       }
     }
     if (lastActivity !== null && !state.pressed && !slider && !atStart()) {
@@ -460,11 +565,13 @@ export function createSim(manifest) {
     return next;
   }
 
-  // Boost countdown and end (control_manager.cpp updateBoostTimer()), idle reset
+  // Boost countdown and end (control_manager.cpp updateBoostTimer()), portal
+  // countdown and close (net_policy.h tick()), idle reset
   function tick(now) {
     const before = picture();
     lastNow = now;
     if (state.boost && now >= state.boost.until) endBoost();
+    if (state.portal && now >= portalEnd()) state.portal = null;
     if (lastActivity !== null && !state.pressed && !slider && now - lastActivity >= IDLE_MS) {
       state = startState();
       lastActivity = null;
@@ -473,10 +580,12 @@ export function createSim(manifest) {
   }
 
   // The viewer changed the page by other means: the list does not stay open
-  // over the other page (GUI_Navigation.c show_page()). True when the picture changed
+  // over the other page and the message is closed (GUI_Navigation.c
+  // show_page(), GUI_network_page_left()). True when the picture changed
   function closeList() {
-    const changed = state.listOpen;
+    const changed = state.listOpen || state.msg;
     state.listOpen = false;
+    state.msg = false;
     return changed;
   }
 
@@ -496,6 +605,7 @@ export function createSim(manifest) {
     reset,
     closeList,
     minutesLeft,
+    portalMinutes,
     draw,
   };
 }
