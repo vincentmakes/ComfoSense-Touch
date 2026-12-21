@@ -1,23 +1,36 @@
 #!/usr/bin/env node
 // Screenshots and checks of the main page in one language, on the built site.
 // Usage: bash build.sh && node tools/shots_lang.js <lang> <out dir>
+//        node tools/shots_lang.js install <out dir>   (the install page's bar)
 //   (needs Playwright with Chromium; <lang> en for the English page /)
 // Serves _site/ on a local port (nothing from another host is allowed) and,
 // for the page /<lang>/ (/ for en), at deviceScaleFactor 2:
+//   - the top bar at BAR_WIDTHS (320 to 1440 px): every part the layout
+//     table (barLayout()) puts in the bar is visible there, nothing else
+//     is; with the menu open every part of the menu is visible under the
+//     bar, the bar's parts stay in the bar, no part shows in both, one
+//     "Get started" only; no visible part ends outside the window, the bar
+//     is one row, the page has no horizontal scroll bar, the open menu and
+//     the open language list stay inside the window, opening one closes
+//     the other; pictures bar-<width>, menu-<width> and lang-<width> (open
+//     menu, open language list: 390, 768, 1024); prints where the bar's
+//     last part ends and the width the bar needs (parts packed) at 720,
+//     744, 860 and 1200 px;
+//   - with "install" instead of a language: the same bar check on
+//     /install/ (no language button there; the 404 of firmware/manifest.json
+//     of a site built without firmware is not an error), nothing else;
 //   - writes the pictures to <out dir>: hero-1440, page-1440 (full page),
 //     screens-markers-1440 (Screens section with the numbered markers),
 //     hero-markers-<page>-1440 (hero viewer with the named markers, the
 //     picture as wide as the viewer and every label),
 //     devices-1440, features-1440 (every reveal-on-scroll card shown),
-//     faq-1440 (all questions open), bar-1440, bar-1280, bar-1200, bar-1081, phone-hero-390, phone-menu-390 (phone menu open with the
-//     language list open), footer-1440, and dark-* versions of hero and FAQ;
+//     faq-1440 (all questions open), bar-1081, phone-hero-390,
+//     phone-menu-390 (phone menu open), footer-1440, and dark-* versions of
+//     hero and FAQ;
 //   - fails (exit 1, one line per problem) on: a console error or page
 //     error, a request to another host, not exactly one <h1>, <html lang>
 //     not the language, a page wider than the window (1440, 1200, 1081,
-//     390 px, light and dark), the top bar at 1200, 1280 and 1440 px: any
-//     visible part of it (logo, link, button, language menu, theme button)
-//     ending right of the window, its content wider than the bar, or more
-//     than one row, a text cut by its box (an element with overflow hidden whose
+//     390 px, light and dark), a text cut by its box (an element with overflow hidden whose
 //     text is wider than it), a marker name of the hero viewer cut or shown
 //     as a number only where the English page shows it (every page of the
 //     hero viewer; on the English page itself only the cut check), the hero and
@@ -36,12 +49,16 @@ const SITE = path.join(ROOT, '_site');
 const [lang, outArg] = process.argv.slice(2);
 const LANGS = (fs.readFileSync(path.join(ROOT, 'js', 'devices.js'), 'utf8')
   .match(/export const LANGS = \[([^\]]*)\]/) || [, ''])[1].match(/[a-z]+/g) || [];
-if (!lang || !outArg || !LANGS.includes(lang)) {
-  console.error('usage: node tools/shots_lang.js <lang> <out dir>   (lang: ' + LANGS.join(' ') + ')');
+const INSTALL = lang === 'install';
+if (!lang || !outArg || !(LANGS.includes(lang) || INSTALL)) {
+  console.error('usage: node tools/shots_lang.js <lang|install> <out dir>   (lang: ' + LANGS.join(' ') + ')');
   process.exit(2);
 }
 const OUT = path.resolve(outArg);
-const PAGE = lang === 'en' ? '/' : `/${lang}/`;
+const PAGE = INSTALL ? '/install/' : lang === 'en' ? '/' : `/${lang}/`;
+const BAR_WIDTHS = [320, 360, 375, 390, 430, 744, 768, 820, 834, 860, 1024, 1180, 1200, 1280, 1440];
+const BAR_PICTURES = [390, 768, 1024];       // open menu and open language list
+const BAR_REPORT = [720, 744, 860, 1200];    // widths printed (checked too)
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json',
   '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.xml': 'application/xml' };
 
@@ -65,7 +82,12 @@ async function newPage(browser, base, width, height, scheme, extra = {}) {
   // the page's own theme switch: light unless 'dark' is stored
   if (scheme === 'dark') await ctx.addInitScript(() => { try { localStorage.setItem('comfosense-theme', 'dark'); } catch (e) {} });
   const page = await ctx.newPage();
-  page.on('console', (m) => { if (m.type() === 'error') fail(`${width}px ${scheme}: console error: ${m.text()}`); });
+  page.on('console', (m) => {
+    if (m.type() !== 'error') return;
+    // the install page asks for firmware/manifest.json: 404 on a site built without firmware
+    if (INSTALL && /\/firmware\/manifest\.json$/.test((m.location() || {}).url || '')) return;
+    fail(`${width}px ${scheme}: console error: ${m.text()}`);
+  });
   page.on('pageerror', (e) => fail(`${width}px ${scheme}: page error: ${e.message}`));
   page.on('request', (r) => {
     const u = new URL(r.url());
@@ -99,33 +121,156 @@ async function revealAll(page) {
   });
 }
 
-// the top bar fits the window: no visible part of it (logo, links,
-// buttons, the language menu, the theme button) ends right of the window's
-// inner width, nothing overflows the bar, and it is one row
-async function barChecks(page, width) {
-  const r = await page.evaluate(() => {
-    const vw = document.documentElement.clientWidth;
-    const nav = document.querySelector('.site-header .nav') || document.querySelector('.nav');
-    const items = [...nav.querySelectorAll('a, button, summary, details, .nav-logo')].filter((el) => {
-      if (el.closest('.lang-list')) return false;          // the closed menu's list
-      const b = el.getBoundingClientRect();
-      return b.width > 0 && b.height > 0 && getComputedStyle(el).visibility !== 'hidden';
+// The top bar's parts and where each one is at a width (css/shell.css):
+// 'bar', 'menu' (behind the menu button) or 'none' (not shown at all).
+const PARTS = {
+  logo: '.nav-logo',
+  sections: '.nav-sections .nav-link',
+  docs: '.nav-actions > a.nav-utility:nth-of-type(1)',
+  github: '.nav-actions > a.nav-utility:nth-of-type(2)',
+  install: '.nav-actions > .nav-cta-outline',
+  start: '.nav-actions > .nav-cta:not(.nav-cta-outline)',
+  startMenu: '.nav-sections .nav-cta-menu',
+  theme: '#theme-toggle',
+  lang: '.lang-menu > summary',
+  toggle: '#nav-toggle',
+};
+function barLayout(width) {
+  const at = (bar, menu) => Object.fromEntries(Object.keys(PARTS).map((k) =>
+    [k, bar.includes(k) ? 'bar' : menu.includes(k) ? 'menu' : 'none']));
+  if (width >= 1200) return at(['logo', 'sections', 'docs', 'github', 'install', 'start', 'theme', 'lang'], []);
+  if (width >= 860) return at(['logo', 'docs', 'github', 'install', 'start', 'theme', 'lang', 'toggle'], ['sections']);
+  if (width >= 720) return at(['logo', 'docs', 'github', 'install', 'theme', 'lang', 'toggle'], ['sections', 'startMenu']);
+  return at(['logo', 'lang', 'toggle'], ['sections', 'docs', 'github', 'install', 'start', 'theme']);
+}
+
+// state of every part: visible or not, its box; and the window
+function barState(page) {
+  return page.evaluate((parts) => {
+    const vw = document.documentElement.clientWidth, vh = window.innerHeight;
+    const bar = document.querySelector('.nav-inner').getBoundingClientRect();
+    const out = { vw, vh, barTop: bar.top, barBottom: bar.bottom, scroll: document.documentElement.scrollWidth - vw, parts: {} };
+    for (const [k, sel] of Object.entries(parts)) {
+      out.parts[k] = [...document.querySelectorAll(sel)].map((el) => {
+        const b = el.getBoundingClientRect();
+        const shown = b.width > 0 && b.height > 0 && el.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+        return { shown, left: b.left, right: b.right, top: b.top, bottom: b.bottom, mid: (b.top + b.bottom) / 2,
+          name: (el.getAttribute('aria-label') || el.textContent.replace(/\s+/g, ' ').trim()).slice(0, 30) };
+      });
+    }
+    const box = (q) => { const el = document.querySelector(q); if (!el) return null; const b = el.getBoundingClientRect();
+      return b.width > 0 && b.height > 0 ? { left: b.left, right: b.right, top: b.top, bottom: b.bottom } : null; };
+    out.menuBox = box('#nav-links.open .nav-sections') && getComputedStyle(document.querySelector('.nav-sections')).position === 'absolute'
+      ? box('.nav-sections') : box('#nav-links.open');
+    out.langList = document.querySelector('.lang-menu[open]') ? box('.lang-menu[open] .lang-list') : null;
+    out.menuOpen = !!document.querySelector('#nav-links.open');
+    out.langOpen = !!document.querySelector('.lang-menu[open]');
+    return out;
+  }, PARTS);
+}
+
+const inWindow = (b, s) => b.left >= -0.5 && b.right <= s.vw + 0.5 && b.bottom <= s.vh + 0.5;
+
+// one width: closed bar, open menu, open language list
+async function barMatrix(browser, base, width) {
+  const label = `${width}px top bar`;
+  const { ctx, page } = await newPage(browser, base, width, 900, 'light', width < 720 ? { isMobile: true, hasTouch: true } : {});
+  await page.goto(base + PAGE + (INSTALL ? '' : '?viewer-fallback=1'));
+  await page.evaluate(() => document.fonts.ready);
+  const want = barLayout(width);
+  const hasLang = await page.locator('.lang-menu').count() > 0;
+  if (INSTALL && hasLang) fail(`${label}: the install page has a language menu`);
+  if (!INSTALL && !hasLang) fail(`${label}: no language menu`);
+  const expect = (k) => (k === 'lang' && !hasLang ? 'none' : want[k]);
+  const name = (k, p) => `${k} "${p.name}"`;
+  const starts = (s) => [...s.parts.start, ...s.parts.startMenu].filter((p) => p.shown).length;
+  // a click as a reader makes it; a button that cannot be clicked (outside
+  // the window, covered) is a problem, then it is clicked from the page
+  const press = async (sel) => {
+    try { await page.click(sel, { timeout: 3000 }); } catch (e) {
+      fail(`${label}: ${sel} cannot be clicked (${e.message.split('\n')[0]})`);
+      await page.evaluate((q) => document.querySelector(q).click(), sel);
+    }
+    await page.waitForTimeout(50);
+  };
+
+  // closed
+  let s = await barState(page);
+  if (s.scroll > 0) fail(`${label}: the page scrolls sideways (${s.scroll} px)`);
+  const mids = [];
+  for (const k of Object.keys(PARTS)) {
+    for (const p of s.parts[k]) {
+      if (p.shown && (p.left < -0.5 || p.right > s.vw + 0.5)) fail(`${label}: ${name(k, p)} spans ${Math.round(p.left)}..${Math.round(p.right)} px, the window is ${s.vw} px`);
+      if (expect(k) === 'bar') {
+        if (!p.shown || p.top < s.barTop - 0.5 || p.bottom > s.barBottom + 0.5) fail(`${label}: ${name(k, p)} is not visible in the bar`);
+        else mids.push(p.mid);
+      } else if (p.shown) fail(`${label}: ${name(k, p)} is visible with the menu closed, the layout puts it ${expect(k) === 'menu' ? 'in the menu' : 'nowhere'}`);
+    }
+  }
+  if (mids.length && Math.max(...mids) - Math.min(...mids) > 6) fail(`${label}: the bar is not on one row`);
+  if (starts(s) !== (want.start === 'bar' ? 1 : 0)) fail(`${label}: ${starts(s)} "Get started" visible with the menu closed`);
+  if (BAR_REPORT.includes(width) || width === BAR_WIDTHS[0]) {
+    const shown = Object.keys(PARTS).flatMap((k) => s.parts[k].filter((p) => p.shown));
+    const right = Math.max(...shown.map((p) => p.right));
+    // the parts packed (no free space before the actions, the language button)
+    const packed = await page.evaluate(() => {
+      const st = document.createElement('style');
+      st.textContent = '.nav-actions, .lang-menu { margin-left: 0 !important; } .nav-links { flex: none !important; }';
+      document.head.append(st);
+      const inner = document.querySelector('.nav-inner');
+      const els = [...inner.querySelectorAll('.nav-logo, .nav-links > * > *, .lang-menu > summary, #nav-toggle')]
+        .filter((el) => { const b = el.getBoundingClientRect(); return b.width > 0 && b.height > 0 && b.top < 64 && el.checkVisibility(); });
+      const r = Math.max(...els.map((el) => el.getBoundingClientRect().right));
+      const pad = parseFloat(getComputedStyle(inner).paddingRight);
+      st.remove();
+      return { right: r, need: r + pad };
     });
-    const out = [];
-    for (const el of items) {
-      const b = el.getBoundingClientRect();
-      if (b.right > vw + 0.5 || b.left < -0.5) {
-        const name = el.getAttribute('aria-label') || el.textContent.replace(/\s+/g, ' ').trim() || el.tagName.toLowerCase() + '.' + el.className;
-        out.push(`${el.tagName.toLowerCase()} "${name.slice(0, 30)}" spans ${Math.round(b.left)}..${Math.round(b.right)} px, the window is ${vw} px`);
+    console.log(`${PAGE} ${width}px: bar's last part ends at ${Math.round(right)} px; packed it ends at ${Math.round(packed.right)} px, the bar needs ${Math.round(packed.need)} px`);
+  }
+  await page.screenshot({ path: path.join(OUT, `bar-${width}.png`), clip: { x: 0, y: 0, width, height: 64 } });
+
+  // menu open
+  if (want.toggle === 'bar') {
+    await press('#nav-toggle');
+    s = await barState(page);
+    if (!s.menuOpen) fail(`${label}: the menu button does not open the menu`);
+    for (const k of Object.keys(PARTS)) {
+      for (const p of s.parts[k]) {
+        const where = expect(k);
+        if (where === 'bar' && !(p.shown && p.top >= s.barTop - 0.5 && p.bottom <= s.barBottom + 0.5)) fail(`${label}, menu open: ${name(k, p)} is not visible in the bar`);
+        if (where === 'menu' && !(p.shown && p.top >= s.barBottom - 0.5)) fail(`${label}, menu open: ${name(k, p)} is not visible in the menu`);
+        if (where === 'none' && p.shown) fail(`${label}, menu open: ${name(k, p)} is visible, the layout puts it nowhere`);
+        if (p.shown && (p.left < -0.5 || p.right > s.vw + 0.5)) fail(`${label}, menu open: ${name(k, p)} spans ${Math.round(p.left)}..${Math.round(p.right)} px, the window is ${s.vw} px`);
       }
     }
-    if (nav.scrollWidth > nav.clientWidth + 1) out.push(`the bar's content is ${nav.scrollWidth} px wide, the bar ${nav.clientWidth} px`);
-    const mids = items.filter((el) => !el.closest('details') || el.tagName === 'DETAILS')
-      .map((el) => { const b = el.getBoundingClientRect(); return (b.top + b.bottom) / 2; });
-    if (mids.length && Math.max(...mids) - Math.min(...mids) > 6) out.push('the top bar is not on one row');
-    return out;
-  });
-  for (const m of r) fail(`${width}: top bar: ${m}`);
+    if (starts(s) !== 1) fail(`${label}, menu open: ${starts(s)} "Get started" visible, expected 1`);
+    if (!s.menuBox) fail(`${label}, menu open: no menu box`);
+    else if (!inWindow(s.menuBox, s)) fail(`${label}, menu open: the menu (${Math.round(s.menuBox.left)}..${Math.round(s.menuBox.right)} x ${Math.round(s.menuBox.top)}..${Math.round(s.menuBox.bottom)}) leaves the window`);
+    if (BAR_PICTURES.includes(width)) await page.screenshot({ path: path.join(OUT, `menu-${width}.png`) });
+    if (hasLang) {
+      await press('.lang-menu > summary');
+      s = await barState(page);
+      if (s.menuOpen) fail(`${label}: opening the language list leaves the menu open`);
+    } else {
+      await page.keyboard.press('Escape');
+    }
+  } else if (hasLang) {
+    await press('.lang-menu > summary');
+  }
+
+  // language list open
+  if (hasLang) {
+    s = await barState(page);
+    if (!s.langOpen || !s.langList) fail(`${label}: the language list does not open`);
+    else if (!inWindow(s.langList, s)) fail(`${label}: the open language list (${Math.round(s.langList.left)}..${Math.round(s.langList.right)} px) leaves the window`);
+    if (BAR_PICTURES.includes(width)) await page.screenshot({ path: path.join(OUT, `lang-${width}.png`), clip: { x: 0, y: 0, width, height: 420 } });
+    if (want.toggle === 'bar') {
+      await press('#nav-toggle');
+      s = await barState(page);
+      if (s.langOpen) fail(`${label}: opening the menu leaves the language list open`);
+    }
+  }
+  await ctx.close();
 }
 
 // text cut by its box, page wider than the window
@@ -160,6 +305,19 @@ async function layoutChecks(page, label) {
     }
   }
   const shot = (page, name, opts) => page.screenshot({ path: path.join(OUT, name + '.png'), ...opts });
+
+  // ---------- top bar at every width
+  for (const width of [...new Set([...BAR_WIDTHS, ...BAR_REPORT])].sort((x, y) => x - y)) await barMatrix(browser, base, width);
+  if (INSTALL) {
+    for (const scheme of ['light', 'dark']) {
+      const { ctx, page } = await newPage(browser, base, 390, 900, scheme, { isMobile: true, hasTouch: true });
+      await page.goto(base + PAGE);
+      await page.evaluate(() => document.fonts.ready);
+      await layoutChecks(page, `install 390px ${scheme}`);
+      await ctx.close();
+    }
+  }
+
   // box of an element in page coordinates (for a full-page clip)
   // (scrolled to the top first: the sticky top bar would cover the section)
   // a viewer and every marker of it (labels stick out of the viewer), in page
@@ -181,7 +339,7 @@ async function layoutChecks(page, label) {
   }, sel);
 
   // ---------- desktop, light
-  {
+  if (!INSTALL) {
     const { ctx, page } = await newPage(browser, base, 1440, 900, 'light');
     await page.goto(base + PAGE);
     await settle(page);
@@ -190,7 +348,6 @@ async function layoutChecks(page, label) {
     if (info.h1 !== 1) fail(`${info.h1} <h1> elements`);
     if (info.lang !== lang) fail(`<html lang="${info.lang}">, expected ${lang}`);
     await shot(page, 'hero-1440', { clip: { x: 0, y: 0, width: 1440, height: 900 } });
-    await shot(page, 'bar-1440', { clip: { x: 0, y: 0, width: 1440, height: 64 } });
 
     // the screen in the language: hero and Screens viewers (texture, or the still)
     for (const id of ['hero-viewer', 'screens-viewer']) {
@@ -310,14 +467,13 @@ async function layoutChecks(page, label) {
   }
 
   // ---------- top bar and layout at every width, light and dark
-  for (const width of [1440, 1280, 1200, 1081, 390]) {
+  for (const width of INSTALL ? [] : [1440, 1280, 1200, 1081, 390]) {
     for (const scheme of ['light', 'dark']) {
       const { ctx, page } = await newPage(browser, base, width, 900, scheme, width === 390 ? { isMobile: true, hasTouch: true } : {});
       await page.goto(base + PAGE + '?viewer-fallback=1');
       await settle(page);
       await revealAll(page);
-      if (width >= 1200) await barChecks(page, `${width}px ${scheme}`);
-      if (scheme === 'light' && width !== 1440 && width !== 390) await shot(page, `bar-${width}`, { clip: { x: 0, y: 0, width, height: 64 } });
+      if (scheme === 'light' && width === 1081) await shot(page, `bar-${width}`, { clip: { x: 0, y: 0, width, height: 64 } });
       if (scheme === 'dark' && width === 1440) {
         await shot(page, 'dark-hero-1440', { clip: { x: 0, y: 0, width, height: 900 } });
         await page.locator('#alternative').scrollIntoViewIfNeeded();
@@ -326,10 +482,8 @@ async function layoutChecks(page, label) {
       if (width === 390 && scheme === 'light') {
         await shot(page, 'phone-hero-390', { clip: { x: 0, y: 0, width, height: 900 } });
         await page.click('#nav-toggle');
-        await page.click('.lang-menu > summary');
         await page.waitForTimeout(100);
         await shot(page, 'phone-menu-390', { clip: { x: 0, y: 0, width, height: 900 } });
-        await page.keyboard.press('Escape');
         await page.keyboard.press('Escape');
       }
       await page.evaluate(() => document.querySelectorAll('[data-faq] details').forEach((d) => { d.open = true; }));
