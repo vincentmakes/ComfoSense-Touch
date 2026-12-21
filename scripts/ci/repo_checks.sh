@@ -22,7 +22,7 @@ fi
 
 # 2. Credentials files must never be committed
 tracked=0
-for f in src/secrets.h t5/src/secrets_t5.h; do
+for f in src/secrets.h; do
   if git ls-files --error-unmatch "$f" >/dev/null 2>&1; then
     echo "::error file=$f::$f is tracked by git - it holds credentials and must stay untracked"
     tracked=1

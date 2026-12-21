@@ -22,7 +22,7 @@ The output goes to `site/`, which is not committed (`.gitignore`).
 - **Home Assistant files:** the pages show `docs/haconfig/*.yaml` straight from the files (`--8<-- "docs/haconfig/mqtt.yaml"`, snippets extension). Edit the yaml file, never a copy on a page. CI checks that these files parse.
 - **Release notes:** `release-notes.md` includes `CHANGELOG.md`.
 - **Screenshots:** `docs/images/`, also used by the README.
-- **Not published** (`exclude_docs` in `mkdocs.yml`): `docs/3d models/`, the `.drawio` diagram sources, the `.pdf` service manual, `UserStories.md`, `claude.md`, `LILYGO-T5-CLIENT-PLAN.md`, `build.sh` and `requirements.txt`.
+- **Not published** (`exclude_docs` in `mkdocs.yml`): `docs/3d models/`, the `.drawio` diagram sources, the `.pdf` service manual, `UserStories.md`, `claude.md`, `build.sh` and `requirements.txt`.
 
 ## Deployment (Cloudflare Pages)
 
