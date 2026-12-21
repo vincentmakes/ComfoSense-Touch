@@ -53,4 +53,19 @@ else
   fail=1
 fi
 
+# 5. No PubSubClient is assigned from a temporary: the temporary frees the
+#    buffer the member then keeps (restart loop in 2.0.0). Comment lines skipped.
+assigned=$(grep -rnE '=[[:space:]]*PubSubClient[[:space:]]*\(' src \
+  | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(//|/\*|\*)' || true)
+if [ -z "$assigned" ]; then
+  echo "OK  no PubSubClient assigned from a temporary"
+else
+  while IFS= read -r line; do
+    file=${line%%:*}
+    rest=${line#*:}
+    echo "::error file=$file,line=${rest%%:*}::PubSubClient assigned from a temporary. Build it in the member initialiser list instead (MQTT::MQTT() : client(wifiClient) {})."
+  done <<< "$assigned"
+  fail=1
+fi
+
 exit $fail

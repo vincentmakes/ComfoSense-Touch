@@ -529,11 +529,14 @@ void ScreenManager::loadNightMode() {
         if (prefs.isKey(PREFS_KEY_NTM_END)) { end = prefs.getUShort(PREFS_KEY_NTM_END, default_end); stored = true; }
         prefs.end();
     }
+    // Where the values come from when nothing is stored: secrets.h if one was
+    // compiled in, else the built-in values of build_defaults.h
+    const char* default_label = BUILD_HAS_SECRETS_H ? "secrets.h" : "defaults";
     // The secrets.h window is always accepted (start == end there is an empty
     // window, as before); anything else must be a valid window
     if ((start != default_start || end != default_end) && !night_window_valid(start, end)) {
-        Serial.printf("[NTM] Stored window %u to %u (minutes) invalid - using secrets.h\n",
-                      (unsigned)start, (unsigned)end);
+        Serial.printf("[NTM] Stored window %u to %u (minutes) invalid - using %s\n",
+                      (unsigned)start, (unsigned)end, default_label);
         start = default_start;
         end = default_end;
         ntm_rewrite_window = true;   // what is stored is not what is used
@@ -545,7 +548,7 @@ void ScreenManager::loadNightMode() {
     ntm_saved_start = start;
     ntm_saved_end = end;
     Serial.printf("NTM settings: %s, %02d:%02d to %02d:%02d (%s)\n", enabled ? "on" : "off",
-                  start / 60, start % 60, end / 60, end % 60, stored ? "saved" : "secrets.h");
+                  start / 60, start % 60, end / 60, end % 60, stored ? "saved" : default_label);
 }
 
 void ScreenManager::saveNightModeIfDue() {

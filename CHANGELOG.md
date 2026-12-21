@@ -87,6 +87,9 @@ updated together: the MQTT topics did not change.
 - The `tzapu/WiFiManager` dependency was removed (it was never used).
 
 ### Fixed
+- A memory error at the start of the MQTT client (in the firmware since early
+  versions) could restart the device in a loop a moment after start. Seen on a
+  remote client; the bridge had the same error.
 - A device that started without Wi-Fi never started MQTT, the web log / update
   page or internet time, even when the Wi-Fi came back later. They now start
   when the network comes up.

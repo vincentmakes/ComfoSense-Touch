@@ -11,9 +11,9 @@
 namespace comfoair {
 
 WiFiClient wifiClient;
-  MQTT::MQTT() {
-    this->client = PubSubClient(wifiClient);
-  }
+  // Build the client here, never assign one: PubSubClient frees its buffer in
+  // its destructor and has no copy, so a copy keeps a pointer to freed memory.
+  MQTT::MQTT() : client(wifiClient) {}
 
   void MQTT::subscribeTo(const char* topic, MQTT_CALLBACK_SIGNATURE, Group group, bool quiet) {
     if (group >= GROUP_COUNT) group = GROUP_MAIN;

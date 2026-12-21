@@ -1223,9 +1223,9 @@ void setup() {
   // Start Wi-Fi (returns at once; joins in the background, see wifi.h)
   Serial.println("\n📡 STARTING WIFI");
   if (comfoair::clientMode()) {
-    Serial.println("   Mode: REMOTE_CLIENT_MODE (Bridge)");
+    Serial.println("   Mode: remote client");
   } else {
-    Serial.println("   Mode: NORMAL_MODE");
+    Serial.println("   Mode: bridge");
   }
   
   // Small delay to let peripherals settle after I2C init
