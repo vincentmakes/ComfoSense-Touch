@@ -22,3 +22,5 @@ into a new folder js/vendor/esp-web-tools-<version>/, change the folder name
 in js/install.js, update this file and THIRD-PARTY-NOTICES.txt (versions
 from the new tag's package-lock.json), delete the old folder. The folder name
 carries the version because /js/vendor/* is cached for a year (_headers).
+After an update, look at the dialog's pictures (success and failure pages):
+DIALOG_ICONS in js/install.js.

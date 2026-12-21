@@ -7,6 +7,8 @@
      ready      the install button (ESP Web Tools), when the browser
                 has Web Serial; ESP Web Tools is loaded only then;
      no-serial  the sentence about the browser.
+   With the installer loaded, the emoji of its dialog are replaced by
+   pictures in the site's look (DIALOG_ICONS, "Dialog pictures").
    Without the manifest (or if it does not parse) nothing changes.
    Only one of the three messages is ever shown.
    ============================================================ */
@@ -17,6 +19,26 @@ const INSTALLER = './vendor/esp-web-tools-10.5.2/install-button.js';
 
 const UPDATE_FILE = 'comfosense-touch-update.bin';
 const VERSION = /^[0-9]+(\.[0-9]+)*$/;
+
+// The ESP Web Tools dialog shows an emoji on its result pages. These are
+// laid over with pictures in the site's look (screen cyan and yellow), see
+// "Dialog pictures" below. Key = the emoji exactly as the vendored dialog
+// has it (the warning sign with its variation selector), value = the
+// picture. tools/check_site.py reads this table: keep it on one line.
+const DIALOG_ICONS = { '🎉': 'done', '⚠️': 'warn' };
+
+const DIALOG_PICTURES = {
+  done: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">' +
+    '<circle cx="32" cy="32" r="30" fill="#00c6ff"/>' +
+    '<path d="M19 33.5l9 9 17-19" fill="none" stroke="#002138" stroke-width="5.5" ' +
+    'stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  warn: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">' +
+    '<path d="M32 9 L58 54 H6 Z" fill="#ffc802" stroke="#ffc802" stroke-width="7" ' +
+    'stroke-linejoin="round"/>' +
+    '<path d="M32 25v15" fill="none" stroke="#002138" stroke-width="5.5" ' +
+    'stroke-linecap="round"/>' +
+    '<circle cx="32" cy="48.5" r="3.3" fill="#002138"/></svg>'
+};
 
 const box = document.getElementById('install-box');
 const installer = box ? box.querySelector('esp-web-install-button') : null;
@@ -50,6 +72,117 @@ function showUpdateLink(manifestUrl, version) {
   if (arrow) link.appendChild(arrow);
 }
 
+/* Dialog pictures. ESP Web Tools appends its dialog (<ewt-install-dialog>)
+   to document.body. Its pages show <ewt-page-message>, whose shadow root has
+   <div class="icon">{icon}</div>. For each page message whose icon property
+   is a key of DIALOG_ICONS we set data-cs-icon="done|warn" on it; one shared
+   style sheet, added to its shadow root, hides the emoji and shows the
+   picture in the same 80 px box. Lit can re-use a page message and only
+   change the text of its icon: so each page message's own shadow root is
+   watched too (characterData). Anything missing or failing:
+   nothing happens, the emoji stays. The vendored files are unchanged. */
+
+let iconSheet = null;
+
+function dialogIconSheet() {
+  if (iconSheet) return iconSheet;
+  let css = ':host([data-cs-icon]) .icon { font-size: 0; line-height: 0; height: 80px; ' +
+    'background: center / 64px 64px no-repeat; }\n';
+  Object.keys(DIALOG_PICTURES).forEach(function (name) {
+    css += ':host([data-cs-icon="' + name + '"]) .icon { background-image: url("data:image/svg+xml,' +
+      encodeURIComponent(DIALOG_PICTURES[name]) + '"); }\n';
+  });
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync(css);
+  iconSheet = sheet;
+  return sheet;
+}
+
+const dialogWatch = new Map(); // dialog -> its observers
+const seenMessages = new WeakSet();
+
+function markMessage(message) {
+  const name = Object.prototype.hasOwnProperty.call(DIALOG_ICONS, message.icon)
+    ? DIALOG_ICONS[message.icon] : null;
+  if (name) {
+    if (message.getAttribute('data-cs-icon') !== name) message.setAttribute('data-cs-icon', name);
+  } else if (message.hasAttribute('data-cs-icon')) {
+    message.removeAttribute('data-cs-icon');
+  }
+}
+
+function prepareMessage(message, observers) {
+  if (seenMessages.has(message)) return true;
+  const root = message.shadowRoot;
+  if (!root || !('adoptedStyleSheets' in root)) return false;
+  const sheet = dialogIconSheet();
+  if (root.adoptedStyleSheets.indexOf(sheet) < 0) {
+    root.adoptedStyleSheets = root.adoptedStyleSheets.concat([sheet]);
+  }
+  const watch = new MutationObserver(function () {
+    try { markMessage(message); } catch (e) { /* keep the emoji */ }
+  });
+  watch.observe(root, { childList: true, subtree: true, characterData: true });
+  observers.push(watch);
+  seenMessages.add(message);
+  return true;
+}
+
+function scanDialog(dialog, observers) {
+  dialog.shadowRoot.querySelectorAll('ewt-page-message').forEach(function (message) {
+    if (prepareMessage(message, observers)) markMessage(message);
+  });
+}
+
+function watchDialog(dialog) {
+  if (dialogWatch.has(dialog)) return;
+  const root = dialog.shadowRoot;
+  if (!root) {
+    // Not upgraded yet: try again once the element is defined.
+    customElements.whenDefined('ewt-install-dialog').then(function () {
+      try { if (dialog.shadowRoot && dialog.isConnected) watchDialog(dialog); } catch (e) { /* keep the emoji */ }
+    });
+    return;
+  }
+  const observers = [];
+  const watch = new MutationObserver(function () {
+    try { scanDialog(dialog, observers); } catch (e) { /* keep the emoji */ }
+  });
+  watch.observe(root, { childList: true, subtree: true });
+  observers.push(watch);
+  dialogWatch.set(dialog, observers);
+  scanDialog(dialog, observers);
+}
+
+function forgetDialog(dialog) {
+  const observers = dialogWatch.get(dialog);
+  if (!observers) return;
+  observers.forEach(function (watch) { watch.disconnect(); });
+  dialogWatch.delete(dialog);
+}
+
+function watchDialogs() {
+  if (typeof MutationObserver !== 'function' || typeof CSSStyleSheet !== 'function' ||
+      !('replaceSync' in CSSStyleSheet.prototype)) return;
+  dialogIconSheet();
+  const isDialog = function (node) {
+    return node.nodeType === 1 && node.localName === 'ewt-install-dialog';
+  };
+  new MutationObserver(function (changes) {
+    changes.forEach(function (change) {
+      change.addedNodes.forEach(function (node) {
+        try { if (isDialog(node)) watchDialog(node); } catch (e) { /* keep the emoji */ }
+      });
+      change.removedNodes.forEach(function (node) {
+        try { if (isDialog(node) && !node.isConnected) forgetDialog(node); } catch (e) { /* ignore */ }
+      });
+    });
+  }).observe(document.body, { childList: true });
+  document.body.querySelectorAll('ewt-install-dialog').forEach(function (dialog) {
+    try { watchDialog(dialog); } catch (e) { /* keep the emoji */ }
+  });
+}
+
 async function start() {
   if (!box || !installer) return;
   const manifestUrl = new URL(installer.getAttribute('manifest'), document.baseURI);
@@ -80,7 +213,16 @@ async function start() {
   }
   // ESP Web Tools marks the element when it cannot work in this browser;
   // its own messages are kept out by the empty slots in the page.
-  show(installer.hasAttribute('install-unsupported') ? 'no-serial' : 'ready');
+  if (installer.hasAttribute('install-unsupported')) {
+    show('no-serial');
+    return;
+  }
+  try {
+    watchDialogs();
+  } catch (e) {
+    // no pictures: the dialog keeps its emoji
+  }
+  show('ready');
 }
 
 start();

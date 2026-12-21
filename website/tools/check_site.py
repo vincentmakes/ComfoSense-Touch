@@ -21,7 +21,10 @@ twitter:image address on the page's own canonical host must point to a
 file in the site (every page). index.html and install/index.html must exist.
 The install page: js/install.js names the vendored ESP Web Tools folder
 (js/vendor/esp-web-tools-<version>/); it must exist with the entry file
-install.js names, its LICENSE and THIRD-PARTY-NOTICES.txt. When firmware/
+install.js names, its LICENSE and THIRD-PARTY-NOTICES.txt, and some .js
+file of it must have ewt-install-dialog, ewt-page-message, class="icon" and
+every emoji key of DIALOG_ICONS in js/install.js (the dialog pictures; the
+table must be readable). When firmware/
 exists (build with FIRMWARE_DIR, or CF_PAGES=1 and a release with the
 files): manifest.json and firmware.json parse, their versions are equal,
 the manifest has one build, chip family ESP32-S3, with one part at
@@ -345,7 +348,39 @@ def check_installer(site, problems):
     for name in (entry, 'LICENSE', 'THIRD-PARTY-NOTICES.txt'):
         if not os.path.isfile(os.path.join(path, name)):
             problems.append(f'js/vendor/{folder}/{name}: missing')
+    check_dialog_names(rel, text, folder, path, problems)
     return folder
+
+
+# The table of install.js: const DIALOG_ICONS = { '<emoji>': '<name>', ... };
+DIALOG_ICONS = re.compile(r"""^const DIALOG_ICONS = \{ ?([^\n{}]*?) ?\};$""", re.M)
+DIALOG_ICON = re.compile(r"""'([^'\\\x00-\x7f]+)': '([a-z]+)'""")
+DIALOG_NAMES = ('ewt-install-dialog', 'ewt-page-message', 'class="icon"')
+
+
+def check_dialog_names(rel, text, folder, path, problems):
+    """install.js lays pictures over the dialog's emoji (DIALOG_ICONS): every
+    name it relies on and every emoji key must still be in a .js file of the
+    vendored folder."""
+    found = DIALOG_ICONS.findall(text)
+    if len(found) != 1:
+        problems.append(f'{rel}: expected one line "const DIALOG_ICONS = {{ ... }};", found {len(found)}')
+        return
+    body = found[0]
+    keys = [m.group(1) for m in DIALOG_ICON.finditer(body)]
+    if not keys or DIALOG_ICON.sub('', body).replace(',', '').strip():
+        problems.append(f"{rel}: DIALOG_ICONS cannot be read (expected '<emoji>': '<name>', ...)")
+        return
+    sources = []
+    for name in sorted(os.listdir(path)):
+        if name.endswith('.js'):
+            with open(os.path.join(path, name), encoding='utf-8') as fh:
+                sources.append(fh.read())
+    for needle in DIALOG_NAMES + tuple(keys):
+        if not any(needle in src for src in sources):
+            shown = needle if needle.isascii() else needle.encode('unicode_escape').decode('ascii')
+            problems.append(f'js/vendor/{folder}/: no .js file has {shown} '
+                            '(install.js lays pictures over the dialog with it)')
 
 
 def file_matches(path, size, digest):
