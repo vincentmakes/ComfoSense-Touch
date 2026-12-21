@@ -4,6 +4,9 @@
 
 Dimming allows you to reduce the screen brightness to a comfortable level. It can be enabled in `secrets.h` by switching the DIMMING_ENABLED flag to true: `#define DIMMING_ENABLED true`
 
+!!! note "Since 2.0.0"
+    Dimming is switched on and off on the setup page (Screen: Dimming; the device then restarts), and the brightness can be set there too (Brightness). The values in `secrets.h` are only the defaults. See [First Start and Setup Portal](../getting-started/first-start.md#the-setup-page).
+
 The brightness at boot is `DIMMING_DEFAULT_BRIGHTNESS` in `secrets.h` until the slider on the [settings screen](settings-screen.md) has been used: from then on the value saved by the slider takes precedence. The slider goes from 5 % to 100 %, so the screen cannot be made too dark to find it again by mistake; a lower value saved by an earlier version is raised to 5 % at boot. `DIMMING_DEFAULT_BRIGHTNESS` is used as written, also below 5 % (the template has 0, the darkest setting, still lit): the slider then shows that value with the knob at the left end until it is touched.
 
 ### Rev 4 — No hardware modification needed
@@ -51,3 +54,6 @@ This mode is not linked to the dimming feature and can be used without hardware 
 * **On the screen:** the NIGHT MODE panel on the [settings screen](settings-screen.md) switches it on and off and sets the start and end time, in steps of 30 minutes. The window runs from the start time to the end time (22:00 until 06:00 = off from 22:00 to 05:59; 22:30 until 06:30 = off from 22:30 to 06:29). Changes apply at once; switching it on, or moving the times, while the current time is inside the window does not blank the screen under your finger: it stays on for the wake time and then goes off.
 * **In `secrets.h`:** `NTM_ENABLED`, `NTM_START_HOUR` and `NTM_END_HOUR` (whole hours) are the values used until the panel has been used. From then on the values set on the screen (kept across restarts) take precedence. `NTM_PERMANENT` (screen always off, a tap wakes it) and `NTM_WAKE_DURATION_SEC` are set in `secrets.h` only.
 * Each display keeps its own setting (a screen wired to the unit and a remote client alike).
+
+!!! note "Since 2.0.0"
+    Night mode on / off and its times can also be set on the setup page (Screen: Night mode, Screen off from, until), as can `NTM_PERMANENT` ("Screen always off, a touch wakes it") and `NTM_WAKE_DURATION_SEC` ("Stays on after a touch", in seconds). They are no longer set in `secrets.h` only: its values are the defaults. See [First Start and Setup Portal](../getting-started/first-start.md#the-setup-page).

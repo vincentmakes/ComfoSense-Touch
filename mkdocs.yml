@@ -83,6 +83,7 @@ nav:
     - Overview: getting-started/overview.md
     - Hardware: getting-started/hardware.md
     - Flashing the Firmware: getting-started/flashing.md
+    - First Start and Setup Portal: getting-started/first-start.md
     - Configuration: getting-started/configuration.md
     - Mounting: getting-started/mounting.md
   - User Guide:
@@ -90,6 +91,7 @@ nav:
     - Auto and Manual Mode: user-guide/auto-manual.md
     - Performance Screen: user-guide/performance-screen.md
     - Settings Screen: user-guide/settings-screen.md
+    - Network Screen: user-guide/network-screen.md
     - Languages: user-guide/languages.md
     - Dimming and Night Mode: user-guide/dimming-night-mode.md
     - Remote Client Mode: user-guide/remote-client.md

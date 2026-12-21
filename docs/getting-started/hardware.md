@@ -25,6 +25,9 @@ This has several benefits over the touch screen device :
 
 The current firmware is fully compatible: simply set the Remote Client mode to false in secrets.h and disable the night time modes and dimming features. The firmware will automatically detect the board type (Touch LCD Rev 3, Touch LCD Rev 4, or RS485-CAN) and adjust pins and features accordingly — a single firmware binary works across all three hardware variants.
 
+!!! note "Since 2.0.0"
+    Nothing needs to be set in `secrets.h` for the bridge board: a board without a screen is always a bridge, has no screen settings and always keeps Wi-Fi on. It is set up from a phone on its own Wi-Fi, see [First Start and Setup Portal](first-start.md#bridge-box-no-screen).
+
 The packaging for this board is described in [Version 2 of the packaging](mounting.md#version-2-of-the-packaging).
 
 ## Power

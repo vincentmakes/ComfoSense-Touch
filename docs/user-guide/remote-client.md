@@ -1,5 +1,8 @@
 # Remote Client Mode
 
+!!! note "Since 2.0.0"
+    The mode is a setting on the setup page (Operating mode: Bridge or Remote client); changing it restarts the device. One firmware for both: `REMOTE_CLIENT_MODE` in `secrets.h` is only the default. A remote client always keeps Wi-Fi and MQTT on. Bridge and remote client must use the same topic prefix. See [First Start and Setup Portal](../getting-started/first-start.md#the-setup-page).
+
 This mode can be enabled in secrets.h. When set to true, the device is no longer a MQTT bridge but requires another MQTT bridge and MQTT broker (check the repo mentionned in the [Overview](../getting-started/overview.md)).
 The benefit is the device doesn't have to be hooked up to the Comfonet and can be installed anywhere in the house, as a secondary controller.
 The diagram below illustrates the architecture of the two modes

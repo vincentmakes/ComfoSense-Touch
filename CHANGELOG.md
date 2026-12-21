@@ -8,6 +8,97 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Sections named "in the README" in older entries are now in the documentation
 ([docs-comfosense.verdet.me](https://docs-comfosense.verdet.me)).
 
+## [2.0.0] - 2026-12-21
+
+No file to edit any more: a device without saved settings opens its own
+Wi-Fi at the first start, and every setting is made on a page that opens on
+the phone. The touch screen has a fourth page, NETWORK. The device starts
+and works without Wi-Fi. See "First Start and Setup Portal" and "Network
+Screen" in the documentation.
+
+**Updating from 1.9.0:** nothing to do for a firmware built with your
+`secrets.h`. When that file has a Wi-Fi name, the device counts as set up:
+it opens no setup Wi-Fi and uses the values of the file until settings are
+saved on the setup page (saved settings win from then on). The settings made
+on the screen (brightness, language, night mode) are kept. A firmware built
+without a `secrets.h` starts like a new
+device and opens its setup Wi-Fi. Bridge and remote client do not need to be
+updated together: the MQTT topics did not change.
+
+### Added
+- **Setup Wi-Fi** `ComfoSense-XXXX` (the last four hex digits of the MAC
+  address, WPA2). Opened at the first start while nothing is saved. Password:
+  on a touch display one of its own (`XXXX-XXXX`, made once per device and
+  kept, also by "Erase all settings"), shown on the NETWORK page with a QR
+  code; on a bridge box (no screen) `comfosense`.
+- **Setup page** (setup portal) at `/setup`, in six languages (EN, DE, FR, IT,
+  NL, ES). On the setup Wi-Fi the phone opens it by itself (captive portal);
+  otherwise `http://192.168.4.1`. Sections: Wi-Fi (on / off, network from a
+  scan, password), operating mode (bridge / remote client; a bridge box is
+  always a bridge), MQTT (on / off, server, port, user, password, topic
+  prefix), time zone (list, preset from the phone or computer at the first
+  start), screen (language, dimming, brightness, night mode on / off, from,
+  until, always off, seconds it stays on after a touch), filter warning days,
+  and under Device the web log / update page, Restart and "Erase all
+  settings". Saved passwords are never sent back to the browser.
+- **Save** tries the Wi-Fi and the page says "Connected to …. The device is
+  now at <IP>." or "Could not join …. Check the password." A setting that
+  needs a restart (mode, MQTT settings, dimming) restarts the device by
+  itself, after the Wi-Fi test when there is one. The setup Wi-Fi closes 60
+  seconds after the device joined the home Wi-Fi.
+- On the home network the page is at `http://<IP of the device>/setup` or
+  `http://comfoesp32.local/setup`, with a link on the web log / update page
+  (still at `/`). Another name for the device is sent on to its IP address.
+- **NETWORK page** (fourth page, swipe left from SETTINGS; four page dots):
+  WI-FI panel (switch, network, status), SETUP panel (START opens the setup
+  Wi-Fi for 10 minutes: it closes after 10 minutes without a phone on it, or
+  with STOP) and OPERATION panel (bridge / remote client, time from internet
+  / ventilation unit). Switching Wi-Fi off asks first and says what stops.
+  At the first start the page stays shown until the device is set up.
+- **Wi-Fi can be switched off** (NETWORK page or setup page): no internet
+  time, no Home Assistant / MQTT, no web log, no update over Wi-Fi; time and
+  date come from the ventilation unit's clock. A remote client always keeps
+  Wi-Fi on, a bridge box too. With Wi-Fi on the time comes from the internet
+  and sets the unit's clock, as before.
+- **Bridge box:** opens its setup Wi-Fi by itself after 3 minutes without Wi-Fi
+  (from the start, or from the moment the connection was lost) and closes it
+  60 seconds after it is back on the home Wi-Fi.
+- **Erase all settings** (setup page): removes everything saved on the device
+  (Wi-Fi, MQTT, screen settings); it then starts like a new one, or with the
+  values of a compiled-in `secrets.h`. The setup Wi-Fi's password stays.
+- With dimming switched off, the SETTINGS page says "Dimming is switched off
+  in the setup portal".
+
+### Changed
+- **`src/secrets.h` is optional.** Its values are the defaults, used until
+  settings are saved on the device. A `secrets.h` without some lines keeps the
+  values it had (filter warning 100 days, dimming off).
+- **One firmware for bridge and remote client:** the mode is a setting (setup
+  page), changing it restarts the device. `REMOTE_CLIENT_MODE` is only the
+  default.
+- MQTT server, port, user, password and the topic prefix (default
+  `comfoair`) are settings. The documented topics `comfoair/...` are those
+  with the default prefix.
+- Night mode "always off" (`NTM_PERMANENT`) and the seconds the screen stays
+  on after a touch (`NTM_WAKE_DURATION_SEC`) are set on the setup page too.
+- The web log / update page loads nothing from the internet (it works on the
+  setup Wi-Fi) and shows the log as text. The device has no login: who is on
+  the network can open the pages, as before for the update page.
+- The `tzapu/WiFiManager` dependency was removed (it was never used).
+
+### Fixed
+- A device that started without Wi-Fi never started MQTT, the web log / update
+  page or internet time, even when the Wi-Fi came back later. They now start
+  when the network comes up.
+- No 20-second wait for the Wi-Fi at start: the device starts at once and the
+  wired display controls the unit over CAN without Wi-Fi.
+- The web log page loaded jQuery from Google: without internet it did not
+  work.
+- The web log showed the log as page markup; it is now shown as text.
+- A failed firmware update restarted the device all the same; it now restarts
+  only when the new firmware was written completely, otherwise it keeps the
+  firmware it has.
+
 ## [1.9.0] - 2026-12-20
 
 The touch screen speaks six languages: English, German, French, Italian,
