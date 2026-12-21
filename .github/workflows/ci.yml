@@ -95,12 +95,18 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+      # node:sqlite (install counter test) needs Node 22
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - name: Build the site
         run: bash website/build.sh
       - name: Local files exist, models parse, nothing from another host
         run: python3 website/tools/check_site.py website/_site
       - name: Rules of the device demo
         run: node website/tools/test_sim.mjs
+      - name: Install counter (Pages Function, tests)
+        run: node website/tools/test_functions.mjs
       - name: Firmware fetch for the install page (tests)
         run: python3 website/tools/test_fetch_firmware.py
       - name: Asset version on the addresses (tests)

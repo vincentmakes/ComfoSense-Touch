@@ -4,7 +4,7 @@ A touch screen and MQTT bridge for the Zehnder ComfoAir Q ventilation unit, on t
 
 [![CI](https://github.com/vincentmakes/ComfoSense-Touch/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/vincentmakes/ComfoSense-Touch/actions/workflows/ci.yml)
 [![Latest release](https://img.shields.io/github/v/release/vincentmakes/ComfoSense-Touch)](https://github.com/vincentmakes/ComfoSense-Touch/releases/latest)
-[![Install from the browser](https://img.shields.io/badge/Install-from%20the%20browser-00c6ff)](https://comfosense-touch.verdet.me/install/)
+[![Install from the browser](https://img.shields.io/badge/Install-from%20the%20browser-00c6ff)](https://comfosense-touch.verdet.me/install/) [![Installs](https://img.shields.io/endpoint?url=https%3A%2F%2Fcomfosense-touch.verdet.me%2Fapi%2Finstalls)](https://comfosense-touch.verdet.me/install/)
 [![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/vincentmakes)  
 
 **[Website](https://comfosense-touch.verdet.me)** | **[Install from the browser](https://comfosense-touch.verdet.me/install/)** | [Documentation](https://docs-comfosense.verdet.me) | [Getting Started](https://docs-comfosense.verdet.me/getting-started/overview/) | [User Guide](https://docs-comfosense.verdet.me/user-guide/main-screen/) | [Home Assistant](https://docs-comfosense.verdet.me/home-assistant/mqtt/) | [Changelog](CHANGELOG.md)

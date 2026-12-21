@@ -9,6 +9,10 @@
      no-serial  the sentence about the browser.
    With the installer loaded, the emoji of its dialog are replaced by
    pictures in the site's look (DIALOG_ICONS, "Dialog pictures").
+   With the manifest read, the page counts (see "Install counter"):
+   a completed install and a click on the update file link, each one
+   POST to /api/installed (functions/api/[[path]].js); the counter note
+   is shown then.
    Without the manifest (or if it does not parse) nothing changes.
    Only one of the three messages is ever shown.
    ============================================================ */
@@ -27,6 +31,12 @@ const VERSION = /^[0-9]+(\.[0-9]+)*$/;
 // picture. tools/check_site.py reads this table: keep it on one line.
 const DIALOG_ICONS = { '🎉': 'done', '⚠️': 'warn' };
 
+// The label of the dialog's page shown when the installation is complete
+// (the same 🎉 is also on "Device connected to the network!", the Improv
+// Wi-Fi page this firmware never reaches). tools/check_site.py checks that
+// the vendored dialog still has this text.
+const INSTALL_COMPLETE = 'Installation complete!';
+
 const DIALOG_PICTURES = {
   done: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">' +
     '<circle cx="32" cy="32" r="30" fill="#00c6ff"/>' +
@@ -39,6 +49,23 @@ const DIALOG_PICTURES = {
     'stroke-linecap="round"/>' +
     '<circle cx="32" cy="48.5" r="3.3" fill="#002138"/></svg>'
 };
+
+/* Install counter. One POST to /api/installed, absolute path (the function
+   answers there only). Every failure is swallowed: the counter never
+   breaks or slows the install and never writes to the console. Nothing
+   about the visitor is sent: the kind and the firmware version only. */
+function count(kind, version) {
+  try {
+    fetch('/api/installed', {
+      method: 'POST',
+      keepalive: true,
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'ComfoSense' },
+      body: JSON.stringify({ kind: kind, version: version })
+    }).catch(function () {});
+  } catch (e) { /* no count */ }
+}
+
+let firmwareVersion = null; // the manifest's version, once read
 
 const box = document.getElementById('install-box');
 const installer = box ? box.querySelector('esp-web-install-button') : null;
@@ -99,6 +126,30 @@ function dialogIconSheet() {
 }
 
 const dialogWatch = new Map(); // dialog -> its observers
+// Dialogs that show the "Installation complete!" page now and were counted
+// for it. Removed when the dialog shows another page, so a second install
+// in the same dialog is counted again.
+const countedDialogs = new WeakSet();
+
+function isInstallComplete(message) {
+  return message.icon === '🎉' &&
+    (message.getAttribute('label') === INSTALL_COMPLETE || message.label === INSTALL_COMPLETE);
+}
+
+// One count per "Installation complete!" page shown, however often the
+// observers run while it is shown.
+function countIfComplete(dialog) {
+  let complete = false;
+  dialog.shadowRoot.querySelectorAll('ewt-page-message').forEach(function (message) {
+    if (isInstallComplete(message)) complete = true;
+  });
+  if (!complete) {
+    countedDialogs.delete(dialog);
+  } else if (!countedDialogs.has(dialog)) {
+    countedDialogs.add(dialog);
+    if (firmwareVersion) count('install', firmwareVersion);
+  }
+}
 const seenMessages = new WeakSet();
 
 function markMessage(message) {
@@ -111,7 +162,7 @@ function markMessage(message) {
   }
 }
 
-function prepareMessage(message, observers) {
+function prepareMessage(dialog, message, observers) {
   if (seenMessages.has(message)) return true;
   const root = message.shadowRoot;
   if (!root || !('adoptedStyleSheets' in root)) return false;
@@ -121,6 +172,7 @@ function prepareMessage(message, observers) {
   }
   const watch = new MutationObserver(function () {
     try { markMessage(message); } catch (e) { /* keep the emoji */ }
+    try { countIfComplete(dialog); } catch (e) { /* no count */ }
   });
   watch.observe(root, { childList: true, subtree: true, characterData: true });
   observers.push(watch);
@@ -130,8 +182,9 @@ function prepareMessage(message, observers) {
 
 function scanDialog(dialog, observers) {
   dialog.shadowRoot.querySelectorAll('ewt-page-message').forEach(function (message) {
-    if (prepareMessage(message, observers)) markMessage(message);
+    if (prepareMessage(dialog, message, observers)) markMessage(message);
   });
+  try { countIfComplete(dialog); } catch (e) { /* no count */ }
 }
 
 function watchDialog(dialog) {
@@ -198,6 +251,13 @@ async function start() {
     el.textContent = manifest.version;
   });
   showUpdateLink(manifestUrl, manifest.version);
+  firmwareVersion = manifest.version;
+  const updateLink = document.getElementById('update-link');
+  if (updateLink) {
+    updateLink.addEventListener('click', function () { count('update', manifest.version); });
+  }
+  const countNote = document.getElementById('count-note');
+  if (countNote) countNote.hidden = false;
 
   // Web Serial exists only in a secure context (HTTPS or localhost).
   if (!('serial' in navigator) || !window.isSecureContext) {
