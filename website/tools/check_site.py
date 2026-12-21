@@ -4,7 +4,9 @@
 Usage: python3 tools/check_site.py _site
 
 Fails (exit 1) when a local file is referenced but missing:
-  - from index.html: href, src, srcset, and url() in inline styles;
+  - from every .html page of the site (index.html, install/index.html, ...):
+    href, src, srcset, and url() in inline styles, resolved from the page's
+    own folder;
   - from every CSS file under css/: url(...) and @import;
   - from the JS files under js/ (not js/vendor/): any quoted relative path
     ending in .js, .json, .png, .svg, .jpg or .webp. A path with a folder is
@@ -16,7 +18,17 @@ The screen pictures are loaded by a computed path ('screens/' + page + '-'
 + lang + '.png'): the PAGES and LANGS arrays are read from js/devices.js
 and every assets/screens/<page>-<lang>.png must exist. An og:image or
 twitter:image address on the page's own canonical host must point to a
-file in the site.
+file in the site (every page). index.html and install/index.html must exist.
+The install page: js/install.js names the vendored ESP Web Tools folder
+(js/vendor/esp-web-tools-<version>/); it must exist with the entry file
+install.js names, its LICENSE and THIRD-PARTY-NOTICES.txt. When firmware/
+exists (build with FIRMWARE_DIR, or CF_PAGES=1 and a release with the
+files): manifest.json and firmware.json parse, their versions are equal,
+the manifest has one build, chip family ESP32-S3, with one part at
+offset 0, and that part and the update file exist with the size and sha256
+firmware.json gives. Without firmware/ the summary says "no firmware".
+The checks below for screen pictures, models and the device demo belong to
+the main page (index.html).
 The device demo (js/sim.js) needs assets/sim/sim.json: it must parse, every
 atlas it names must be a PNG file in assets/sim/ (one for "common" and one
 per language), its langs must equal LANGS of js/devices.js, every piece
@@ -25,13 +37,14 @@ read from the PNG header) and inside the 480 x 480 screen, and hit must have
 a table for every page of PAGES with one page dot per page, its pages must
 equal PAGES, and the pieces a page needs (PAGE_PIECES: the NETWORK page,
 the Wi-Fi off looks of the main and settings pages) must be in the manifest.
-Also fails when the page would load something from another host: a script,
+Also fails when a page would load something from another host: a script,
 stylesheet, preload, preconnect, image or frame with an absolute address in
-index.html, or a url() / @import to another host in the CSS (links to other
-sites with <a href> are fine).
+any .html page, or a url() / @import to another host in the CSS (links to
+other sites with <a href> are fine).
 Passes with a one-line summary. Python 3, standard library only.
 """
 
+import hashlib
 import json
 import os
 import re
@@ -243,6 +256,142 @@ def check_sim(site, arrays, problems):
     return count
 
 
+def check_page(site, page, check, problems):
+    """Checks one .html page: local references (from the page's folder),
+    loads from another host, og:image / twitter:image on the page's own
+    canonical host. Returns the number of og:image files checked."""
+    source = os.path.relpath(page, site)
+    base_dir = os.path.dirname(page)
+    parser = RefParser()
+    with open(page, encoding='utf-8') as fh:
+        parser.feed(fh.read())
+    for line, ref in parser.refs:
+        check(source, line, base_dir, ref)
+    for line, css in parser.inline_css:
+        for m in CSS_URL.finditer(css):
+            check(source, line, base_dir, m.group(2))
+    for line, ref in parser.external:
+        problems.append(f'{source}:{line}: loads {ref} from another host')
+
+    count = 0
+    canon_host = urlsplit(parser.canonical).netloc if parser.canonical else None
+    for line, key, ref in parser.meta_images:
+        parts = urlsplit(ref)
+        if parts.netloc and parts.netloc != canon_host:
+            continue
+        count += 1
+        target = os.path.normpath(os.path.join(site, unquote(parts.path).lstrip('/')))
+        if not os.path.isfile(target):
+            problems.append(f'{source}:{line}: {key} {ref} has no file in the site '
+                            f'({os.path.relpath(target, site)})')
+    return count
+
+
+INSTALLER = re.compile(r"""['"]\./vendor/(esp-web-tools-[0-9]+(?:\.[0-9]+)*)/([A-Za-z0-9_.\-]+\.js)['"]""")
+
+
+def check_installer(site, problems):
+    """The vendored ESP Web Tools folder named in js/install.js exists, with
+    its entry file, LICENSE and THIRD-PARTY-NOTICES.txt. Returns the folder name or None."""
+    rel = 'js/install.js'
+    try:
+        with open(os.path.join(site, rel), encoding='utf-8') as fh:
+            text = fh.read()
+    except OSError:
+        problems.append(f'{rel}: missing (script of the install page)')
+        return None
+    found = INSTALLER.findall(text)
+    if len(found) != 1:
+        problems.append(f"{rel}: expected one './vendor/esp-web-tools-<version>/<file>.js', "
+                        f'found {len(found)}')
+        return None
+    folder, entry = found[0]
+    path = os.path.join(site, 'js', 'vendor', folder)
+    if not os.path.isdir(path):
+        problems.append(f'{rel}: names js/vendor/{folder}/, which is missing')
+        return None
+    for name in (entry, 'LICENSE', 'THIRD-PARTY-NOTICES.txt'):
+        if not os.path.isfile(os.path.join(path, name)):
+            problems.append(f'js/vendor/{folder}/{name}: missing')
+    return folder
+
+
+def file_matches(path, size, digest):
+    """None when the file has this size and sha256, else what differs."""
+    if not os.path.isfile(path):
+        return 'missing'
+    if os.path.getsize(path) != size:
+        return f'{os.path.getsize(path)} bytes, firmware.json says {size}'
+    h = hashlib.sha256()
+    with open(path, 'rb') as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b''):
+            h.update(chunk)
+    if h.hexdigest() != str(digest).lower():
+        return 'sha256 differs from firmware.json'
+    return None
+
+
+def check_firmware(site, problems):
+    """Checks firmware/ (install page) when it exists. Returns its version,
+    or None when there is no firmware/ (or it is broken)."""
+    folder = os.path.join(site, 'firmware')
+    if not os.path.isdir(folder):
+        return None
+    data = {}
+    for name in ('manifest.json', 'firmware.json'):
+        try:
+            with open(os.path.join(folder, name), encoding='utf-8') as fh:
+                data[name] = json.load(fh)
+        except OSError:
+            problems.append(f'firmware/{name}: missing')
+        except (ValueError, UnicodeDecodeError) as exc:
+            problems.append(f'firmware/{name}: not valid JSON ({exc})')
+    if len(data) != 2:
+        return None
+    manifest, meta = data['manifest.json'], data['firmware.json']
+    if not isinstance(manifest, dict) or not isinstance(meta, dict):
+        problems.append('firmware/: manifest.json and firmware.json must be JSON objects')
+        return None
+    before = len(problems)
+
+    version = meta.get('version')
+    if not isinstance(version, str) or manifest.get('version') != version:
+        problems.append(f'firmware/: version of manifest.json ({manifest.get("version")!r}) '
+                        f'differs from firmware.json ({version!r})')
+    entries = {}
+    for part in ('factory', 'update'):
+        entry = meta.get(part)
+        if (not isinstance(entry, dict) or not isinstance(entry.get('file'), str)
+                or '/' in entry['file'] or not isinstance(entry.get('size'), int)):
+            problems.append(f'firmware/firmware.json: {part} has no file name and size')
+            continue
+        entries[part] = entry
+
+    builds = manifest.get('builds')
+    if not isinstance(builds, list) or len(builds) != 1 or not isinstance(builds[0], dict):
+        problems.append('firmware/manifest.json: must have exactly one build')
+    else:
+        build = builds[0]
+        if build.get('chipFamily') != 'ESP32-S3':
+            problems.append(f'firmware/manifest.json: chipFamily {build.get("chipFamily")!r} '
+                            "is not 'ESP32-S3'")
+        parts = build.get('parts')
+        if (not isinstance(parts, list) or len(parts) != 1 or not isinstance(parts[0], dict)
+                or parts[0].get('offset') != 0 or isinstance(parts[0].get('offset'), bool)):
+            problems.append('firmware/manifest.json: must have exactly one part, at offset 0')
+        elif 'factory' in entries and parts[0].get('path') != entries['factory']['file']:
+            problems.append(f'firmware/manifest.json: part {parts[0].get("path")!r} is not '
+                            f'the factory file {entries["factory"]["file"]!r} of firmware.json')
+
+    for part, entry in sorted(entries.items()):
+        wrong = file_matches(os.path.join(folder, entry['file']), entry['size'],
+                             entry.get('sha256'))
+        if wrong:
+            problems.append(f'firmware/{entry["file"]} ({part}): {wrong}')
+
+    return version if len(problems) == before else None
+
+
 def main(argv):
     if len(argv) != 2:
         print('usage: check_site.py <built site folder>', file=sys.stderr)
@@ -270,29 +419,20 @@ def main(argv):
         elif not os.path.isfile(target):
             problems.append(f'{source}:{line}: missing {rel}')
 
-    # index.html
-    parser = RefParser()
-    with open(index, encoding='utf-8') as fh:
-        parser.feed(fh.read())
-    for line, ref in parser.refs:
-        check('index.html', line, site, ref)
-    for line, css in parser.inline_css:
-        for m in CSS_URL.finditer(css):
-            check('index.html', line, site, m.group(2))
-    for line, ref in parser.external:
-        problems.append(f'index.html:{line}: loads {ref} from another host')
-
-    # og:image / twitter:image on the canonical host must exist in the site
-    canon_host = urlsplit(parser.canonical).netloc if parser.canonical else None
-    for line, key, ref in parser.meta_images:
-        parts = urlsplit(ref)
-        if parts.netloc and parts.netloc != canon_host:
-            continue
-        checked += 1
-        target = os.path.normpath(os.path.join(site, unquote(parts.path).lstrip('/')))
-        if not os.path.isfile(target):
-            problems.append(f'index.html:{line}: {key} {ref} has no file in the site '
-                            f'({os.path.relpath(target, site)})')
+    # Every .html page: local references from its own folder, nothing
+    # loaded from another host, og:image / twitter:image file
+    pages = []
+    for dirpath, dirs, files in os.walk(site):
+        dirs.sort()
+        for name in sorted(files):
+            if name.endswith('.html'):
+                pages.append(os.path.join(dirpath, name))
+    for required in ('index.html', os.path.join('install', 'index.html')):
+        if not os.path.isfile(os.path.join(site, required)):
+            problems.append(f'{required}: missing')
+    for page in pages:
+        images = check_page(site, page, check, problems)  # check() counts too
+        checked += images
 
     # CSS files
     css_dir = os.path.join(site, 'css')
@@ -395,14 +535,22 @@ def main(argv):
     # Device demo (js/sim.js): manifest, atlases, piece rectangles, hit areas
     pieces = check_sim(site, arrays, problems)
 
+    # Install page: the vendored installer and, when present, the firmware
+    installer = check_installer(site, problems)
+    firmware = check_firmware(site, problems)
+    has_firmware = os.path.isdir(os.path.join(site, 'firmware'))
+
     if problems:
         print(f'check_site: {len(problems)} problem(s) in {site}:', file=sys.stderr)
         for p in problems:
             print('  ' + p, file=sys.stderr)
         return 1
 
-    print(f'check_site: ok, {checked} local references found, {models} model file(s) parse, '
-          f'{pieces} demo piece(s) fit their atlas and the screen')
+    print(f'check_site: ok, {len(pages)} page(s), {checked} local references found, '
+          f'{models} model file(s) parse, '
+          f'{pieces} demo piece(s) fit their atlas and the screen, installer {installer}, '
+          + (f'firmware {firmware} (files match firmware.json)' if has_firmware
+             else 'no firmware'))
     return 0
 
 

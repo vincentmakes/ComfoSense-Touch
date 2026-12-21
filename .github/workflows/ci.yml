@@ -99,6 +99,13 @@ jobs:
         run: python3 website/tools/check_site.py website/_site
       - name: Rules of the device demo
         run: node website/tools/test_sim.mjs
+      - name: Firmware fetch for the install page (tests)
+        run: python3 website/tools/test_fetch_firmware.py
+      - name: Build with firmware (sample files) and check
+        run: |
+          python3 website/tools/test_fetch_firmware.py --make-sample "$RUNNER_TEMP/firmware-sample"
+          FIRMWARE_DIR="$RUNNER_TEMP/firmware-sample" bash website/build.sh
+          python3 website/tools/check_site.py website/_site
 
   firmware:
     name: Firmware build (${{ matrix.secrets }})

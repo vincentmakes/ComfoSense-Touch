@@ -2,8 +2,26 @@
 # Build script for Cloudflare Pages.
 # Copies only the public files to _site/. Never copied: tools/ and anything
 # else not listed here. Works from any directory (cd to the script's folder).
+#
+# Firmware for the install page (install/), written to _site/firmware/ by
+# tools/fetch_firmware.py:
+#   FIRMWARE_DIR set  -> from that folder; a failure fails the build.
+#   CF_PAGES=1        -> from the latest GitHub release (Cloudflare Pages);
+#                        a failure only prints a warning, the page then
+#                        shows the manual way.
+#   else (local, CI)  -> no firmware.
 
 set -e
+
+# FIRMWARE_DIR may be relative to the caller's directory: make it absolute
+# before the cd below.
+if [ -n "$FIRMWARE_DIR" ]; then
+  case "$FIRMWARE_DIR" in
+    /*) ;;
+    *) FIRMWARE_DIR="$PWD/$FIRMWARE_DIR" ;;
+  esac
+fi
+
 cd "$(dirname "$0")"
 
 echo "Building site..."
@@ -12,6 +30,7 @@ rm -rf _site
 mkdir -p _site
 
 cp index.html _site/
+cp -r install _site/
 cp -r css _site/
 cp -r js _site/
 cp -r assets _site/
@@ -20,6 +39,24 @@ cp -r assets _site/
 [ -f _headers ] && cp _headers _site/
 [ -f robots.txt ] && cp robots.txt _site/
 [ -f sitemap.xml ] && cp sitemap.xml _site/
+
+# Firmware for the install page
+if [ -n "$FIRMWARE_DIR" ]; then
+  echo "Firmware from $FIRMWARE_DIR"
+  if ! python3 tools/fetch_firmware.py --from-dir "$FIRMWARE_DIR" --out _site/firmware; then
+    echo "ERROR: the firmware in FIRMWARE_DIR is not usable (see the line above)" >&2
+    exit 1
+  fi
+elif [ "$CF_PAGES" = "1" ]; then
+  echo "Firmware from the latest GitHub release"
+  if ! python3 tools/fetch_firmware.py --from-release --out _site/firmware; then
+    echo ""
+    echo "WARNING: no firmware files, the install page shows the manual way"
+    echo ""
+  fi
+else
+  echo "No firmware (set FIRMWARE_DIR, or CF_PAGES=1 for the latest release): the install page shows the manual way"
+fi
 
 echo "Build complete. Output in _site/"
 ls -la _site/

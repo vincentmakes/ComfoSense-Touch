@@ -9,9 +9,15 @@
 /assets/*
   Cache-Control: public, max-age=2592000
 
-# The vendored three.js only changes with its version.
+# The vendored three.js and ESP Web Tools only change with their version
+# (ESP Web Tools sits in a folder named after its version).
 /js/vendor/*
   Cache-Control: public, max-age=31536000, immutable
+
+# The firmware files (install page) keep their names from one release to
+# the next: five minutes, so a new release reaches visitors soon.
+/firmware/*
+  Cache-Control: public, max-age=300
 
 # Keep the Cloudflare Pages hostnames (project and preview addresses) out of
 # search results: they serve the same page as comfosense-touch.verdet.me.
