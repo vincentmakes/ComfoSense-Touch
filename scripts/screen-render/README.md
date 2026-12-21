@@ -94,7 +94,7 @@ The firmware does not redraw the screen when a finger goes down; a button is dra
 | `time HH:MM` | The clock. |
 | `wifi L` | Wi-Fi icon level, -1 (not connected, also with Wi-Fi off) to 3. |
 | `fan_data`, `fan_data_none` | The performance page with sample values, or with none (`--`). |
-| `device_info`, `device_offline` | The DEVICE panel connected (firmware 1.9.0, IP, -55 dBm, MQTT connected) or not. |
+| `device_info`, `device_offline` | The DEVICE panel connected (firmware 2.0.0, IP, -55 dBm, MQTT connected) or not. |
 | `bri N` | Brightness N % (5 to 100) on the slider and its text. |
 | `dim_on`, `dim_off` | Dimming available or not (the brightness panel's two looks). |
 | `night_on`, `night_off` | The night mode switch on or off (off greys the times and steppers). |

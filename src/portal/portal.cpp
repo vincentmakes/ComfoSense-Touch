@@ -175,7 +175,7 @@ void Portal::handleState() {
   w.beginObject()
    .field("fw", FIRMWARE_VERSION)
    .flag("screen", hasDisplay())
-   .field("rev", hasDisplay() ? (isTouchLCDv4() ? "V4" : "V3") : "")
+   .field("rev", hasDisplay() ? (isTouchLCDv4() ? "Rev 4" : "Rev 3") : "")
    .flag("configured", c.configured)
    .flag("ap", wifi_ && wifi_->portalOpen())
    .flag("wifi_joined", joined)

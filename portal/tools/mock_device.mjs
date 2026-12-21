@@ -9,7 +9,7 @@
 //   POST /__test/scenario  {"name":"first|home|box", ...options}  start again
 //   POST /__test/down      {"mode":"drop"|"hang"|false}            stop / start answering
 //   GET  /__test/log       requests seen, settings stored (passwords included)
-// Options: restart_on_save (every save needs a restart), vanish_after_join
+// Options: rev ("Rev 3" / "Rev 4", screen boards), restart_on_save (every save needs a restart), vanish_after_join
 // (stops answering once a join starts), reject (field names a save answers
 // 400 with), join_ms, scan_ms, restart_ms, nets, prefix (the stored MQTT prefix).
 // A join fails when the Wi-Fi password starts with "wrong".
@@ -49,6 +49,7 @@ function scenario(name, opts) {
     scanUntil: 0, scanned: false, join: null, downUntil: 0, down: false, restarts: 0, erased: 0, owed: false,
   };
   if (opts && opts.prefix) s.c.mqtt_prefix = opts.prefix;
+  if (opts && opts.rev && s.screen) s.rev = opts.rev;   // "Rev 3" or "Rev 4", as the device sends it
   if (name === "home") {
     Object.assign(s, { configured: true, ap: false, wifi_joined: true, ip: "192.168.1.42", rssi: -55, mqtt_ok: true, time: "net" });
     Object.assign(s.c, { ssid: "MyHome", wifi_pass: "home-secret-1", mqtt_host: "192.168.1.10", mqtt_user: "ha",

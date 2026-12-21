@@ -352,7 +352,7 @@ static void fan_data(bool any) {
 static void device_info(bool connected) {
     GUI_DeviceInfo_t di;
     memset(&di, 0, sizeof di);
-    snprintf(di.firmware, sizeof di.firmware, "1.9.0 (bridge)");
+    snprintf(di.firmware, sizeof di.firmware, "2.0.0 (bridge)");
     di.wifi_connected = connected;
     if (connected) snprintf(di.ip, sizeof di.ip, "192.168.1.42");
     di.rssi = -55;

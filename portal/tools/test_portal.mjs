@@ -266,10 +266,17 @@ test("Wi-Fi off shows the warning", async () => {
   ok(!(await visible(page, "#wifi-fields")), "Wi-Fi fields hidden");
 });
 
+test("line under the title names the board as the device reports it", async () => {
+  for (const rev of ["Rev 3", "Rev 4"]) {
+    const page = await open("first", { opts: { rev } });
+    eq(await page.textContent("#sub"), `Firmware 2.0.0 · ${tx("board_touch", "en")} ${rev} · ${tx("mode_bridge", "en")}`, rev);
+  }
+});
+
 test("bridge box: no mode, no screen, no Wi-Fi switch", async () => {
   const page = await open("box");
   for (const id of ["#sec-mode", "#sec-screen", "#wifi-on-line"]) ok(!(await visible(page, id)), id + " hidden");
-  ok((await page.textContent("#sub")).includes(tx("board_box", "en")), "bridge box named");
+  eq(await page.textContent("#sub"), `Firmware 2.0.0 · ${tx("board_box", "en")} · ${tx("mode_bridge", "en")}`, "bridge box named, no board revision");
   ok(await visible(page, "#wifi-fields"), "Wi-Fi fields shown");
   await fillFirstStart(page, "correct horse");
   await page.click("#save");
