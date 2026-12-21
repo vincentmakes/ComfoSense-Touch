@@ -785,6 +785,8 @@ void setup() {
   Serial.println("╔════════════════════════════════════════╗");
   Serial.println("║   ComfoSense-Touch - Starting...      ║");
   Serial.println("╚════════════════════════════════════════╝");
+  // Owner's rule: his name stays in this line (CLAUDE.md)
+  Serial.println("ComfoSense Touch " FIRMWARE_VERSION " by Vincent Verdet (github.com/vincentmakes/ComfoSense-Touch)");
   Serial.println("");
   
   // ========================================================================

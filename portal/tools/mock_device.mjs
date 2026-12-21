@@ -11,7 +11,14 @@
 //   GET  /__test/log       requests seen, settings stored (passwords included)
 // Options: rev ("Rev 3" / "Rev 4", screen boards), restart_on_save (every save needs a restart), vanish_after_join
 // (stops answering once a join starts), reject (field names a save answers
-// 400 with), join_ms, scan_ms, restart_ms, nets, prefix (the stored MQTT prefix).
+// 400 with), join_ms, scan_ms, restart_ms, nets, prefix (the stored MQTT prefix),
+// fw (the version it reports), state (fields of /api/state to set, e.g. {"ap":true}),
+// update ("ok": the device's rules, "fail": answers FAIL after a good file, "old": restarts
+// with the version it had, "gone": never answers again after the restart),
+// update_fw (version after the update; default: the text the test wrote into
+// the file's esp_app_desc_t version field, offset 48: a test's convention, the
+// real device reports FIRMWARE_VERSION of the new firmware, and a release's
+// file holds the IDF text there), update_ms (delay before the answer to /update).
 // A join fails when the Wi-Fi password starts with "wrong".
 import http from "node:http";
 import fs from "node:fs";
@@ -44,17 +51,19 @@ function defaults(screen) {
 function scenario(name, opts) {
   const s = {
     name, opts: Object.assign({ join_ms: 1500, scan_ms: 1200, restart_ms: 2000, nets: NETS, reject: [] }, opts || {}),
-    fw: "2.0.0", screen: name !== "box", rev: name === "box" ? "" : "Rev 4", configured: false, ap: true,
+    fw: (opts && opts.fw) || "2.0.0", screen: name !== "box", rev: name === "box" ? "" : "Rev 4", configured: false, ap: true,
     wifi_joined: false, ip: "", rssi: 0, mqtt_ok: false, time: "unit", c: defaults(name !== "box"),
-    scanUntil: 0, scanned: false, join: null, downUntil: 0, down: false, restarts: 0, erased: 0, owed: false,
+    scanUntil: 0, scanned: false, join: null, downUntil: 0, down: false, restarts: 0, erased: 0, owed: false, updates: [],
   };
   if (opts && opts.prefix) s.c.mqtt_prefix = opts.prefix;
+  if (opts && opts.state) Object.assign(s, opts.state);
   if (opts && opts.rev && s.screen) s.rev = opts.rev;   // "Rev 3" or "Rev 4", as the device sends it
   if (name === "home") {
     Object.assign(s, { configured: true, ap: false, wifi_joined: true, ip: "192.168.1.42", rssi: -55, mqtt_ok: true, time: "net" });
     Object.assign(s.c, { ssid: "MyHome", wifi_pass: "home-secret-1", mqtt_host: "192.168.1.10", mqtt_user: "ha",
                          mqtt_pass: "mqtt-secret-1", lang: "de", night_on: true });
     if (opts && opts.prefix) s.c.mqtt_prefix = opts.prefix;
+    if (opts && opts.state) Object.assign(s, opts.state);
   }
   return s;
 }
@@ -150,6 +159,33 @@ function applyForm(s, f) {
   return { errors, c, join, restart: needed && !join, owe: needed && join };
 }
 
+// The device's check of an upload's first bytes (src/ota/update_image.h):
+// 0xE9, chip id 9 (little-endian) at 12, esp_app_desc_t magic 0xABCD5432 at 32
+export function isApp(b) {
+  return !!b && b.length >= 36 && b[0] === 0xe9 && b.readUInt16LE(12) === 9 && b.readUInt32LE(32) === 0xabcd5432;
+}
+// The version text of esp_app_desc_t (after magic, secure_version, reserv1[2])
+function appVersion(b) {
+  if (!isApp(b) || b.length < 80) return "";
+  const v = b.subarray(48, 80), end = v.indexOf(0);
+  return v.subarray(0, end < 0 ? 32 : end).toString("latin1");
+}
+// The part named "update" of a multipart/form-data body (the web log page's field)
+function uploadedFile(raw, type) {
+  const m = type.match(/boundary=(?:"([^"]+)"|([^;]+))/);
+  if (!m) return null;
+  const sep = Buffer.from("--" + (m[1] || m[2]));
+  for (let at = raw.indexOf(sep); at >= 0;) {
+    const next = raw.indexOf(sep, at + sep.length);
+    if (next < 0) break;
+    const part = raw.subarray(at + sep.length + 2, next - 2), head = part.indexOf("\r\n\r\n");
+    const h = part.subarray(0, head).toString("utf8");
+    if (head >= 0 && /name="update"/.test(h)) return { name: (h.match(/filename="([^"]*)"/) || [, ""])[1], data: part.subarray(head + 4) };
+    at = next;
+  }
+  return null;
+}
+
 function publicState(s) {
   const c = Object.assign({}, s.c);
   c.wifi_pass_set = c.wifi_pass !== ""; c.mqtt_pass_set = c.mqtt_pass !== "";
@@ -164,6 +200,8 @@ export function startMock({ port = 0, name = "first", opts = {}, quiet = true } 
   let s = scenario(name, opts);
   const log = [];
   const hanging = new Set();
+  let listening = port;
+  const port0 = () => listening;
 
   const send = (res, code, obj) => {
     const b = Buffer.from(JSON.stringify(obj));
@@ -188,10 +226,11 @@ export function startMock({ port = 0, name = "first", opts = {}, quiet = true } 
     const chunks = [];
     req.on("data", (d) => chunks.push(d));
     req.on("end", () => {
-      const body = Buffer.concat(chunks).toString("utf8");
+      const raw = Buffer.concat(chunks);
       const url = new URL(req.url, "http://device");
       const p = url.pathname;
-      log.push({ method: req.method, path: p, headers: req.headers, body, at: Date.now() });
+      const body = p === "/update" ? "" : raw.toString("utf8");
+      log.push({ method: req.method, path: p, headers: req.headers, body, size: raw.length, at: Date.now() });
       if (!quiet) console.log(req.method, req.url);
 
       if (p.startsWith("/__test/")) {
@@ -206,7 +245,7 @@ export function startMock({ port = 0, name = "first", opts = {}, quiet = true } 
           if (!s.down) { for (const r of hanging) r.destroy(); hanging.clear(); }
           return send(res, 200, { ok: true });
         }
-        if (p === "/__test/log") return send(res, 200, { requests: log, stored: s.c, restarts: s.restarts, erased: s.erased });
+        if (p === "/__test/log") return send(res, 200, { requests: log, stored: s.c, restarts: s.restarts, erased: s.erased, updates: s.updates, fw: s.fw });
         return send(res, 404, { ok: false });
       }
 
@@ -215,6 +254,13 @@ export function startMock({ port = 0, name = "first", opts = {}, quiet = true } 
       if (down === "drop") return req.socket.destroy();
       if (down === "hang") { hanging.add(req.socket); req.socket.on("close", () => hanging.delete(req.socket)); return; }
 
+      // Host rule of the device (portalHostAllowed()), checked here for /update only:
+      // its station address, its setup Wi-Fi address, comfoesp32.local, with or
+      // without :80; for the stand-in also the address it listens on
+      if (p === "/update" && ![`127.0.0.1:${port0()}`, ...[s.ip, "192.168.4.1", "comfoesp32.local"].filter(Boolean).flatMap((h) => [h, h + ":80"])]
+            .includes(req.headers.host || "")) {
+        res.writeHead(403, { "Content-Type": "text/plain" }); return res.end("Forbidden");
+      }
       if (req.method === "POST" && req.headers["x-requested-with"] !== "ComfoSense") {
         res.writeHead(403, { "Content-Type": "text/plain" }); return res.end("Forbidden");
       }
@@ -257,6 +303,23 @@ export function startMock({ port = 0, name = "first", opts = {}, quiet = true } 
         return send(res, 200, { ok: true, restart: r.restart, join: r.join });
       }
       if (p === "/api/join" && req.method === "GET") return send(res, 200, joinState());
+      if (p === "/update" && req.method === "POST") {
+        const file = uploadedFile(raw, req.headers["content-type"] || "");
+        const answer = (text) => setTimeout(() => {
+          res.writeHead(200, { "Content-Type": "text/plain", "Connection": "close" }); res.end(text);
+          if (text !== "OK") return;
+          s.updates.push(file.name);
+          // Restart 1.5 s after the answer: down for restart_ms, then the new version
+          const mode = s.opts.update || "ok", want = s.opts.update_fw || appVersion(file.data) || s.fw;
+          setTimeout(() => {
+            s.downUntil = Date.now() + s.opts.restart_ms; s.restarts++;
+            if (mode === "gone") s.down = "drop";
+            else if (mode !== "old") s.fw = want;
+          }, 1500);
+        }, s.opts.update_ms || 0);
+        if (!file || !isApp(file.data)) return answer("FAIL: not an update file");
+        return answer(s.opts.update === "fail" ? "FAIL" : "OK");
+      }
       if (p === "/api/restart" && req.method === "POST") { restartSoon(); return send(res, 200, { ok: true }); }
       if (p === "/api/erase" && req.method === "POST") {
         const opts0 = s.opts, n = s.screen ? "first" : "box", erased = s.erased + 1;
@@ -267,6 +330,7 @@ export function startMock({ port = 0, name = "first", opts = {}, quiet = true } 
     });
   });
   return new Promise((resolve) => server.listen(port, "127.0.0.1", () => {
+    listening = server.address().port;
     resolve({ server, port: server.address().port, close: () => new Promise((r) => { for (const x of hanging) x.destroy(); server.closeAllConnections(); server.close(r); }) });
   }));
 }

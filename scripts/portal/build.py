@@ -25,7 +25,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 WEB = os.path.join(ROOT, "portal", "web")
 HEADER = os.path.join(ROOT, "src", "portal", "portal_page.h")
 LANGS = 6
-BUDGET = 20 * 1024   # bytes of gzip in flash
+BUDGET = 24 * 1024   # bytes of gzip in flash (20 KB until 2.1.0, raised for the Firmware card)
 
 
 def fail(text):

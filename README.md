@@ -39,6 +39,8 @@ For the Zehnder ComfoAir Q series (Q350, Q450, Q600). Tested on a Q350.
 
 ## What's new
 
+**v2.1.0:** Updating is one press: the setup page of the device shows the installed and the latest version and updates it from the phone or computer, settings kept. The [install page](https://comfosense-touch.verdet.me/install/) can also update or repair a device over USB and keep its settings. See [Web log and OTA](https://docs-comfosense.verdet.me/user-guide/web-log-ota/).
+
 **v2.0.0:** No file to edit any more: at the first start the device opens its own Wi-Fi, `ComfoSense-XXXX`, and every setting is made on a page that opens on the phone (Wi-Fi, MQTT, bridge or remote client, time zone, screen), in six languages. The touch screen has a fourth page, NETWORK: Wi-Fi on / off, the setup Wi-Fi with its password and a QR code, and where the time comes from. The device starts and works without Wi-Fi; with Wi-Fi off the time comes from the ventilation unit. A `secrets.h` still works as the defaults, and a device built with one keeps working as before after the update. Ready-made firmware with every release, [installed on a new board from the browser](https://comfosense-touch.verdet.me/install/). See [First start](https://docs-comfosense.verdet.me/getting-started/first-start/), [Network screen](https://docs-comfosense.verdet.me/user-guide/network-screen/) and the [changelog](CHANGELOG.md).
 
 Tested on [Waveshare ESP32-S3-RS485 CAN](https://www.waveshare.com/esp32-s3-rs485-can.htm?&aff_id=142371) as MQTT Bridge (server) and [Waveshare ESP32-S3-Touch Rev4](https://www.waveshare.com/esp32-s3-touch-lcd-4.htm?&aff_id=142371) as client display (Works on both Rev3 and Rev4)

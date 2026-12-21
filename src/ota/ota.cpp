@@ -63,6 +63,7 @@ static const char serverIndex[] PROGMEM =
 "<button onclick='autoRefresh()' id='autoBtn'>Auto-Refresh: OFF</button>"
 "<button class='restart-btn' onclick='restartDevice()'>Restart Device</button>"
 "<h2>Firmware Update</h2>"
+"<p><a href='/setup#sec-fw'>Update with one press (setup page)</a></p>"
 "<form method='POST' action='#' enctype='multipart/form-data' id='upload_form'>"
 "<input type='file' name='update'>"
 "<input type='submit' value='Update Firmware'>"
@@ -120,7 +121,11 @@ static const char serverIndex[] PROGMEM =
 "  xhr.onerror = function() { prg.textContent = 'upload failed'; };"
 "  xhr.send(new FormData(this));"
 "});"
-"</script></body></html>";
+"</script>"
+// Owner's rule: this credit line is never removed (CLAUDE.md, scripts/ci/repo_checks.sh)
+"<p style='font-size:12px;color:#666'>ComfoSense Touch &middot; Vincent Verdet &middot; "
+"<a href='https://comfosense-touch.verdet.me' target='_blank' rel='noopener'>comfosense-touch.verdet.me</a></p>"
+"</body></html>";
 
   WebServer server(80);
   static Portal* g_portal = nullptr;
