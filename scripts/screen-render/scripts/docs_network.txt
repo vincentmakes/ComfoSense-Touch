@@ -1,0 +1,33 @@
+# The two NETWORK pictures of the documentation that are not site pictures
+# (docs/images/screen-network-portal.png, screen-network-wifi-off.png; the
+# third, screen-network.png, is the site's network-en.png). English, the
+# sample values and the NETWORK start state of site_en.txt.
+1000 call sample_state
+1000 call wifi 3
+1000 call fan_data
+1000 call device_info
+1000 call net zero on=1 state=3 ssid=MyHome ap=ComfoSense-A1B2 pass=7KQ4-MXWP addr=192.168.4.1 time=1
+1000 call lang en
+1100 call goto network
+1110 page network
+# START tapped: the portal is open, "Closes in 10 min" (600 s left, rounded up)
+1110 touch 376 196
+1130 release
+1200 netreq start
+1200 call net portal=1 stop=1 min=10
+1210 netshown qr 1
+1210 textis setupbtn STOP
+1210 textis netcloses Closes in 10 min
+1210 shot network-portal.ppm
+# STOP, then a tap on the switch: "Turn Wi-Fi off?"
+1300 touch 376 196
+1320 release
+1400 netreq stop
+1400 call net portal=0 min=0
+1500 touch 423 76
+1520 release
+1600 netmsg off
+1600 netswitch 1
+1600 netreq none
+1600 shot network-wifi-off.ppm
+1600 end

@@ -155,8 +155,8 @@
       <div class="shell">
         <div class="measure">
           <span class="eyebrow">The screen</span>
-          <h2 class="h2" id="screens-title">Three pages, six languages</h2>
-          <p class="lead">MAIN, PERFORMANCE (fans, bypass, energy) and SETTINGS (brightness, night mode, device information): swipe to change the page. The words follow Zehnder&#8217;s own manuals and unit display, in English, German, French, Italian, Dutch and Spanish.</p>
+          <h2 class="h2" id="screens-title">Four pages, six languages</h2>
+          <p class="lead">MAIN, PERFORMANCE (fans, bypass, energy), SETTINGS (brightness, night mode, device information) and NETWORK (Wi-Fi, setup portal, operation): swipe to change the page. The words follow Zehnder&#8217;s own manuals and unit display, in English, German, French, Italian, Dutch and Spanish.</p>
         </div>
         <div class="screens-split">
           <div class="screens-media">
@@ -178,6 +178,7 @@
                 <button class="seg" type="button" data-viewer-for="screens-viewer" data-set-page="main" aria-pressed="true">MAIN</button>
                 <button class="seg" type="button" data-viewer-for="screens-viewer" data-set-page="performance" aria-pressed="false">PERFORMANCE</button>
                 <button class="seg" type="button" data-viewer-for="screens-viewer" data-set-page="settings" aria-pressed="false">SETTINGS</button>
+                <button class="seg" type="button" data-viewer-for="screens-viewer" data-set-page="network" aria-pressed="false">NETWORK</button>
               </div>
               <div class="control-row" role="group" aria-label="Screen language">
                 <span class="control-label" aria-hidden="true">Language</span>
@@ -216,6 +217,12 @@
               <li data-feature="nightmode"><strong>Night mode:</strong> On/off switch and the times the screen is off, in steps of 30 minutes</li>
               <li data-feature="language"><strong>Language:</strong> A tap moves to the next language, and all screens change at once</li>
               <li data-feature="device"><strong>Device information:</strong> Firmware version and mode, IP address, Wi-Fi signal strength and whether MQTT is connected</li>
+            </ol>
+
+            <ol class="feature-list" data-features-for="screens-viewer" data-page="network" data-title="Network page" aria-label="Network page">
+              <li data-feature="wifi"><strong>Wi-Fi:</strong> On/off switch, the network and whether it is connected. With Wi-Fi off, time and date come from the ventilation unit</li>
+              <li data-feature="portal"><strong>Setup portal:</strong> START opens the device&#8217;s own Wi-Fi for 10 minutes, with its name, password and a QR code on the screen. All settings are then changed from a phone or a computer</li>
+              <li data-feature="operation"><strong>Operation:</strong> Bridge or remote client, and where the time comes from</li>
             </ol>
 
             <p class="feature-note"><strong>Low power:</strong> 0.55 W</p>
@@ -410,15 +417,16 @@
           <h3 class="rule-head">Quick start</h3>
           <div>
             <ol class="steps">
-              <li><span>Copy <code>src/secrets_template.h</code> to <code>src/secrets.h</code> and fill in Wi-Fi, MQTT, night mode, dimming, timezone and screen language.</span></li>
               <li><span>In <code>platformio.ini</code>, set the path to your device (by default <code>/dev/cu.usbmodem1101</code>).</span></li>
               <li><span>Build, flash and watch the log with PlatformIO:<code class="code-block">pio run -t clean
 pio run -e esp32s3
 pio run -t upload -e esp32s3
 pio device monitor -b 115200</code></span></li>
+              <li><span>At the first start the device opens its own Wi-Fi, <code>ComfoSense-XXXX</code>. Join it with a phone (the touch screen shows the password and a QR code) and fill in Wi-Fi, MQTT, bridge or remote client, timezone and the screen settings on the page that opens.</span></li>
             </ol>
             <div class="row-links">
               <a class="more-link" href="https://docs-comfosense.verdet.me/getting-started/overview/" target="_blank" rel="noopener">Getting started <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-arrow"/></svg></a>
+              <a class="more-link" href="https://docs-comfosense.verdet.me/getting-started/first-start/" target="_blank" rel="noopener">First start <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-arrow"/></svg></a>
               <a class="more-link" href="https://docs-comfosense.verdet.me/getting-started/configuration/" target="_blank" rel="noopener">All settings <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-arrow"/></svg></a>
               <a class="more-link" href="https://docs-comfosense.verdet.me/getting-started/flashing/" target="_blank" rel="noopener">Flashing the firmware <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-arrow"/></svg></a>
             </div>

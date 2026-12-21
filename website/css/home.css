@@ -272,7 +272,7 @@ a:hover {
 }
 
 /* The page and language buttons need viewer.js; without JavaScript
-   all three lists are shown instead. */
+   all four lists are shown instead. */
 html:not(.js) .controls { display: none; }
 
 .control-row {

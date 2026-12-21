@@ -22,7 +22,9 @@ atlas it names must be a PNG file in assets/sim/ (one for "common" and one
 per language), its langs must equal LANGS of js/devices.js, every piece
 rectangle [sx, sy, w, h, dx, dy] must lie inside its atlas picture (size
 read from the PNG header) and inside the 480 x 480 screen, and hit must have
-a table for every page of PAGES.
+a table for every page of PAGES with one page dot per page, its pages must
+equal PAGES, and the pieces a page needs (PAGE_PIECES: the NETWORK page,
+the Wi-Fi off looks of the main and settings pages) must be in the manifest.
 Also fails when the page would load something from another host: a script,
 stylesheet, preload, preconnect, image or frame with an absolute address in
 index.html, or a url() / @import to another host in the CSS (links to other
@@ -43,6 +45,16 @@ CSS_URL = re.compile(r"""url\(\s*(['"]?)([^'")]+)\1\s*\)""")
 CSS_IMPORT = re.compile(r"""@import\s+(['"])([^'"]+)\1""")
 PNG_SIGNATURE = b'\x89PNG\r\n\x1a\n'
 SIM_SCREEN = 480  # the device demo's screen, 480 x 480 pixels
+# Pieces and hit areas js/sim.js needs on a page (pieceList(), hitTest()),
+# beyond the dots: a page whose pieces are missing fails here, not in the browser
+PAGE_PIECES = {
+    'main': ['wifiicon_on', 'wifiicon_off'],
+    'settings': ['devinfo_on', 'devinfo_off'],
+    'network': ['net_on', 'net_off', 'nettime_net', 'nettime_unit', 'portal']
+               + ['closes%02d' % m for m in range(1, 11)]
+               + ['setup_start_p', 'setup_stop_p', 'msg', 'msgportalL', 'msgportalR', 'msg_cancel_p', 'msg_off_p'],
+}
+PAGE_HITS = {'network': ['netswitch', 'setup', 'msgCancel', 'msgOff']}
 
 
 def is_local(ref):
@@ -210,9 +222,24 @@ def check_sim(site, arrays, problems):
     hit = sim.get('hit')
     if not isinstance(hit, dict):
         hit = {}
-    for page in arrays.get('PAGES', []):
-        if not isinstance(hit.get(page), dict):
+    pages = arrays.get('PAGES', [])
+    if pages and sim.get('pages') != pages:
+        problems.append(f'{rel}: pages {sim.get("pages")} differ from PAGES {pages} of js/devices.js')
+    for page in pages:
+        h = hit.get(page)
+        if not isinstance(h, dict):
             problems.append(f'{rel}: hit has no page "{page}" (PAGES of js/devices.js)')
+            continue
+        dots = h.get('dots')
+        if not isinstance(dots, list) or len(dots) != len(pages):
+            problems.append(f'{rel}: hit.{page}.dots: {len(dots) if isinstance(dots, list) else "no"} dots for {len(pages)} pages')
+        for name in PAGE_HITS.get(page, []):
+            r = h.get(name)
+            if not (isinstance(r, list) and len(r) == 4):
+                problems.append(f'{rel}: hit.{page}.{name} missing (js/sim.js hitTest())')
+        for key in PAGE_PIECES.get(page, []):
+            if not any(isinstance(tables.get(t), dict) and key in tables[t] for t in ('common', 'lang')):
+                problems.append(f'{rel}: no piece {key} for the {page} page (js/sim.js pieceList())')
     return count
 
 

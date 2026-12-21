@@ -159,6 +159,7 @@ void GUI_update_boost_timer_display(int minutes_remaining) {
 
 /* ---- network view (main.cpp fills it from the Wi-Fi, portal and time code) ---- */
 static GUI_NetworkView_t net_view;
+static int wifi_icon = -1;   /* last "wifi" action (the icon starts not connected) */
 static const char* const net_req_names[] = { "none", "wifi_on", "wifi_off", "start", "stop" };
 /* "net key=value ...": changes the given fields of the view and hands it over.
  * Keys: on locked state(0-3) ssid portal stop min ap pass addr client time(0-2);
@@ -490,6 +491,10 @@ static lv_obj_t* named(const char* n) {
     if (!strcmp(n, "startTime")) return night_child(&lv_label_class, &font_1, 0);
     if (!strcmp(n, "endTime")) return night_child(&lv_label_class, &font_1, 1);
     if (!strcmp(n, "lang")) { lv_obj_t* l = find_lang_label(GUI_Screen__settings); return l ? lv_obj_get_parent(l) : NULL; }
+    if (!strcmp(n, "devicepanel")) {   /* the DEVICE panel: the language button sits on its title line */
+        lv_obj_t* l = find_lang_label(GUI_Screen__settings);
+        return l ? lv_obj_get_parent(lv_obj_get_parent(l)) : NULL;
+    }
     if (!strcmp(n, "langlabel")) return find_lang_label(GUI_Screen__settings);
     if (!strcmp(n, "dimnote")) {   /* the note of the brightness panel while dimming is not available */
         lv_obj_t* p = GUI_Panel__settings__brightness;
@@ -513,6 +518,9 @@ static lv_obj_t* named(const char* n) {
         lv_obj_t* wifi = lv_obj_get_child(GUI_Screen__network, 1 + GUI_PAGE_COUNT);
         lv_obj_t* setup = lv_obj_get_child(GUI_Screen__network, 2 + GUI_PAGE_COUNT);
         lv_obj_t* oper = lv_obj_get_child(GUI_Screen__network, 3 + GUI_PAGE_COUNT);
+        if (!strcmp(n, "netwifipanel")) return wifi;
+        if (!strcmp(n, "netsetuppanel")) return setup;
+        if (!strcmp(n, "netoppanel")) return oper;
         if (!strcmp(n, "netssid")) return lv_obj_get_child(wifi, 3);
         if (!strcmp(n, "netstatus")) return lv_obj_get_child(wifi, 5);
         if (!strcmp(n, "nethint2")) return lv_obj_get_child(lv_obj_get_child(setup, 2), 1);
@@ -544,8 +552,9 @@ static const char* const coord_names[] = {
     "network.dot0", "network.dot1", "network.dot2", "network.dot3",
     "fan", "hub", "timer", "insideTemp", "outsideTemp", "insideHum", "outsideHum", "wifi", "toppanel",
     "brightpanel", "slider", "pct", "nightpanel", "switch", "startMinus", "startPlus", "endMinus", "endPlus",
-    "startTime", "endTime", "lang", "langlabel",
+    "startTime", "endTime", "lang", "langlabel", "devicepanel",
     "netswitch", "setupbtn", "qrbox", "qr", "msgshade", "msgbox", "msgbtn0", "msgbtn1",
+    "netwifipanel", "netsetuppanel", "netoppanel", "netstatus", "netcloses", "nettime",
 };
 
 /* [coords] NAME X Y W H EXT: the object's rectangle and its extended click
@@ -887,7 +896,10 @@ int main(int argc, char** argv) {
                 if (!net_set(arg + 4)) { fprintf(stderr, "script:%d: net key=value ...\n", ln); return 1; }
             }
             else if (!strncmp(arg, "wifi ", 5)) {   /* wifi -1..3, as WiFi::updateWiFiIcon() would */
-                if (GUI_set_wifi_level(atoi(arg + 5))) GUI_request_display_refresh();
+                wifi_icon = atoi(arg + 5);
+                if (wifi_icon < -1) wifi_icon = -1;
+                if (wifi_icon > 3) wifi_icon = 3;
+                if (GUI_set_wifi_level(wifi_icon)) GUI_request_display_refresh();
             }
             else { fprintf(stderr, "script:%d: unknown action '%s'\n", ln, arg); return 1; }
         } else if (!strcmp(cmd, "mem")) {
@@ -918,12 +930,16 @@ int main(int argc, char** argv) {
             for (int i = 0; i < 5; i++) if (lv_obj_get_style_opa(img[i], LV_PART_MAIN) == LV_OPA_COVER) fan = fan_names[i];
             lv_obj_t* tl = GUI_Label__screen__boosttimer;
             const char* timer = tl && !lv_obj_has_flag(tl, LV_OBJ_FLAG_HIDDEN) ? lv_label_get_text(tl) : "-";
-            printf("[state] t=%lu page %s lang %s fan %s timer %s mode %s profile %u list %d bri %u night %d %02u:%02u %02u:%02u\n",
+            lv_obj_t* nsw = named("netswitch");
+            printf("[state] t=%lu page %s lang %s fan %s timer %s mode %s profile %u list %d bri %u night %d %02u:%02u %02u:%02u"
+                   " wifi %d net %d %u portal %d %u msg %s time %u\n",
                    now_ms, page_name(), GUI_lang_code(GUI_get_lang()), fan, timer,
                    mode_button_shown < 0 ? "unknown" : mode_button_shown ? "manual" : "auto",
                    (unsigned)lv_dropdown_get_selected(GUI_Dropdown__screen__modedropdown),
                    lv_dropdown_is_open(GUI_Dropdown__screen__modedropdown), bri, ntm_on,
-                   ntm_start / 60, ntm_start % 60, ntm_end / 60, ntm_end % 60);
+                   ntm_start / 60, ntm_start % 60, ntm_end / 60, ntm_end % 60,
+                   wifi_icon, nsw ? lv_obj_has_state(nsw, LV_STATE_CHECKED) != 0 : -1, (unsigned)net_view.wifi_state,
+                   net_view.portal_open, (unsigned)net_view.portal_minutes_left, net_msg_kind(), (unsigned)net_view.time_source);
         } else if (!strcmp(cmd, "night")) {   /* night ON HH:MM HH:MM ENABLE_CALLS WINDOW_CALLS */
             int on, ec, wc; char a[8], b[8];
             sscanf(arg, "%d %7s %7s %d %d", &on, a, b, &ec, &wc);

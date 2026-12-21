@@ -7,7 +7,11 @@ Usage: python3 tools/check_sim_pixels.py [--lvgl DIR] [--work DIR] [--jobs N]
 For the states of render_sim.proof_states() (every speed x mode x profile x
 language, boost timers, the open list, every pressed piece in several states,
 the settings page at several brightness values, switch positions and night
-windows, 200 random states with a fixed seed) it
+windows; the NETWORK page in every language with Wi-Fi on / off x the portal
+closed or open at every minute value (10 .. 1), with and without the message
+"Turn Wi-Fi off?", pressed START / STOP, CANCEL, TURN OFF and the switch;
+Wi-Fi off on the main, performance and settings pages; 200 random states with
+a fixed seed) it
 1. renders the full frame with the PC renderer (scripts/screen-render),
 2. composes the same state in headless Chromium with the real js/sim.js
    draw() from assets/screens/ and assets/sim/ (served by a local
@@ -62,7 +66,7 @@ window.runCheck = async (states) => {
   const sim = createSim(manifest);
   const base = {}, atlas = {}, decode = {};
   for (const lang of manifest.langs) {
-    for (const page of ['main', 'performance', 'settings']) {
+    for (const page of manifest.pages) {
       const src = '/site/assets/screens/' + page + '-' + lang + '.png';
       base[page + '-' + lang] = await load(src);
       decode[src] = hash(pixels(base[page + '-' + lang], 480, 480));
@@ -85,6 +89,9 @@ window.runCheck = async (states) => {
     s.boost = st.boost === null ? null : { until: NOW + st.boost * 60000, prev: 2 };
     s.brightness = st.bri;
     s.night.on = st.on; s.night.start = st.start; s.night.end = st.end;
+    s.wifi = st.wifi; s.msg = st.msg;
+    // minutes shown = the time left rounded up to minutes (js/sim.js portalMinutes())
+    s.portal = st.portal === null ? null : { idleEnd: NOW + st.portal * 60000, joinEnd: null };
     s.pressed = st.pressed;
     ctx.clearRect(0, 0, 480, 480);
     sim.draw(ctx, st.page, st.lang, { base: base[st.page + '-' + st.lang], common: atlas.common, lang: atlas[st.lang] }, NOW);

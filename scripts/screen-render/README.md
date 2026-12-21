@@ -2,7 +2,7 @@
 
 This tool runs the firmware's touch screen on a PC and saves pictures of it. It compiles every `.c` file under `src/ui` (the four pages, the fonts, the images, the word lists) together with LVGL 9.1.0 and the repository's own `include/lv_conf.h`, draws into a 480 × 480 frame buffer in memory, and writes screenshots. A small script says what to show and when to take a picture. Touches and swipes go through a copy of the firmware's touch handling, so a script can press buttons and change pages as a finger would.
 
-It made the 18 screen pictures of the website (`website/assets/screens/<page>-<lang>.png`), which are the same renders as `docs/images/screen-*.png`.
+It made the 24 screen pictures of the website (`website/assets/screens/<page>-<lang>.png`), which are the same renders as `docs/images/screen-*.png`.
 
 ## What it needs
 
@@ -36,7 +36,7 @@ Program options (`RUNFLAGS="..."`): `--lang=XX` starts in that language (as `UI_
 
 The program itself is `build/native/render SCRIPT OUTDIR [options]`. It writes `.ppm` files; `make run` converts them to `.png` with `topng.py` afterwards. The program ends with exit code 3 when a check in the script failed, and `make run` then stops before the conversion.
 
-## The site's 18 pictures
+## The site's 24 pictures
 
 ```bash
 for l in en de fr it nl es; do
@@ -44,7 +44,7 @@ for l in en de fr it nl es; do
 done
 ```
 
-This writes `main-<lang>.png`, `performance-<lang>.png` and `settings-<lang>.png` for the six languages. Each script sets the sample values, takes the main page, then swipes to the performance page and to the settings page as a finger would. The files are byte for byte the ones in `website/assets/screens/` (Pillow 13.0.0, `optimize=True`). To update the site and the documentation after a change of a screen, copy them to `website/assets/screens/` and the matching ones to `docs/images/`.
+This writes `main-<lang>.png`, `performance-<lang>.png`, `settings-<lang>.png` and `network-<lang>.png` for the six languages. Each script sets the sample values (NETWORK: Wi-Fi on and connected to `MyHome`, portal closed, bridge, time from internet; setup Wi-Fi `ComfoSense-A1B2`, password `7KQ4-MXWP`, address `192.168.4.1`, as in the design `design/network-setup/screen/`), takes the main page, then swipes to the performance, settings and network pages as a finger would. The files are byte for byte the ones in `website/assets/screens/` (Pillow 13.0.0, `optimize=True`). To update the site and the documentation after a change of a screen, copy them to `website/assets/screens/` and the matching ones to `docs/images/` (`screen-network.png` is `network-en.png`). The two other NETWORK pictures of the documentation come from `scripts/docs_network.txt` (English): `network-portal.png` (START tapped, "Closes in 10 min", QR code) → `docs/images/screen-network-portal.png`, `network-wifi-off.png` (a tap on the switch: "Turn Wi-Fi off?") → `docs/images/screen-network-wifi-off.png`.
 
 ## The NETWORK page
 
@@ -92,7 +92,7 @@ The firmware does not redraw the screen when a finger goes down; a button is dra
 | `filter DAYS` | The filter line. |
 | `date D M Y` | The date line. |
 | `time HH:MM` | The clock. |
-| `wifi L` | Wi-Fi icon level, -1 (not connected) to 3. |
+| `wifi L` | Wi-Fi icon level, -1 (not connected, also with Wi-Fi off) to 3. |
 | `fan_data`, `fan_data_none` | The performance page with sample values, or with none (`--`). |
 | `device_info`, `device_offline` | The DEVICE panel connected (firmware 1.9.0, IP, -55 dBm, MQTT connected) or not. |
 | `bri N` | Brightness N % (5 to 100) on the slider and its text. |
@@ -139,9 +139,9 @@ A check prints `[check] ... ok` or `FAIL`; a failed check makes the program end 
 | `anims` | Prints the running animations and the LVGL tick. |
 | `swipes` | Prints how many presses, swipes and slow drags the swipe detector saw. |
 | `reset` | Sets the counters of the checks above back to 0. |
-| `state` | Prints `[state] t=… page P lang L fan F timer T mode M profile N list 0\|1 bri B night 0\|1 HH:MM HH:MM`: what the screen shows now (fan `0`…`3`, `boost` or `none`; timer text or `-`; mode `auto`, `manual` or `unknown`). No check. `website/tools/render_sim.py` reads the start state of the site's pictures with it. |
+| `state` | Prints `[state] t=… page P lang L fan F timer T mode M profile N list 0\|1 bri B night 0\|1 HH:MM HH:MM wifi W net S N portal 0\|1 MIN msg K time T`: what the screen shows now (fan `0`…`3`, `boost` or `none`; timer text or `-`; mode `auto`, `manual` or `unknown`; `wifi` the last icon level set; `net` the Wi-Fi switch and the view's `state`; `portal` open and its minutes; `msg` `none`, `off` or `client`; `time` the view's time source). No check. `website/tools/render_sim.py` reads the start state of the site's pictures with it. |
 
-`coords` names: `minus`, `plus`, `boost`, `mode`, `profile` (also `dropdown`), `list` (the open profile list), `item0` … `item2` (the part of the open list each option takes), `dot0` … `dot3` (page dots of the shown page), `main.dot0` … `network.dot3` (of a given page), `fan`, `hub`, `timer`, `insideTemp`, `outsideTemp`, `insideHum`, `outsideHum`, `wifi`, `toppanel`, `brightpanel`, `slider`, `pct` (brightness text), `nightpanel`, `switch`, `startMinus`, `startPlus`, `endMinus`, `endPlus`, `startTime`, `endTime`, `lang` (language button), `langlabel`; network page: `netswitch`, `setupbtn`, `qrbox`, `qr`, `msgshade`, `msgbox`, `msgbtn0`, `msgbtn1`, and the labels `netssid`, `netstatus`, `nethint2`, `netapname`, `netcloses`, `netmode`, `nettime`, `netmsgtitle`. `scripts/coords_all.txt` prints them all.
+`coords` names: `minus`, `plus`, `boost`, `mode`, `profile` (also `dropdown`), `list` (the open profile list), `item0` … `item2` (the part of the open list each option takes), `dot0` … `dot3` (page dots of the shown page), `main.dot0` … `network.dot3` (of a given page), `fan`, `hub`, `timer`, `insideTemp`, `outsideTemp`, `insideHum`, `outsideHum`, `wifi`, `toppanel`, `brightpanel`, `slider`, `pct` (brightness text), `nightpanel`, `switch`, `startMinus`, `startPlus`, `endMinus`, `endPlus`, `startTime`, `endTime`, `lang` (language button), `langlabel`, `devicepanel`; network page: `netswitch`, `setupbtn`, `qrbox`, `qr`, `msgshade`, `msgbox`, `msgbtn0`, `msgbtn1`, the panels `netwifipanel`, `netsetuppanel`, `netoppanel`, and the labels `netssid`, `netstatus`, `nethint2`, `netapname`, `netcloses`, `netmode`, `nettime`, `netmsgtitle`. `scripts/coords_all.txt` prints them all.
 
 The program also prints what the screen does: `[stub]` lines for each call to the firmware's C++ side, `[input]` lines for the touches, and `[warn]` when an animation is waiting outside a page slide (it would only play during the next slide, since nothing drives LVGL's tick).
 
