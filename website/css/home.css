@@ -858,6 +858,10 @@ html:not(.js) .feature-list::before {
   color: var(--text-3);
 }
 
+/* The counter note (js/install.js shows it): close under the button or
+   the browser message above it, as the note under the button. */
+.install > .install-count { margin-top: -16px; }
+
 .install-msg {
   padding: 16px 20px;
   border: 1px solid var(--border-2);

@@ -24,7 +24,12 @@ The install page: js/install.js names the vendored ESP Web Tools folder
 install.js names, its LICENSE and THIRD-PARTY-NOTICES.txt, and some .js
 file of it must have ewt-install-dialog, ewt-page-message, class="icon" and
 every emoji key of DIALOG_ICONS in js/install.js (the dialog pictures; the
-table must be readable). When firmware/
+table must be readable), and label="<INSTALL_COMPLETE of js/install.js>"
+(the page the install counter counts on). Install counter: js/install.js
+names '/api/installed', _routes.json exists, parses and has include equal
+to ["/api/*"] (the function runs for nothing else), and there is no
+functions/ folder in the site (Cloudflare Pages reads it from the project
+root, website/; it is never served). When firmware/
 exists (build with FIRMWARE_DIR, or CF_PAGES=1 and a release with the
 files): manifest.json and firmware.json parse, their versions are equal,
 the manifest has one build, chip family ESP32-S3, with one part at
@@ -535,6 +540,8 @@ def check_installer(site, problems):
 DIALOG_ICONS = re.compile(r"""^const DIALOG_ICONS = \{ ?([^\n{}]*?) ?\};$""", re.M)
 DIALOG_ICON = re.compile(r"""'([^'\\\x00-\x7f]+)': '([a-z]+)'""")
 DIALOG_NAMES = ('ewt-install-dialog', 'ewt-page-message', 'class="icon"')
+# The label install.js counts an install on: const INSTALL_COMPLETE = '...';
+INSTALL_COMPLETE = re.compile(r"""^const INSTALL_COMPLETE = '([^'\\\n]+)';$""", re.M)
 
 
 def check_dialog_names(rel, text, folder, path, problems):
@@ -550,6 +557,9 @@ def check_dialog_names(rel, text, folder, path, problems):
     if not keys or DIALOG_ICON.sub('', body).replace(',', '').strip():
         problems.append(f"{rel}: DIALOG_ICONS cannot be read (expected '<emoji>': '<name>', ...)")
         return
+    labels = INSTALL_COMPLETE.findall(text)
+    if len(labels) != 1:
+        problems.append(f"{rel}: expected one line \"const INSTALL_COMPLETE = '...';\", found {len(labels)}")
     sources = []
     for name in sorted(os.listdir(path)):
         if name.endswith('.js'):
@@ -560,6 +570,31 @@ def check_dialog_names(rel, text, folder, path, problems):
             shown = needle if needle.isascii() else needle.encode('unicode_escape').decode('ascii')
             problems.append(f'js/vendor/{folder}/: no .js file has {shown} '
                             '(install.js lays pictures over the dialog with it)')
+    for label in labels[:1]:
+        if not any('label="' + label + '"' in src for src in sources):
+            problems.append(f'js/vendor/{folder}/: no .js file has label="{label}" '
+                            '(install.js counts an install on it)')
+    if "'/api/installed'" not in text:
+        problems.append(f"{rel}: does not name '/api/installed' (install counter)")
+
+
+def check_routes(site, problems):
+    """_routes.json runs the Pages Function for /api/* only, and functions/
+    is not in the site."""
+    path = os.path.join(site, '_routes.json')
+    try:
+        with open(path, encoding='utf-8') as fh:
+            routes = json.load(fh)
+    except OSError:
+        problems.append('_routes.json: missing (build.sh copies it; the install counter needs it)')
+        routes = None
+    except ValueError as exc:
+        problems.append(f'_routes.json: not valid JSON ({exc})')
+        routes = None
+    if routes is not None and (not isinstance(routes, dict) or routes.get('include') != ['/api/*']):
+        problems.append('_routes.json: "include" must be ["/api/*"]')
+    if os.path.exists(os.path.join(site, 'functions')):
+        problems.append('functions/: must not be in the site (Cloudflare Pages reads it from website/)')
 
 
 def file_matches(path, size, digest):
@@ -785,6 +820,7 @@ def main(argv):
 
     # Install page: the vendored installer and, when present, the firmware
     installer = check_installer(site, problems)
+    check_routes(site, problems)
     firmware = check_firmware(site, problems)
     has_firmware = os.path.isdir(os.path.join(site, 'firmware'))
 
@@ -798,6 +834,7 @@ def main(argv):
           f'{checked} local references found, {ld_blocks} JSON-LD block(s) and sitemap.xml ok, '
           f'{models} model file(s) parse, '
           f'{pieces} demo piece(s) fit their atlas and the screen, installer {installer}, '
+          '_routes.json ok, '
           + (f'firmware {firmware} (files match firmware.json)' if has_firmware
              else 'no firmware'))
     return 0

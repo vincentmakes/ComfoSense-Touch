@@ -1,7 +1,12 @@
 #!/bin/bash
 # Build script for Cloudflare Pages.
-# Copies only the public files to _site/. Never copied: tools/ and anything
-# else not listed here. Works from any directory (cd to the script's folder).
+# Copies only the public files to _site/. Never copied: tools/, functions/
+# and anything else not listed here. Works from any directory (cd to the
+# script's folder).
+#
+# functions/ (the install counter, functions/api/[[path]].js) is found by
+# Cloudflare Pages at the project root (website/), not in _site/: it must not
+# be copied. _routes.json (copied) runs the function for /api/* only.
 #
 # Firmware for the install page (install/), written to _site/firmware/ by
 # tools/fetch_firmware.py:
@@ -45,6 +50,7 @@ cp -r assets _site/
 
 # Cloudflare Pages config and crawler files
 [ -f _headers ] && cp _headers _site/
+cp _routes.json _site/
 [ -f robots.txt ] && cp robots.txt _site/
 
 # Firmware for the install page
