@@ -21,7 +21,10 @@
 # the next: five minutes, so a new release reaches visitors soon.
 # Access-Control-Allow-Origin: the device's own setup page (an http page on
 # the home network) fetches firmware.json and the update file from here.
-# These are public release files; nothing else on the site gets this header
+# These are public release files. Cloudflare Pages already sends this header
+# on every static file by itself (seen on the live site, not on the answers
+# of functions/); the line is written here so the device's page does not
+# depend on that default. No other block of this file sets it
 # (tools/check_site.py fails otherwise).
 /firmware/*
   Cache-Control: public, max-age=300
