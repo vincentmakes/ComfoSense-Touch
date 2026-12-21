@@ -667,6 +667,25 @@ html:not(.js) .feature-list::before {
 
 .row-links .more-link { margin-top: 0; }
 
+/* Quick start: the install page first, then the steps to build it */
+.quick-entry {
+  font-size: 15.5px;
+}
+
+.quick-entry .more-link {
+  display: flex;
+  width: fit-content;
+  margin: 0 0 4px;
+  font-size: 15.5px;
+}
+
+.quick-entry-intro {
+  margin: 28px 0 18px;
+  font-size: 15.5px;
+  color: var(--text-1);
+  font-weight: 600;
+}
+
 /* ---------- video (always dark) ---------- */
 .section-dark .h2 { color: var(--dark-text-1); }
 .section-dark .lead { color: var(--dark-text-2); }
@@ -740,6 +759,76 @@ html:not(.js) .feature-list::before {
   height: 16px;
 }
 
+/* ---------- install page (install/index.html) ---------- */
+/* Same parts as the main page (.hero, .frule, .steps, .btn); these
+   rules only set the sizes of its title and the install messages. */
+.install-hero { padding-top: 64px; }
+
+.install-hero .hero-title {
+  margin-top: 26px;
+  font-size: 48px;
+}
+
+.back-link { margin-top: 0; }
+.back-link svg { transform: rotate(180deg); }
+.back-link:hover svg { transform: rotate(180deg) translateX(2px); }
+
+.install-section { padding-top: 0; }
+
+.install {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+
+.install [hidden] { display: none; }
+
+.install-btn {
+  max-width: 100%;
+  height: auto;
+  min-height: 48px;
+  padding-block: 10px;
+  text-align: left;
+}
+
+.install-note {
+  margin-top: 12px;
+  font-size: var(--fs-sm);
+  color: var(--text-3);
+}
+
+.install-msg {
+  padding: 16px 20px;
+  border: 1px solid var(--border-2);
+  border-radius: var(--r-md);
+  background: var(--bg-1);
+  color: var(--text-1);
+  font-size: 15.5px;
+}
+
+.install-msg .more-link { margin-top: 8px; }
+
+.install-text { font-size: 15.5px; }
+.install-text > * + * { margin-top: 14px; }
+.install-text .row-links { margin-top: 14px; }
+
+.install-text a:not(.more-link) {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.install-text code { white-space: nowrap; }
+
+/* The dialogs of ESP Web Tools (js/vendor/esp-web-tools-*): its own
+   CSS variables, set on the dialog element, give it the site's font
+   (Inter, served from the site) and the light theme's link colour
+   (white dialog). The vendored files are not changed. */
+ewt-install-dialog,
+ewt-no-port-picked-dialog {
+  --roboto-font: var(--font-family);
+  --md-sys-color-primary: #00719f;
+}
+
 /* ---------- responsive ---------- */
 @media (max-width: 1080px) {
   .hero-title { font-size: 54px; }
@@ -778,6 +867,8 @@ html:not(.js) .feature-list::before {
 
   .hero { padding-top: 56px; }
   .hero-title { font-size: 42px; }
+  .install-hero { padding-top: 40px; }
+  .install-hero .hero-title { font-size: 36px; }
   .hero-lead { font-size: 17px; }
   .h2 { font-size: 32px; }
 

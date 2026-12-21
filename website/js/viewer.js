@@ -6,7 +6,12 @@ import * as THREE from './vendor/three.module.min.js';
 import { RoomEnvironment } from './vendor/RoomEnvironment.js';
 import { DEVICES, PAGES, LANGS, markerSet, displayMatrixOf, makeMaterials } from './devices.js';
 
-const asset = (p) => new URL('../assets/' + p, import.meta.url).href;
+// Every address under assets/ is built here. The build (tools/stamp_assets.py)
+// puts the site's asset version on <html data-asset-version>: ?v=<version> is
+// added, so a changed file gets a new address. The unbuilt sources have none.
+const ASSET_VERSION = document.documentElement.dataset.assetVersion || '';
+const asset = (p) => new URL('../assets/' + p, import.meta.url).href
+  + (ASSET_VERSION ? '?v=' + encodeURIComponent(ASSET_VERSION) : '');
 const DEG = Math.PI / 180;
 const SWAY_DEG = 18, SWAY_PERIOD = 11000, SLIDE_MS = 200;
 const MAX_DPR = 2;

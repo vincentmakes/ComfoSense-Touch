@@ -25,6 +25,11 @@ without a `secrets.h` starts like a new
 device and opens its setup Wi-Fi. Bridge and remote client do not need to be
 updated together: the MQTT topics did not change.
 
+A device updated with the published update file instead of an own build
+starts like a new device too (no `secrets.h` in it): it asks once for the
+settings its `secrets.h` gave (Wi-Fi, MQTT, bridge or remote client, time
+zone); the settings made on the screen are kept.
+
 ### Added
 - **Setup Wi-Fi** `ComfoSense-XXXX` (the last four hex digits of the MAC
   address, WPA2). Opened at the first start while nothing is saved. Password:
@@ -68,6 +73,13 @@ updated together: the MQTT topics did not change.
   values of a compiled-in `secrets.h`. The setup Wi-Fi's password stays.
 - With dimming switched off, the SETTINGS page says "Dimming is switched off
   in the setup portal".
+- **Ready-made firmware.** Every release has two files:
+  `comfosense-touch-<version>-factory.bin`, the whole flash image for a new
+  board (written at address 0x0), and `comfosense-touch-<version>-update.bin`
+  for the update page of a device that already runs the firmware. A new board
+  is installed from the browser at comfosense-touch.verdet.me/install (Chrome
+  or Edge on a computer, USB cable); this erases the board. No `secrets.h` is
+  compiled into these files.
 
 ### Changed
 - **`src/secrets.h` is optional.** Its values are the defaults, used until
@@ -84,6 +96,9 @@ updated together: the MQTT topics did not change.
 - The web log / update page loads nothing from the internet (it works on the
   setup Wi-Fi) and shows the log as text. The device has no login: who is on
   the network can open the pages, as before for the update page.
+- The update page refuses a file that is not a firmware update file (for
+  example the factory image of a release): nothing is written and the running
+  firmware stays.
 - The `tzapu/WiFiManager` dependency was removed (it was never used).
 
 ### Fixed

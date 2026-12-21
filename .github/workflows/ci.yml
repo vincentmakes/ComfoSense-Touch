@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   host-test:
-    name: Host tests (fan speed arbiter, mode command, swipe, fan stats, fan data, Wi-Fi signal, night window, screen texts, MQTT feed guard, state cache, device config, MQTT topics, net policy, time source, setup portal)
+    name: Host tests (fan speed arbiter, mode command, swipe, fan stats, fan data, Wi-Fi signal, night window, screen texts, MQTT feed guard, state cache, device config, MQTT topics, net policy, time source, setup portal, update image)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -58,6 +58,8 @@ jobs:
           ./time_source_test
           g++ -std=c++11 -Wall -Wextra -Werror -o portal_logic_test test/host/portal_logic_test.cpp
           ./portal_logic_test
+          g++ -std=c++11 -Wall -Wextra -Werror -o update_image_test test/host/update_image_test.cpp
+          ./update_image_test
 
   repo-checks:
     name: Repository checks
@@ -70,6 +72,8 @@ jobs:
       - run: pip install pyyaml
       - name: Version sync, no secrets tracked, HA config parses, setup page header up to date
         run: bash scripts/ci/repo_checks.sh
+      - name: Release files script (factory image checks)
+        run: python3 scripts/release/test_make_factory.py
 
   docs:
     name: Documentation site (mkdocs build --strict)
@@ -97,6 +101,15 @@ jobs:
         run: python3 website/tools/check_site.py website/_site
       - name: Rules of the device demo
         run: node website/tools/test_sim.mjs
+      - name: Firmware fetch for the install page (tests)
+        run: python3 website/tools/test_fetch_firmware.py
+      - name: Asset version on the addresses (tests)
+        run: python3 website/tools/test_stamp_assets.py
+      - name: Build with firmware (sample files) and check
+        run: |
+          python3 website/tools/test_fetch_firmware.py --make-sample "$RUNNER_TEMP/firmware-sample"
+          FIRMWARE_DIR="$RUNNER_TEMP/firmware-sample" bash website/build.sh
+          python3 website/tools/check_site.py website/_site
 
   firmware:
     name: Firmware build (${{ matrix.secrets }})
@@ -135,8 +148,15 @@ jobs:
             test ! -e src/secrets.h
           fi
 
+      # no-secrets also makes the release files in dist/ (target "factory",
+      # scripts/release/pio_factory.py): same firmware.bin, plus the joined image.
       - name: Build
-        run: pio run -e esp32s3 2>&1 | tee build.log
+        run: |
+          if [ "${{ matrix.secrets }}" = "no-secrets" ]; then
+            pio run -e esp32s3 -t factory 2>&1 | tee build.log
+          else
+            pio run -e esp32s3 2>&1 | tee build.log
+          fi
 
       - name: Size summary
         run: |
@@ -149,12 +169,23 @@ jobs:
               echo "Built with the placeholder settings of \`src/secrets_template.h\` (compile check only, no artifact)."
             else
               echo "Built without \`src/secrets.h\`: no Wi-Fi or MQTT settings are compiled in, they are set on the device."
+              f=$(ls dist/comfosense-touch-*-factory.bin)
+              echo ""
+              echo "Factory image \`$(basename "$f")\`: $(stat -c %s "$f") bytes, sha256 \`$(sha256sum "$f" | cut -d ' ' -f 1)\`"
             fi
           } >> "$GITHUB_STEP_SUMMARY"
+
+      # One flat folder: firmware.bin and the five release files of dist/.
+      - name: Artifact folder
+        if: matrix.secrets == 'no-secrets'
+        run: |
+          mkdir artifact
+          cp .pio/build/esp32s3/firmware.bin dist/* artifact/
+          ls -l artifact
 
       - uses: actions/upload-artifact@v4
         if: matrix.secrets == 'no-secrets'
         with:
           name: firmware
-          path: .pio/build/esp32s3/firmware.bin
+          path: artifact/
           retention-days: 14

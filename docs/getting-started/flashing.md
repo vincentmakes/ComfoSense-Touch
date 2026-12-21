@@ -1,5 +1,8 @@
 # How to use : Flashing the firmware in the ESP32 development board
 
+!!! note "Since 2.0.0: install from the browser"
+    A ready-made firmware is published with every release. A new board is installed without PlatformIO from [comfosense-touch.verdet.me/install](https://comfosense-touch.verdet.me/install/): in Chrome or Edge on a computer, over the USB cable. The steps below are for building the firmware yourself.
+
 !!! note "Since 2.0.0"
     The copy of `secrets_template.h` is optional. Without it the device opens its own Wi-Fi at the first start and every setting is made from a phone or a computer: see [First Start and Setup Portal](first-start.md). A `secrets.h` still works: its values are used until settings are saved on the device.
 
