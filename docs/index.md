@@ -50,3 +50,6 @@ The photos of the board and the notes from the research behind this project are 
 | [Home Assistant & MQTT](home-assistant/mqtt.md) | MQTT commands, Home Assistant configuration, speed, bypass and dashboard |
 | [How It Works](how-it-works/fan-speed.md) | How the bridge checks fan speed and mode commands, and how a remote client stays in step |
 | [Developer Guide](developer-guide/display-touch.md) | Display and CAN notes, the Rev 4 technical guide, CAN emulation, roadmap |
+
+<!-- AUTHOR CREDIT: never remove (see CLAUDE.md, "Author and credit (never remove)"). -->
+Made by [Vincent Verdet](https://cv.verdet.me) · [GitHub](https://github.com/vincentmakes) · [LinkedIn](https://www.linkedin.com/in/vincent-verdet/) · [Ko-fi](https://ko-fi.com/vincentmakes)

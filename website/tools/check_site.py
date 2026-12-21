@@ -87,6 +87,14 @@ two "Get started" links with the same address, one in .nav-actions, one
 with class nav-cta-menu at the end of .nav-sections (css/shell.css shows
 one of them at any width); on the main page versions the language menu
 (details.lang-menu) is not inside #nav-links.
+Author credit (CLAUDE.md, "Author and credit (never remove)"): every
+version of the main page has a <section id="about"> that names Vincent
+Verdet, holds an <img> of assets/about/vincent-verdet.jpeg (the file must
+exist) and links to github.com/vincentmakes, linkedin.com/in/vincent-verdet,
+cv.verdet.me and ko-fi.com/vincentmakes, and its JSON-LD SoftwareApplication
+has a Person named Vincent Verdet as author; the footer of every page names
+Vincent Verdet and links to the About section (#about of the main page).
+These checks must never be loosened or removed.
 Passes with a one-line summary. Python 3, standard library only.
 """
 
@@ -801,6 +809,151 @@ def check_sitemap_alternates(site, built, problems):
             problems.append(f'sitemap.xml: <url> {loc} has alternates {got}, expected {wanted}')
 
 
+# Author credit: never loosen or remove (CLAUDE.md, "Author and credit (never remove)")
+AUTHOR = 'Vincent Verdet'
+AUTHOR_PHOTO = 'assets/about/vincent-verdet.jpeg'
+AUTHOR_LINKS = ('github.com/vincentmakes', 'linkedin.com/in/vincent-verdet', 'cv.verdet.me',
+                'ko-fi.com/vincentmakes')
+CREDIT_RULE = 'the author credit must stay (see CLAUDE.md, "Author and credit (never remove)")'
+LD_SCRIPT = re.compile(r'<script\b[^>]*type="application/ld\+json"[^>]*>(.*?)</script>', re.S)
+
+
+class CreditParser(HTMLParser):
+    """Text, images and links inside <section id="about"> and <footer>."""
+
+    VOID = NavParser.VOID | {'img', 'source'}
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.stack = []                      # open elements: (tag, part or None)
+        self.parts = {'about': None, 'footer': None}   # part -> {'text', 'imgs', 'links'}
+        self.link = None                     # (part, href, text pieces) of the open <a>
+
+    def part(self):
+        for _, name in reversed(self.stack):
+            if name:
+                return name
+        return None
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        name = None
+        if tag == 'section' and a.get('id') == 'about':
+            name = 'about'
+        elif tag == 'footer':
+            name = 'footer'
+        if name and self.parts[name] is None:
+            self.parts[name] = {'text': [], 'imgs': [], 'links': [], 'line': self.getpos()[0]}
+        cur = name or self.part()
+        if cur and tag == 'img':
+            self.parts[cur]['imgs'].append(a.get('src') or '')
+        if cur and tag == 'a':
+            self.link = (cur, a.get('href') or '', [])
+        if tag not in self.VOID:
+            self.stack.append((tag, name))
+
+    def handle_startendtag(self, tag, attrs):
+        self.handle_starttag(tag, attrs)
+        if tag not in self.VOID and self.stack:
+            self.stack.pop()
+
+    def handle_endtag(self, tag):
+        if tag == 'a' and self.link:
+            cur, href, text = self.link
+            self.parts[cur]['links'].append((href, ' '.join(''.join(text).split())))
+            self.link = None
+        for n in range(len(self.stack) - 1, -1, -1):
+            if self.stack[n][0] == tag:
+                del self.stack[n:]
+                return
+
+    def handle_data(self, data):
+        cur = self.part()
+        if cur:
+            self.parts[cur]['text'].append(data)
+            if self.link:
+                self.link[2].append(data)
+
+
+def ld_author_names(text):
+    """Names of the Person authors of the page's SoftwareApplication blocks."""
+    names = []
+    for m in LD_SCRIPT.finditer(text):
+        try:
+            data = json.loads(m.group(1))
+        except ValueError:
+            continue
+        if not isinstance(data, dict) or 'SoftwareApplication' not in ld_types(data):
+            continue
+        authors = data.get('author')
+        for au in authors if isinstance(authors, list) else [authors]:
+            if isinstance(au, dict) and 'Person' in ld_types(au) and isinstance(au.get('name'), str):
+                names.append(au['name'])
+    return names
+
+
+def check_credit(site, pages, problems):
+    """The author's About section, footer line and JSON-LD Person (see the
+    module text). Never loosen these checks."""
+    for page in pages:
+        source = os.path.relpath(page, site).replace(os.sep, '/')
+        with open(page, encoding='utf-8') as fh:
+            text = fh.read()
+        p = CreditParser()
+        p.feed(text)
+        page_dir = os.path.dirname(page)
+
+        foot = p.parts['footer']
+        if foot is None:
+            problems.append(f'{source}: no <footer>; it must name {AUTHOR} with a link to the About '
+                            f'section: {CREDIT_RULE}')
+        else:
+            words = ' '.join(''.join(foot['text']).split())
+            if AUTHOR not in words:
+                problems.append(f'{source}:{foot["line"]}: the footer does not name {AUTHOR}: {CREDIT_RULE}')
+            to_about = False
+            for href, _ in foot['links']:
+                parts = urlsplit(href)
+                if parts.fragment != 'about' or parts.scheme or parts.netloc:
+                    continue
+                target = os.path.normpath(os.path.join(page_dir, unquote(parts.path))) if parts.path else page
+                if os.path.isdir(target):
+                    target = os.path.join(target, 'index.html')
+                if is_main_page(os.path.relpath(target, site).replace(os.sep, '/')):
+                    to_about = True
+            if not to_about:
+                problems.append(f'{source}:{foot["line"]}: the footer has no link to the About section '
+                                f'(#about of the main page): {CREDIT_RULE}')
+
+        if not is_main_page(source):
+            continue
+        sec = p.parts['about']
+        if sec is None:
+            problems.append(f'{source}: no <section id="about"> (the author, {AUTHOR}): {CREDIT_RULE}')
+        else:
+            line = sec['line']
+            words = ' '.join(''.join(sec['text']).split())
+            if AUTHOR not in words:
+                problems.append(f'{source}:{line}: the About section does not name {AUTHOR}: {CREDIT_RULE}')
+            photos = []
+            for src in sec['imgs']:
+                target = resolve(site, page_dir, src.split('?', 1)[0]) if is_local(src) else None
+                if target and os.path.relpath(target, site).replace(os.sep, '/') == AUTHOR_PHOTO:
+                    photos.append(target)
+            if not photos:
+                problems.append(f'{source}:{line}: the About section has no <img> of {AUTHOR_PHOTO} '
+                                f'(the author\'s photo): {CREDIT_RULE}')
+            elif not os.path.isfile(photos[0]):
+                problems.append(f'{source}:{line}: {AUTHOR_PHOTO} is missing in the site: {CREDIT_RULE}')
+            hrefs = [href for href, _ in sec['links']]
+            for want in AUTHOR_LINKS:
+                if not any(want in (urlsplit(h).netloc + urlsplit(h).path) for h in hrefs):
+                    problems.append(f'{source}:{line}: the About section has no link to {want}: {CREDIT_RULE}')
+        if AUTHOR not in ld_author_names(text):
+            problems.append(f'{source}: the JSON-LD SoftwareApplication has no author Person named '
+                            f'"{AUTHOR}": {CREDIT_RULE}')
+
+
 INSTALLER = re.compile(r"""['"]\./vendor/(esp-web-tools-[0-9]+(?:\.[0-9]+)*)/([A-Za-z0-9_.\-]+\.js)['"]""")
 
 
@@ -1114,6 +1267,7 @@ def main(argv):
     built = check_languages(site, pages, arrays.get('LANGS', []), problems)
     check_sitemap_alternates(site, built, problems)
     check_nav(site, pages, problems)
+    check_credit(site, pages, problems)
 
     # Device demo (js/sim.js): manifest, atlases, piece rectangles, hit areas
     pieces = check_sim(site, arrays, problems)
@@ -1134,7 +1288,7 @@ def main(argv):
           f'{checked} local references found, {ld_blocks} JSON-LD block(s) and sitemap.xml ok, '
           f'{models} model file(s) parse, '
           f'{pieces} demo piece(s) fit their atlas and the screen, installer {installer}, '
-          '_routes.json ok, '
+          'author credit ok, _routes.json ok, '
           + (f'firmware {firmware} (files match firmware.json)' if has_firmware
              else 'no firmware'))
     return 0

@@ -274,7 +274,8 @@ LANG_MAIN = """<!DOCTYPE html>
     "@type": "SoftwareApplication",
     "inLanguage": "en",
     "url": "https://example.test/",
-    "description": "An English description that is long enough for the limit here."
+    "description": "An English description that is long enough for the limit here.",
+    "author": { "@type": "Person", "name": "Vincent Verdet", "url": "https://cv.example.test" }
   }
   </script>
 </head>
@@ -290,6 +291,7 @@ LANG_MAIN = """<!DOCTYPE html>
       <a class="lang-link" href="fr/" hreflang="fr" lang="fr" data-lang-link="fr">Fran&ccedil;ais</a>
     </details>
   </nav>
+  <!-- AUTHOR CREDIT: never remove (see CLAUDE.md). -->
   <h1 data-i18n="hero.title">Control <em>your</em> unit</h1>
   <p data-i18n="hero.code">Send <code>ventilation_level_2</code> now.</p>
   <div class="viewer" data-viewer data-device="wall" data-page="main" data-lang="en">
@@ -374,6 +376,8 @@ def test_languages(tmp):
     check('en: addresses unchanged', 'href="css/a.css"' in en and 'href="install/"' in en)
     # German
     check('de: lang', '<html lang="de">' in de)
+    check('de: HTML comments kept (author credit)', '<!-- AUTHOR CREDIT: never remove (see CLAUDE.md). -->' in de
+          and '<!-- AUTHOR CREDIT: never remove (see CLAUDE.md). -->' in en)
     check('de: canonical and og:url', '<link rel="canonical" href="https://example.test/de/">' in de
           and '<meta property="og:url" content="https://example.test/de/">' in de)
     check('de: og:locale', '<meta property="og:locale" content="de_DE">' in de
@@ -403,6 +407,8 @@ def test_languages(tmp):
         data = json.loads(ld[0])
         check('de: JSON-LD', data['inLanguage'] == 'de' and data['url'] == 'https://example.test/de/'
               and data['description'] == LANG_DE['meta.description'], ld[0])
+        check('de: JSON-LD author kept (its own url not rewritten)',
+              data.get('author') == {'@type': 'Person', 'name': 'Vincent Verdet', 'url': 'https://cv.example.test'}, ld[0])
     else:
         check('de: JSON-LD found', False)
     faq = blocks(de)
