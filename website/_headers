@@ -4,8 +4,11 @@
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: camera=(), microphone=(), geolocation=()
 
-# The file names under assets/ carry no version, so a month, not a year:
-# a new model or picture reaches visitors within that time.
+# The pages and js/viewer.js ask for the files under assets/ with
+# ?v=<version> (tools/stamp_assets.py, at build time): a changed file gets
+# a new address, so a month in the cache never shows an old picture. The
+# fonts, the favicon and og.png are asked for without it: a change to one
+# of them can take up to a month to reach visitors.
 /assets/*
   Cache-Control: public, max-age=2592000
 

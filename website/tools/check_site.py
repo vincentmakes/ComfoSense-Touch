@@ -41,6 +41,10 @@ Also fails when a page would load something from another host: a script,
 stylesheet, preload, preconnect, image or frame with an absolute address in
 any .html page, or a url() / @import to another host in the CSS (links to
 other sites with <a href> are fine).
+Asset version (tools/stamp_assets.py, run by build.sh): every page must
+have data-asset-version on <html>, equal to asset_version() of the site
+(recomputed here), and every src / srcset address of an <img> or <source>
+that points under assets/ must end in ?v=<that version>.
 Passes with a one-line summary. Python 3, standard library only.
 """
 
@@ -52,6 +56,9 @@ import struct
 import sys
 from html.parser import HTMLParser
 from urllib.parse import unquote, urlsplit
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from stamp_assets import ATTR as ASSET_ATTR, asset_target, asset_version  # noqa: E402
 
 JS_PATH = re.compile(r"""(['"`])((?:\.{1,2}/|/)?[A-Za-z0-9_\-./%]+\.(?:js|json|png|svg|jpg|webp))\1""")
 CSS_URL = re.compile(r"""url\(\s*(['"]?)([^'")]+)\1\s*\)""")
@@ -103,9 +110,19 @@ class RefParser(HTMLParser):
         self.external = []
         self.canonical = None
         self.meta_images = []
+        self.html_tags = []    # (line, value of data-asset-version or None)
+        self.image_refs = []   # (line, tag, address) of <img> / <source> src, srcset
 
     def handle_starttag(self, tag, attrs):
         a0 = dict(attrs)
+        if tag == 'html':
+            self.html_tags.append((self.getpos()[0], a0.get(ASSET_ATTR)))
+        if tag in ('img', 'source'):
+            if tag == 'img' and a0.get('src'):
+                self.image_refs.append((self.getpos()[0], tag, a0['src'].strip()))
+            for item in (a0.get('srcset') or '').split(','):
+                if item.strip():
+                    self.image_refs.append((self.getpos()[0], tag, item.split()[0]))
         if tag == 'link' and (a0.get('rel') or '').lower() == 'canonical' and a0.get('href'):
             self.canonical = a0['href'].strip()
         if tag == 'meta' and (a0.get('property') or a0.get('name')) in ('og:image', 'twitter:image') and a0.get('content'):
@@ -256,10 +273,12 @@ def check_sim(site, arrays, problems):
     return count
 
 
-def check_page(site, page, check, problems):
+def check_page(site, page, check, problems, version):
     """Checks one .html page: local references (from the page's folder),
     loads from another host, og:image / twitter:image on the page's own
-    canonical host. Returns the number of og:image files checked."""
+    canonical host, the asset version (data-asset-version on <html>, ?v= on
+    the <img> / <source> addresses under assets/). Returns the number of
+    og:image files checked."""
     source = os.path.relpath(page, site)
     base_dir = os.path.dirname(page)
     parser = RefParser()
@@ -272,6 +291,19 @@ def check_page(site, page, check, problems):
             check(source, line, base_dir, m.group(2))
     for line, ref in parser.external:
         problems.append(f'{source}:{line}: loads {ref} from another host')
+
+    # Asset version (tools/stamp_assets.py)
+    if len(parser.html_tags) != 1:
+        problems.append(f'{source}: {len(parser.html_tags)} <html> start tags, expected one')
+    elif parser.html_tags[0][1] != version:
+        problems.append(f'{source}:{parser.html_tags[0][0]}: {ASSET_ATTR} is '
+                        f'{parser.html_tags[0][1]!r}, the site\'s asset version is {version!r} '
+                        '(build with build.sh, it runs tools/stamp_assets.py)')
+    for line, tag, ref in parser.image_refs:
+        if asset_target(site, base_dir, ref) is None:
+            continue
+        if urlsplit(ref).query != 'v=' + version:
+            problems.append(f'{source}:{line}: <{tag}> {ref} lacks ?v={version}')
 
     count = 0
     canon_host = urlsplit(parser.canonical).netloc if parser.canonical else None
@@ -430,8 +462,9 @@ def main(argv):
     for required in ('index.html', os.path.join('install', 'index.html')):
         if not os.path.isfile(os.path.join(site, required)):
             problems.append(f'{required}: missing')
+    version = asset_version(site)
     for page in pages:
-        images = check_page(site, page, check, problems)  # check() counts too
+        images = check_page(site, page, check, problems, version)  # check() counts too
         checked += images
 
     # CSS files
@@ -546,7 +579,8 @@ def main(argv):
             print('  ' + p, file=sys.stderr)
         return 1
 
-    print(f'check_site: ok, {len(pages)} page(s), {checked} local references found, '
+    print(f'check_site: ok, {len(pages)} page(s), asset version {version}, '
+          f'{checked} local references found, '
           f'{models} model file(s) parse, '
           f'{pieces} demo piece(s) fit their atlas and the screen, installer {installer}, '
           + (f'firmware {firmware} (files match firmware.json)' if has_firmware

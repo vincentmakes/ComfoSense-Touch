@@ -10,6 +10,10 @@
 #                        a failure only prints a warning, the page then
 #                        shows the manual way.
 #   else (local, CI)  -> no firmware.
+#
+# Last step: tools/stamp_assets.py adds ?v=<version> to the addresses of the
+# files under assets/ in the pages (and data-asset-version on <html>, read by
+# js/viewer.js), so a changed file gets a new address; a failure fails the build.
 
 set -e
 
@@ -56,6 +60,12 @@ elif [ "$CF_PAGES" = "1" ]; then
   fi
 else
   echo "No firmware (set FIRMWARE_DIR, or CF_PAGES=1 for the latest release): the install page shows the manual way"
+fi
+
+# Asset version on the addresses under assets/ (after every copy)
+if ! python3 tools/stamp_assets.py _site; then
+  echo "ERROR: the asset addresses could not be given a version (see the lines above)" >&2
+  exit 1
 fi
 
 echo "Build complete. Output in _site/"
