@@ -5,6 +5,7 @@
 import * as THREE from './vendor/three.module.min.js';
 import { RoomEnvironment } from './vendor/RoomEnvironment.js';
 import { DEVICES, PAGES, LANGS, markerSet, displayMatrixOf, makeMaterials } from './devices.js';
+import { t, texts } from './i18n.js';
 
 // Every address under assets/ is built here. The build (tools/stamp_assets.py)
 // puts the site's asset version on <html data-asset-version>: ?v=<version> is
@@ -20,6 +21,11 @@ const ENV_INTENSITY = 0.9;
 const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
 const params = new URLSearchParams(location.search);
 const FORCE_FALLBACK = params.get('viewer-fallback') === '1';
+// Language of the page (<html lang>): the stills of the devices with a screen
+// are <device>-<page>-<lang>.png on a language page (tools/build_pages.py also
+// writes that address into the page), English keeps <device>-<page>.png
+const PAGE_LANG = LANGS.includes(document.documentElement.lang) ? document.documentElement.lang : 'en';
+const stillName = (dev, name) => (dev.pages && PAGE_LANG !== 'en' ? name.replace(/\.png$/, '-' + PAGE_LANG + '.png') : name);
 
 const viewers = new Map();         // element -> state
 window.__viewers = window.__viewers || {};
@@ -568,7 +574,7 @@ function updateStill(v) {
   const img = v.el.querySelector('.viewer-still');
   if (!img) return;
   applyStillScale(v);
-  const name = v.dev.stills[v.page] || v.dev.stills.main;
+  const name = stillName(v.dev, v.dev.stills[v.page] || v.dev.stills.main);
   const url = asset('stills/' + name);
   if (img.src !== url && v.dev.stills[v.page]) img.src = url;
 }
@@ -578,7 +584,7 @@ function addOverlay(v) {
   v.markerLayer = document.createElement('div');
   v.markerLayer.className = 'viewer-markers';
   v.markerLayer.setAttribute('role', 'group');
-  v.markerLayer.setAttribute('aria-label', 'Feature markers');
+  v.markerLayer.setAttribute('aria-label', t('viewer.markers'));
   v.svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   v.svg.setAttribute('class', 'viewer-leaders');
   v.svg.setAttribute('aria-hidden', 'true');
@@ -672,8 +678,8 @@ function bindKeys(v) {
   const alt = (v.el.querySelector('.viewer-still') || {}).alt || v.dev.title;
   c.tabIndex = 0;
   c.setAttribute('role', 'img');
-  c.setAttribute('aria-label', alt.replace(/\.?\s*$/, '') + '. Arrow keys turn the model.'
-    + (v.interactive ? ' Plus and minus change the fan speed, B boost, M mode, P profile.' : ''));
+  c.setAttribute('aria-label', alt.replace(/\.?\s*$/, '') + '. ' + t('viewer.keys')
+    + (v.interactive ? ' ' + t('viewer.demo_keys') : ''));
   c.addEventListener('keydown', (e) => {
     if (v.contextLost || e.altKey || e.ctrlKey || e.metaKey) return;
     let yaw = v.yaw, pitch = v.pitch;
@@ -764,7 +770,7 @@ function ensureDemo(v) {
   loadDemo().then(({ createSim, manifest }) => {
     v.demoManifest = manifest;
     return Promise.all([loadAtlas(manifest, 'common'), loadAtlas(manifest, v.shown.lang)])
-      .then(() => createSim(manifest));
+      .then(() => createSim(manifest, { texts: texts() }));
   }).then((sim) => {
     v.demoLoading = false;
     v.sim = sim;

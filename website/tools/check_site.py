@@ -63,6 +63,24 @@ equal to what tools/build_pages.py computes from its visible questions
 ([data-faq]). sitemap.xml must exist, parse and list exactly the canonical
 addresses of the pages, each with a lastmod YYYY-MM-DD, and robots.txt must
 name it (Sitemap: <main page's host>/sitemap.xml).
+Languages of the main page (tools/build_pages.py --i18n): index.html is
+English, <lang>/index.html another language of LANGS (js/devices.js; no
+other two-letter folder with an index.html). The main page checks above
+(SoftwareApplication, WebSite, one FAQPage equal to the visible questions)
+apply to every version. Each version: <html lang> is its language, its
+canonical is the English one + <lang>/, og:locale is its locale and
+og:locale:alternate the others, every viewer's data-lang is its language,
+its title and meta description differ from every other version's. With
+more than one language: the same hreflang alternates on every version (each
+built language and x-default = English), the language links (class
+lang-link) are the built languages in LANGS order twice (top bar menu,
+footer row), each leads to that version, aria-current="true" only on the
+page's own; a language page has one <script id="i18n"> that parses, with
+exactly the keys of EN in js/i18n.js and non-empty texts; the English page
+has none; every version's <url> in sitemap.xml has the same alternates.
+With English only: no language links. No page keeps a build attribute
+(data-i18n, data-i18n-attr, data-lang-link, data-lang-menu,
+data-lang-current), and no page but the main page has language links.
 Passes with a one-line summary. Python 3, standard library only.
 """
 
@@ -78,7 +96,8 @@ from urllib.parse import unquote, urlsplit
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from stamp_assets import ATTR as ASSET_ATTR, asset_target, asset_version  # noqa: E402
-from build_pages import BuildError, faq_items, faq_jsonld  # noqa: E402
+from build_pages import (BuildError, faq_items, faq_jsonld, BUILD_ATTRS, I18N_SCRIPT_ID,  # noqa: E402
+                         JS_KEYS_FILE, OG_LOCALES, js_keys)
 
 JS_PATH = re.compile(r"""(['"`])((?:\.{1,2}/|/)?[A-Za-z0-9_\-./%]+\.(?:js|json|png|svg|jpg|webp))\1""")
 CSS_URL = re.compile(r"""url\(\s*(['"]?)([^'")]+)\1\s*\)""")
@@ -338,6 +357,14 @@ class SeoParser(HTMLParser):
             self.ld[-1] = (line, text + data)
 
 
+MAIN_LANG_PAGE = re.compile(r'^([a-z]{2})/index\.html$')
+
+
+def is_main_page(source):
+    """index.html or a language version of it (<lang>/index.html)."""
+    return source == 'index.html' or bool(MAIN_LANG_PAGE.match(source))
+
+
 def ld_types(block):
     t = block.get('@type')
     return [t] if isinstance(t, str) else [x for x in t if isinstance(x, str)] if isinstance(t, list) else []
@@ -396,7 +423,7 @@ def check_seo(site, pages, problems):
                 problems.append(f'{source}:{line}: application/ld+json block has no "@type"')
             parsed.append((line, data))
 
-        if source != 'index.html':
+        if not is_main_page(source):
             continue
         for wanted in ('SoftwareApplication', 'WebSite'):
             if not any(wanted in ld_types(d) for _, d in parsed):
@@ -504,6 +531,191 @@ def check_page(site, page, check, problems, version):
             problems.append(f'{source}:{line}: {key} {ref} has no file in the site '
                             f'({os.path.relpath(target, site)})')
     return count
+
+
+class LangParser(HTMLParser):
+    """What the language versions of the main page must agree on: <html
+    lang>, canonical, hreflang alternates, og:locale(s), language links,
+    viewers' data-lang, the i18n script block, build attributes left over."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.lang = None
+        self.canonical = None
+        self.alternates = []      # (hreflang, href)
+        self.locale = []
+        self.locale_alt = []
+        self.links = []           # (line, href, hreflang, aria-current)
+        self.viewers = []         # (line, data-lang)
+        self.i18n = []            # (line, text)
+        self.leftover = []        # (line, attribute)
+        self.title = ''
+        self.description = None
+        self._in = None
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        line = self.getpos()[0]
+        for name, _ in attrs:
+            if name in BUILD_ATTRS:
+                self.leftover.append((line, name))
+        rel = (a.get('rel') or '').lower()
+        if tag == 'html':
+            self.lang = a.get('lang')
+        elif tag == 'link' and rel == 'canonical':
+            self.canonical = (a.get('href') or '').strip()
+        elif tag == 'link' and rel == 'alternate' and a.get('hreflang'):
+            self.alternates.append((a['hreflang'], (a.get('href') or '').strip()))
+        elif tag == 'meta' and a.get('property') == 'og:locale':
+            self.locale.append(a.get('content'))
+        elif tag == 'meta' and a.get('property') == 'og:locale:alternate':
+            self.locale_alt.append(a.get('content'))
+        elif tag == 'meta' and (a.get('name') or '').lower() == 'description':
+            self.description = ' '.join((a.get('content') or '').split())
+        elif tag == 'title':
+            self._in = 'title'
+        elif tag == 'a' and 'lang-link' in (a.get('class') or '').split():
+            self.links.append((line, a.get('href') or '', a.get('hreflang'), a.get('aria-current')))
+        elif 'data-viewer' in a:
+            self.viewers.append((line, a.get('data-lang')))
+        elif tag == 'script' and a.get('id') == I18N_SCRIPT_ID:
+            self.i18n.append((line, ''))
+            self._in = 'i18n'
+
+    def handle_endtag(self, tag):
+        if tag in ('title', 'script'):
+            self._in = None
+
+    def handle_data(self, data):
+        if self._in == 'title':
+            self.title += data
+        elif self._in == 'i18n':
+            line, text = self.i18n[-1]
+            self.i18n[-1] = (line, text + data)
+
+
+def check_languages(site, pages, langs, problems):
+    """The language versions of the main page (index.html = English,
+    <lang>/index.html). Returns the built languages in LANGS order."""
+    found = {}
+    for page in pages:
+        source = os.path.relpath(page, site).replace(os.sep, '/')
+        p = LangParser()
+        with open(page, encoding='utf-8') as fh:
+            p.feed(fh.read())
+        for line, name in p.leftover:
+            problems.append(f'{source}:{line}: {name} left in the built page (tools/build_pages.py removes it)')
+        if source == 'index.html':
+            found['en'] = (source, p)
+            continue
+        m = MAIN_LANG_PAGE.match(source)
+        if m:
+            if m.group(1) == 'en' or m.group(1) not in langs:
+                problems.append(f'{source}: {m.group(1)} is not a language of LANGS {langs} (js/devices.js), '
+                                'or it is English (English is index.html)')
+            else:
+                found[m.group(1)] = (source, p)
+        elif p.links:
+            problems.append(f'{source}: has language links (only the main page has a language menu)')
+    built = ['en'] + [l for l in langs if l != 'en' and l in found] if 'en' in found else []
+    if 'en' not in found:
+        return built
+    base = found['en'][1].canonical or ''
+    url = {l: base if l == 'en' else f'{base}{l}/' for l in built}
+    multi = len(built) > 1
+    wanted_alt = sorted([(l, url[l]) for l in built] + [('x-default', base)]) if multi else []
+    try:
+        js_en = js_keys(os.path.join(site, JS_KEYS_FILE)) if multi else {}
+    except BuildError as exc:
+        problems.append(str(exc))
+        js_en = {}
+    titles, descriptions = {}, {}
+    for l in built:
+        source, p = found[l]
+        if p.lang != l:
+            problems.append(f'{source}: <html lang="{p.lang}">, expected "{l}"')
+        if p.canonical != url[l]:
+            problems.append(f'{source}: canonical {p.canonical!r}, expected {url[l]!r}')
+        if sorted(p.alternates) != wanted_alt:
+            problems.append(f'{source}: hreflang alternates {sorted(p.alternates)}, expected {wanted_alt}')
+        if p.locale != [OG_LOCALES.get(l)]:
+            problems.append(f'{source}: og:locale {p.locale}, expected [{OG_LOCALES.get(l)!r}]')
+        alt = sorted(OG_LOCALES.get(o) for o in built if o != l)
+        if sorted(p.locale_alt) != alt:
+            problems.append(f'{source}: og:locale:alternate {sorted(p.locale_alt)}, expected {alt}')
+        title = ' '.join(p.title.split())
+        if title in titles:
+            problems.append(f'{source}: same <title> as {titles[title]}')
+        titles.setdefault(title, source)
+        if p.description in descriptions:
+            problems.append(f'{source}: same meta description as {descriptions[p.description]}')
+        descriptions.setdefault(p.description, source)
+        for line, value in p.viewers:
+            if value is not None and value != l:
+                problems.append(f'{source}:{line}: viewer data-lang="{value}", expected "{l}"')
+        # language links: every built language, twice (top bar, footer), own one current
+        if not multi:
+            if p.links:
+                problems.append(f'{source}: language links, but only English is built')
+        else:
+            got = [h for _, _, h, _ in p.links]
+            if got != built * 2:
+                problems.append(f'{source}: language links {got}, expected {built * 2} '
+                                '(the top bar menu and the footer row)')
+            for line, href, hreflang, current in p.links:
+                target = os.path.normpath(os.path.join(os.path.dirname(source), href, 'index.html'))
+                want = 'index.html' if hreflang == 'en' else f'{hreflang}/index.html'
+                if target.replace(os.sep, '/') != want:
+                    problems.append(f'{source}:{line}: language link {href!r} ({hreflang}) does not lead to {want}')
+                if (current == 'true') != (hreflang == l):
+                    problems.append(f'{source}:{line}: aria-current on the {hreflang} link is {current!r}')
+        # the "js" texts: on a language page only, every key of EN
+        if l == 'en' or not js_en:
+            if p.i18n:
+                problems.append(f'{source}:{p.i18n[0][0]}: i18n block on the English page '
+                                f'(the English texts are {JS_KEYS_FILE})')
+            continue
+        if len(p.i18n) != 1:
+            problems.append(f'{source}: {len(p.i18n)} <script id="{I18N_SCRIPT_ID}"> blocks, expected one')
+            continue
+        line, raw = p.i18n[0]
+        try:
+            table = json.loads(raw)
+        except ValueError as exc:
+            problems.append(f'{source}:{line}: the i18n block is not valid JSON ({exc})')
+            continue
+        if not isinstance(table, dict) or sorted(table) != sorted(js_en):
+            problems.append(f'{source}:{line}: the i18n block\'s keys differ from EN of {JS_KEYS_FILE}')
+        elif not all(isinstance(v, str) and v for v in table.values()):
+            problems.append(f'{source}:{line}: the i18n block has an empty or non-text value')
+    return built
+
+
+def check_sitemap_alternates(site, built, problems):
+    """With more than one language every language page's <url> in
+    sitemap.xml has the same xhtml:link alternates as the pages."""
+    if len(built) < 2:
+        return
+    try:
+        root = ET.parse(os.path.join(site, 'sitemap.xml')).getroot()
+    except (OSError, ET.ParseError):
+        return      # reported by check_seo()
+    xhtml = '{http://www.w3.org/1999/xhtml}link'
+    urls = {(u.findtext(SITEMAP_NS + 'loc') or '').strip(): u for u in root.findall(SITEMAP_NS + 'url')}
+    base = None
+    with open(os.path.join(site, 'index.html'), encoding='utf-8') as fh:
+        p = LangParser()
+        p.feed(fh.read())
+        base = p.canonical
+    wanted = sorted([(l, base if l == 'en' else f'{base}{l}/') for l in built] + [('x-default', base)])
+    for l in built:
+        loc = base if l == 'en' else f'{base}{l}/'
+        u = urls.get(loc)
+        if u is None:
+            continue    # reported by check_seo()
+        got = sorted((x.get('hreflang'), x.get('href')) for x in u.findall(xhtml) if x.get('rel') == 'alternate')
+        if got != wanted:
+            problems.append(f'sitemap.xml: <url> {loc} has alternates {got}, expected {wanted}')
 
 
 INSTALLER = re.compile(r"""['"]\./vendor/(esp-web-tools-[0-9]+(?:\.[0-9]+)*)/([A-Za-z0-9_.\-]+\.js)['"]""")
@@ -815,6 +1027,10 @@ def main(argv):
             except (ValueError, UnicodeDecodeError) as exc:
                 problems.append(f'{os.path.relpath(path, site)}: not valid JSON ({exc})')
 
+    # Languages of the main page (tools/build_pages.py --i18n)
+    built = check_languages(site, pages, arrays.get('LANGS', []), problems)
+    check_sitemap_alternates(site, built, problems)
+
     # Device demo (js/sim.js): manifest, atlases, piece rectangles, hit areas
     pieces = check_sim(site, arrays, problems)
 
@@ -830,7 +1046,7 @@ def main(argv):
             print('  ' + p, file=sys.stderr)
         return 1
 
-    print(f'check_site: ok, {len(pages)} page(s), asset version {version}, '
+    print(f'check_site: ok, {len(pages)} page(s), languages {", ".join(built)}, asset version {version}, '
           f'{checked} local references found, {ld_blocks} JSON-LD block(s) and sitemap.xml ok, '
           f'{models} model file(s) parse, '
           f'{pieces} demo piece(s) fit their atlas and the screen, installer {installer}, '

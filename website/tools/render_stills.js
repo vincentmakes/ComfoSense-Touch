@@ -2,7 +2,11 @@
 // Renders the still pictures of the viewers (used without WebGL and before the
 // 3D model is loaded): each device at the viewer's start camera, 1040 x 1040,
 // transparent background, to assets/stills/<name>.png.
-// Usage: node tools/render_stills.js   (needs Playwright with Chromium)
+// Usage: node tools/render_stills.js [LANG ...]   (needs Playwright with Chromium)
+//   no argument or en: the six English stills (<name>.png)
+//   de, fr, ...: the stills that show a screen, with the screen in that
+//   language (<name>-<lang>.png), for the main page in that language
+//   (tools/build_pages.py puts them on /<lang>/ and fails while one is missing)
 // The PNGs are then re-compressed losslessly with Pillow when python3 has it.
 const http = require('http');
 const fs = require('fs');
@@ -12,14 +16,27 @@ const { chromium } = require('playwright');
 
 const ROOT = path.resolve(__dirname, '..');
 const OUT = path.join(ROOT, 'assets', 'stills');
+// [name, device, page, shows a screen (one still per language)]
 const STILLS = [
-  ['wall-main', 'wall', 'main'],
-  ['wall-performance', 'wall', 'performance'],
-  ['wall-settings', 'wall', 'settings'],
-  ['wall-network', 'wall', 'network'],
-  ['desktop-main', 'desktop', 'main'],
-  ['bridge', 'bridge', 'main'],
+  ['wall-main', 'wall', 'main', true],
+  ['wall-performance', 'wall', 'performance', true],
+  ['wall-settings', 'wall', 'settings', true],
+  ['wall-network', 'wall', 'network', true],
+  ['desktop-main', 'desktop', 'main', true],
+  ['bridge', 'bridge', 'main', false],
 ];
+// the languages of the screen: LANGS of js/devices.js
+const LANGS = (fs.readFileSync(path.join(ROOT, 'js', 'devices.js'), 'utf8')
+  .match(/export const LANGS = \[([^\]]*)\]/) || [, ''])[1].match(/[a-z]+/g) || [];
+const wanted = process.argv.slice(2).length ? process.argv.slice(2) : ['en'];
+for (const l of wanted) if (!LANGS.includes(l)) { console.error('unknown language', l, '(one of', LANGS.join(' ') + ')'); process.exit(2); }
+const JOBS = [];
+for (const lang of wanted) {
+  for (const [name, device, page, screen] of STILLS) {
+    if (lang === 'en') JOBS.push([name, device, page, 'en']);
+    else if (screen) JOBS.push([name + '-' + lang, device, page, lang]);
+  }
+}
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png' };
 
 function serve() {
@@ -59,8 +76,8 @@ for f in sys.argv[1:]:
   const page = await browser.newPage({ viewport: { width: 1040, height: 1040 }, deviceScaleFactor: 1 });
   page.on('pageerror', (e) => console.error('page error:', e.message));
   const files = [];
-  for (const [name, device, p] of STILLS) {
-    await page.goto(`http://127.0.0.1:${port}/tools/still.html?device=${device}&page=${p}`);
+  for (const [name, device, p, lang] of JOBS) {
+    await page.goto(`http://127.0.0.1:${port}/tools/still.html?device=${device}&page=${p}&lang=${lang}`);
     await page.waitForFunction(() => window.__viewers.still && window.__viewers.still.state().ready, null, { timeout: 120000 });
     const live = await page.evaluate(() => window.__viewers.still.state().live);
     if (!live) throw new Error('no WebGL for ' + name);

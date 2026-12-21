@@ -105,13 +105,15 @@ jobs:
         run: python3 website/tools/check_site.py website/_site
       - name: Rules of the device demo
         run: node website/tools/test_sim.mjs
+      - name: Script texts of the language pages (tests)
+        run: node website/tools/test_i18n.mjs
       - name: Install counter (Pages Function, tests)
         run: node website/tools/test_functions.mjs
       - name: Firmware fetch for the install page (tests)
         run: python3 website/tools/test_fetch_firmware.py
       - name: Asset version on the addresses (tests)
         run: python3 website/tools/test_stamp_assets.py
-      - name: FAQ structured data and sitemap (tests)
+      - name: Language pages, FAQ structured data and sitemap (tests)
         run: python3 website/tools/test_build_pages.py
       - name: Build with firmware (sample files) and check
         run: |

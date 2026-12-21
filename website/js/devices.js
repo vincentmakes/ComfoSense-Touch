@@ -4,6 +4,7 @@
 // Wall and desktop: origin at the centre of the display, front of the glass at z = 0.
 // Bridge: origin at the centre of the box.
 import * as THREE from './vendor/three.module.min.js';
+import { t } from './i18n.js';
 
 // ---------------------------------------------------------------------------
 // Feature markers. Display points are pixels of the 480 x 480 screenshot
@@ -11,32 +12,32 @@ import * as THREE from './vendor/three.module.min.js';
 // ---------------------------------------------------------------------------
 export const DISPLAY_MARKERS = {
   main: [
-    { n: 1, id: 'controls', title: 'Controls', anchor: [191, 432], label: [191, 575] },
-    { n: 2, id: 'sensors', title: 'Sensors & data', anchor: [6, 250], label: [-95, 250] },
-    { n: 3, id: 'filter', title: 'Filter change alert', anchor: [462, 40], label: [360, -170] },
-    { n: 4, id: 'time', title: 'Time sync', anchor: [24, 40], label: [-95, 40] },
-    { n: 5, id: 'mqtt', title: 'MQTT bridge embedded', anchor: [180, 18], label: [-10, -95] },
-    { n: 6, id: 'mode', title: 'Auto / manual', anchor: [14, 108], label: [-95, 140] },
+    { n: 1, id: 'controls', title: t('marker.controls'), anchor: [191, 432], label: [191, 575] },
+    { n: 2, id: 'sensors', title: t('marker.sensors'), anchor: [6, 250], label: [-95, 250] },
+    { n: 3, id: 'filter', title: t('marker.filter'), anchor: [462, 40], label: [360, -170] },
+    { n: 4, id: 'time', title: t('marker.time'), anchor: [24, 40], label: [-95, 40] },
+    { n: 5, id: 'mqtt', title: t('marker.mqtt'), anchor: [180, 18], label: [-10, -95] },
+    { n: 6, id: 'mode', title: t('marker.mode'), anchor: [14, 108], label: [-95, 140] },
     // 7 night: no marker on the device (as on the owner's photo), last in the list
   ],
   performance: [
-    { n: 1, id: 'airflow', title: 'Air flow', anchor: [22, 150], label: [-95, 150] },
-    { n: 2, id: 'power', title: 'Power', anchor: [12, 283], label: [-95, 283] },
-    { n: 3, id: 'bypass', title: 'Bypass', anchor: [12, 357], label: [-95, 400] },
-    { n: 4, id: 'balance', title: 'Flow balance', anchor: [468, 283], label: [580, 283] },
-    { n: 5, id: 'recovery', title: 'Heat recovery', anchor: [240, 394], label: [240, 575] },
-    { n: 6, id: 'energy', title: 'Energy this year', anchor: [468, 431], label: [580, 431] },
+    { n: 1, id: 'airflow', title: t('marker.airflow'), anchor: [22, 150], label: [-95, 150] },
+    { n: 2, id: 'power', title: t('marker.power'), anchor: [12, 283], label: [-95, 283] },
+    { n: 3, id: 'bypass', title: t('marker.bypass'), anchor: [12, 357], label: [-95, 400] },
+    { n: 4, id: 'balance', title: t('marker.balance'), anchor: [468, 283], label: [580, 283] },
+    { n: 5, id: 'recovery', title: t('marker.recovery'), anchor: [240, 394], label: [240, 575] },
+    { n: 6, id: 'energy', title: t('marker.energy'), anchor: [468, 431], label: [580, 431] },
   ],
   settings: [
-    { n: 1, id: 'brightness', title: 'Brightness', anchor: [14, 95], label: [-95, 95] },
-    { n: 2, id: 'nightmode', title: 'Night mode', anchor: [462, 187], label: [580, 187] },
-    { n: 3, id: 'language', title: 'Language', anchor: [460, 334], label: [580, 334] },
-    { n: 4, id: 'device', title: 'Device information', anchor: [14, 400], label: [-95, 400] },
+    { n: 1, id: 'brightness', title: t('marker.brightness'), anchor: [14, 95], label: [-95, 95] },
+    { n: 2, id: 'nightmode', title: t('marker.nightmode'), anchor: [462, 187], label: [580, 187] },
+    { n: 3, id: 'language', title: t('marker.language'), anchor: [460, 334], label: [580, 334] },
+    { n: 4, id: 'device', title: t('marker.device'), anchor: [14, 400], label: [-95, 400] },
   ],
   network: [
-    { n: 1, id: 'wifi', title: 'Wi-Fi', anchor: [14, 106], label: [-95, 106] },
-    { n: 2, id: 'portal', title: 'Setup portal', anchor: [462, 260], label: [580, 260] },
-    { n: 3, id: 'operation', title: 'Operation', anchor: [14, 415], label: [-95, 415] },
+    { n: 1, id: 'wifi', title: t('marker.wifi'), anchor: [14, 106], label: [-95, 106] },
+    { n: 2, id: 'portal', title: t('marker.portal'), anchor: [462, 260], label: [580, 260] },
+    { n: 3, id: 'operation', title: t('marker.operation'), anchor: [14, 415], label: [-95, 415] },
   ],
 };
 
@@ -258,7 +259,7 @@ const TILT = 19.97 * Math.PI / 180;   // stand face, measured on Body12
 
 export const DEVICES = {
   wall: {
-    title: 'Wall display',
+    title: t('device.wall'),
     model: 'wall.json',
     pages: true,
     startYaw: 20, startPitch: 0,
@@ -282,7 +283,7 @@ export const DEVICES = {
   },
   desktop: {
     // stand Body12 printed in white, like the frame (owner)
-    title: 'Desktop display',
+    title: t('device.desktop'),
     model: 'wall.json',
     pages: true,
     startYaw: 20, startPitch: 0,
@@ -291,8 +292,8 @@ export const DEVICES = {
     stills: { main: 'desktop-main.png' },
     // the short set of the Devices section (data-markers="labels")
     labelMarkers: [
-      { n: 1, id: 'remote', title: 'Remote client', display: true, anchor: [466, 200], label: [575, 150] },
-      { n: 2, id: 'stand', title: 'Desktop stand', anchor: [-24, -51.5, -4.4], label: [-52, -68, -4], normal: [0, 0, 1] },
+      { n: 1, id: 'remote', title: t('marker.remote'), display: true, anchor: [466, 200], label: [575, 150] },
+      { n: 2, id: 'stand', title: t('marker.stand'), anchor: [-24, -51.5, -4.4], label: [-52, -68, -4], normal: [0, 0, 1] },
     ],
     build(parts, mats) {
       const g = new THREE.Group();
@@ -320,7 +321,7 @@ export const DEVICES = {
     },
   },
   bridge: {
-    title: 'MQTT bridge',
+    title: t('device.bridge'),
     model: 'bridge.json',
     pages: false,
     startYaw: -25, startPitch: 0,   // seen from the right, as on the owner's photo
@@ -328,9 +329,9 @@ export const DEVICES = {
     pivot: [0, 0, 0],
     stills: { main: 'bridge.png' },
     labelMarkers: [
-      { n: 1, id: 'antenna', title: 'Wi-Fi and MQTT', anchor: [0, 150, 0], label: [34, 150, 10], normal: [0, 0, 1], always: true },
-      { n: 2, id: 'box', title: 'CAN bus to the ComfoAir Q', anchor: [6, 42, 16.7], label: [40, 42, 16.6], normal: [0, 0, 1] },
-      { n: 3, id: 'holder', title: 'Wall holder', anchor: [-19.8, -62, 19.1], label: [-46, -62, 19], normal: [0, 0, 1] },
+      { n: 1, id: 'antenna', title: t('marker.antenna'), anchor: [0, 150, 0], label: [34, 150, 10], normal: [0, 0, 1], always: true },
+      { n: 2, id: 'box', title: t('marker.box'), anchor: [6, 42, 16.7], label: [40, 42, 16.6], normal: [0, 0, 1] },
+      { n: 3, id: 'holder', title: t('marker.holder'), anchor: [-19.8, -62, 19.1], label: [-46, -62, 19], normal: [0, 0, 1] },
     ],
     build(parts, mats) {
       const g = new THREE.Group();

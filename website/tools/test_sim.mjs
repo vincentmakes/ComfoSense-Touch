@@ -945,5 +945,37 @@ group('nextChange: the portal minutes (every change announced, none before)', (c
   check(s3.nextChange(11 * MIN) === 11 * MIN, 'overdue close: now');
 });
 
+group('texts: a translated table, English for a key it lacks', (check) => {
+  const texts = {
+    'sim.speed': 'L\u00fcftungsstufe {speed}',
+    'sim.boost': 'BOOST, {min} Minuten',
+    'sim.profile': 'Profil {profile}',
+    'sim.profile.cool': 'k\u00fchl',
+    'sim.page': 'Seite {page}',
+    'sim.page.settings': 'Einstellungen',
+  };
+  const sim = createSim(MANIFEST, { texts });
+  let r = sim.key('main', '+', 0);
+  check(r.say === 'L\u00fcftungsstufe 3', '+ ' + show(r));
+  r = sim.key('main', 'b', 0);
+  check(r.say === 'BOOST, 20 Minuten', 'b ' + show(r));
+  r = sim.key('main', 'm', 0);
+  check(r.say === 'Mode manual', 'a key the table lacks: English ' + show(r));
+  r = sim.key('main', 'p', 0);
+  check(r.say === 'Profile k\u00fchl, boost ended, fan speed 3', 'a sentence the table lacks: English, with the translated name ' + show(r));
+  sim.key('main', 'p', 0);
+  sim.key('main', 'p', 0);
+  r = sim.key('main', 'p', 0);
+  check(r.say === 'Profil k\u00fchl', 'translated sentence with a translated name ' + show(r));
+  r = click(sim, 'main', 'dot2', 0);
+  check(r.page === 'settings' && r.say === 'Seite Einstellungen', 'page wish ' + show(r));
+  // the rules are the same: same state as an English simulation after the same input
+  const en = newSim();
+  for (const k of ['+', 'b', 'm', 'p', 'p', 'p', 'p']) en.key('main', k, 0);
+  check(eq(en.state, sim.state), 'same state as in English');
+  // a second simulation without texts stays English (no shared table)
+  check(newSim().key('main', '+', 0).say === 'Fan speed 3', 'other simulation: English');
+});
+
 console.log((groups - failedGroups) + ' of ' + groups + ' groups passed, ' + checks + ' checks');
 process.exit(failedGroups ? 1 : 0);

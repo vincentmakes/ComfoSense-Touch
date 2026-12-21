@@ -19,7 +19,22 @@ The tests build made-up sites in a temporary folder:
     question, a question without question text or without answer, two
     [data-faq], a page built twice, the main page without [data-faq], a bad
     --lastmod) gives exit code 1, a line on stderr and no file changed or
-    added.
+    added;
+  - languages (--i18n): inner and attribute texts replaced, the build
+    attributes removed, ../ before local addresses (srcset too; anchors and
+    absolute addresses unchanged), <html lang>, canonical, og:url,
+    og:locale and its alternates, hreflang alternates with x-default on
+    every version, the viewers' data-lang and still, the language buttons'
+    aria-pressed, aria-current on the own language link, the links of a
+    language not built left out, the JSON-LD inLanguage / url /
+    description, the i18n block (English has none), the sitemap alternates,
+    the FAQ block in the language; English only = no menu, no alternates;
+    every strict failure (missing, unknown, empty key; other tags; other
+    <code> text; a text equal to English; a "js" key missing, unknown or
+    with other placeholders; a tag in an attribute text; a title too long;
+    a title equal to another language's; a marker name that differs from
+    its list item; a missing still; a file of a language not in LANGS; an
+    i18n/en.json) gives exit 1, a line on stderr and nothing written.
 Exit 0 when all pass. Python 3, standard library only.
 """
 
@@ -240,12 +255,237 @@ def test_failures(tmp):
     failure_case(tmp, 'bad lastmod', MAIN, 'is not a date', args=('--lastmod', '2026-13-01'))
 
 
+# ---------------------------------------------------------------------------
+# Languages
+# ---------------------------------------------------------------------------
+
+LANG_MAIN = """<!DOCTYPE html>
+<html lang="en">
+<head>
+  <title data-i18n="meta.title">Main page title</title>
+  <meta name="description" content="An English description that is long enough for the limit here." data-i18n-attr="content:meta.description">
+  <link rel="canonical" href="https://example.test/">
+  <meta property="og:url" content="https://example.test/">
+  <meta property="og:locale" content="en_US">
+  <link rel="stylesheet" href="css/a.css">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "inLanguage": "en",
+    "url": "https://example.test/",
+    "description": "An English description that is long enough for the limit here."
+  }
+  </script>
+</head>
+<body>
+  <nav>
+    <a href="#faq" data-i18n="nav.faq">FAQ</a>
+    <a href="install/" data-i18n="nav.install">Install</a>
+    <a href="https://github.com/x/y">GitHub</a>
+    <details class="lang-menu" data-lang-menu>
+      <summary><span data-lang-current>EN</span></summary>
+      <a class="lang-link" href="./" hreflang="en" lang="en" data-lang-link="en" aria-current="true">English</a>
+      <a class="lang-link" href="de/" hreflang="de" lang="de" data-lang-link="de">Deutsch</a>
+      <a class="lang-link" href="fr/" hreflang="fr" lang="fr" data-lang-link="fr">Fran&ccedil;ais</a>
+    </details>
+  </nav>
+  <h1 data-i18n="hero.title">Control <em>your</em> unit</h1>
+  <p data-i18n="hero.code">Send <code>ventilation_level_2</code> now.</p>
+  <div class="viewer" data-viewer data-device="wall" data-page="main" data-lang="en">
+    <img class="viewer-still" src="assets/stills/wall-main.png" srcset="assets/a.png 1x, ./assets/b.png 2x" alt="A wall display" data-i18n-attr="alt:viewer.alt">
+  </div>
+  <button data-set-lang="en" aria-pressed="true">EN</button>
+  <button data-set-lang="de" aria-pressed="false">DE</button>
+  <ol><li data-feature="controls" data-i18n="kf.controls"><strong>Controls:</strong> speed and boost</li></ol>
+  <div class="faq" data-faq>
+    <details><summary data-i18n="faq.1.q">Which units?</summary>
+      <div class="faq-answer" data-i18n="faq.1.a"><p>The Q350.</p></div></details>
+  </div>
+</body>
+</html>
+"""
+
+LANG_JS = """// BEGIN EN (strict JSON, read by tools/build_pages.py)
+export const EN = {
+  "marker.controls": "Controls",
+  "sim.boost": "BOOST, {minutes} minutes"
+};
+// END EN
+"""
+
+LANG_DE = {
+    'meta.title': 'Titel der Hauptseite',
+    'meta.description': 'Eine deutsche Beschreibung, die lang genug f\u00fcr die Grenze hier ist.',
+    'nav.faq': 'FAQ',
+    'nav.install': 'Installieren',
+    'hero.title': 'Steuern Sie <em>Ihr</em> Ger\u00e4t',
+    'hero.code': 'Senden Sie jetzt <code>ventilation_level_2</code>.',
+    'viewer.alt': 'Ein Wanddisplay',
+    'kf.controls': '<strong>Bedienung:</strong> Stufe und Boost',
+    'faq.1.q': 'Welche Ger\u00e4te?',
+    'faq.1.a': '<p>Das Q350.</p>',
+    'js': {'marker.controls': 'Bedienung', 'sim.boost': 'BOOST, {minutes} Minuten'},
+}
+
+
+def make_lang_site(root, main=LANG_MAIN, de=LANG_DE, js=LANG_JS, extra=None):
+    write(os.path.join(root, 'site', 'index.html'), main)
+    write(os.path.join(root, 'site', 'install', 'index.html'), SUB)
+    write(os.path.join(root, 'site', 'js', 'devices.js'),
+          "export const PAGES = ['main', 'performance'];\nexport const LANGS = ['en', 'de', 'fr'];\n")
+    write(os.path.join(root, 'site', 'js', 'i18n.js'), js)
+    write(os.path.join(root, 'site', 'assets', 'stills', 'wall-main-de.png'), 'png')
+    os.makedirs(os.path.join(root, 'i18n'), exist_ok=True)
+    if de is not None:
+        write(os.path.join(root, 'i18n', 'de.json'), json.dumps(de, ensure_ascii=False))
+    for name, data in (extra or {}).items():
+        write(os.path.join(root, 'i18n', name), data)
+
+
+def lang_run(root, *extra):
+    return run(os.path.join(root, 'site'), '--i18n', os.path.join(root, 'i18n'), '--lastmod', '2026-01-31', *extra)
+
+
+def test_languages(tmp):
+    root = os.path.join(tmp, 'lang')
+    make_lang_site(root)
+    r = lang_run(root)
+    check('languages: run exits 0', r.returncode == 0, r.stderr)
+    check('languages: summary', 'languages en, de' in r.stdout and 'de/index.html 1 questions' in r.stdout, r.stdout)
+    site = os.path.join(root, 'site')
+    en = read(os.path.join(site, 'index.html'))
+    de = read(os.path.join(site, 'de', 'index.html'))
+    check('no fr page (no fr.json)', not os.path.exists(os.path.join(site, 'fr')))
+    for name, page in (('en', en), ('de', de)):
+        check(f'{name}: build attributes removed',
+              not re.search(r'data-i18n|data-lang-link|data-lang-menu|data-lang-current', page), page)
+        check(f'{name}: hreflang alternates',
+              '<link rel="alternate" hreflang="en" href="https://example.test/">\n'
+              '  <link rel="alternate" hreflang="de" href="https://example.test/de/">\n'
+              '  <link rel="alternate" hreflang="x-default" href="https://example.test/">' in page, page[:900])
+        check(f'{name}: no link of a language not built', 'hreflang="fr"' not in page and 'Fran' not in page)
+    # English: texts as written
+    check('en: texts unchanged', '<h1>Control <em>your</em> unit</h1>' in en and 'alt="A wall display"' in en)
+    check('en: og:locale alternate', '<meta property="og:locale:alternate" content="de_DE">' in en)
+    check('en: aria-current on English', 'href="./" hreflang="en" lang="en" aria-current="true"' in en)
+    check('en: current code', '<span>EN</span>' in en)
+    check('en: no i18n block', 'id="i18n"' not in en)
+    check('en: addresses unchanged', 'href="css/a.css"' in en and 'href="install/"' in en)
+    # German
+    check('de: lang', '<html lang="de">' in de)
+    check('de: canonical and og:url', '<link rel="canonical" href="https://example.test/de/">' in de
+          and '<meta property="og:url" content="https://example.test/de/">' in de)
+    check('de: og:locale', '<meta property="og:locale" content="de_DE">' in de
+          and '<meta property="og:locale:alternate" content="en_US">' in de)
+    check('de: title', '<title>Titel der Hauptseite</title>' in de)
+    check('de: inner html', '<h1>Steuern Sie <em>Ihr</em> Ger\u00e4t</h1>' in de)
+    check('de: attribute text', 'content="Eine deutsche Beschreibung, die lang genug f\u00fcr die Grenze hier ist."' in de
+          and 'alt="Ein Wanddisplay"' in de)
+    check('de: same-as-English key kept', '<a href="#faq">FAQ</a>' in de)
+    check('de: ../ before local addresses', 'href="../css/a.css"' in de and 'href="../install/"' in de
+          and 'href="../"' in de and 'href="../de/"' in de)
+    check('de: srcset', 'srcset="../assets/a.png 1x, ../assets/b.png 2x"' in de, de)
+    check('de: anchors and other hosts unchanged', 'href="#faq"' in de and 'href="https://github.com/x/y"' in de)
+    check('de: still in German', 'src="../assets/stills/wall-main-de.png"' in de)
+    check('de: viewer data-lang', 'data-lang="de"' in de and 'data-lang="en"' not in de)
+    check('de: aria-pressed', '<button data-set-lang="en" aria-pressed="false">' in de
+          and '<button data-set-lang="de" aria-pressed="true">' in de)
+    check('de: aria-current moved', 'hreflang="de" lang="de" aria-current="true"' in de
+          and 'hreflang="en" lang="en">English' in de)
+    check('de: current code', '<span>DE</span>' in de)
+    m = re.search(r'<script type="application/json" id="i18n">(.*?)</script>', de, re.S)
+    check('de: i18n block before </head>', m is not None and de.index('id="i18n"') < de.index('</head>'))
+    if m:
+        check('de: i18n block = "js"', json.loads(m.group(1)) == LANG_DE['js'], m.group(1))
+    ld = re.findall(r'<script type="application/ld\+json">\n(.*?)\n\s*</script>', de, re.S)
+    if ld:
+        data = json.loads(ld[0])
+        check('de: JSON-LD', data['inLanguage'] == 'de' and data['url'] == 'https://example.test/de/'
+              and data['description'] == LANG_DE['meta.description'], ld[0])
+    else:
+        check('de: JSON-LD found', False)
+    faq = blocks(de)
+    check('de: FAQ block in German', len(faq) == 1 and json.loads(faq[0])['mainEntity'][0]['name'] == 'Welche Ger\u00e4te?')
+    sitemap = read(os.path.join(site, 'sitemap.xml'))
+    check('sitemap: three pages, alternates on the two versions',
+          sitemap.count('<url>') == 3 and sitemap.count('hreflang="x-default"') == 2
+          and 'xmlns:xhtml="http://www.w3.org/1999/xhtml"' in sitemap
+          and '<loc>https://example.test/de/</loc>' in sitemap, sitemap)
+
+    # English only: no menu, no alternates
+    root = os.path.join(tmp, 'lang-en')
+    make_lang_site(root, de=None)
+    r = lang_run(root)
+    en = read(os.path.join(root, 'site', 'index.html'))
+    check('English only: exit 0', r.returncode == 0 and 'languages en;' in r.stdout, r.stdout + r.stderr)
+    check('English only: no menu, no alternates', 'lang-menu' not in en and 'hreflang' not in en
+          and 'og:locale:alternate' not in en and 'data-i18n' not in en, en)
+    check('English only: sitemap without alternates', 'xhtml' not in read(os.path.join(root, 'site', 'sitemap.xml')))
+
+
+def lang_failure(tmp, name, message, de=LANG_DE, main=LANG_MAIN, js=LANG_JS, extra=None, unlink=None):
+    root = os.path.join(tmp, 'lfail-' + re.sub(r'\W+', '-', name))
+    make_lang_site(root, main=main, de=de, js=js, extra=extra)
+    if unlink:
+        os.remove(os.path.join(root, 'site', unlink))
+    before = snapshot(root)
+    r = lang_run(root)
+    check(f'{name}: exit 1', r.returncode == 1, f'exit {r.returncode}, stdout {r.stdout!r}')
+    check(f'{name}: message', message in r.stderr, r.stderr)
+    check(f'{name}: nothing changed or added', snapshot(root) == before)
+
+
+def changed(**kw):
+    d = dict(LANG_DE)
+    d['js'] = dict(LANG_DE['js'])
+    for k, v in kw.items():
+        k = k.replace('__', '.')
+        if k.startswith('js.'):
+            if v is None:
+                d['js'].pop(k[3:])
+            else:
+                d['js'][k[3:]] = v
+        elif v is None:
+            d.pop(k)
+        else:
+            d[k] = v
+    return d
+
+
+def test_language_failures(tmp):
+    lang_failure(tmp, 'missing key', 'missing key hero.title', changed(hero__title=None))
+    lang_failure(tmp, 'unknown key', 'unknown key hero.extra', dict(LANG_DE, **{'hero.extra': 'x'}))
+    lang_failure(tmp, 'empty key', 'key nav.install is empty', changed(nav__install='  '))
+    lang_failure(tmp, 'other tags', 'key hero.title: the tags differ', changed(hero__title='Steuern Sie <b>Ihr</b> Ger\u00e4t'))
+    lang_failure(tmp, 'lost tag', 'key hero.title: the tags differ', changed(hero__title='Steuern Sie Ihr Ger\u00e4t'))
+    lang_failure(tmp, 'other code text', 'the <code> texts must stay', changed(hero__code='Senden Sie <code>stufe_2</code>.'))
+    lang_failure(tmp, 'same as English', 'key nav.install is the same as the English text', changed(nav__install='Install'))
+    lang_failure(tmp, 'tag in an attribute text', 'is an attribute text: no tags', changed(viewer__alt='Ein <b>Display</b>'))
+    lang_failure(tmp, 'js key missing', 'missing "js" key sim.boost', changed(js__sim__boost=None))
+    lang_failure(tmp, 'js key unknown', 'unknown "js" key sim.other', changed(js__sim__other='x'))
+    lang_failure(tmp, 'js placeholder', 'must have the placeholders', changed(js__sim__boost='BOOST, {minuten} Minuten'))
+    lang_failure(tmp, 'js tag', 'has a "<"', changed(js__sim__boost='BOOST, <b>{minutes}</b>'))
+    lang_failure(tmp, 'no js object', 'no "js" object', {k: v for k, v in LANG_DE.items() if k != 'js'})
+    lang_failure(tmp, 'title too long', 'meta.title has 71 characters', changed(meta__title='T' * 71))
+    fr = changed(meta__description='Une description fran\u00e7aise assez longue pour la limite fix\u00e9e ici.')
+    lang_failure(tmp, 'title of another language', 'meta.title of fr is the same as the one of de',
+                 extra={'fr.json': json.dumps(fr)})
+    lang_failure(tmp, 'marker differs', '"js" marker.controls is \'Steuerung\'', changed(js__marker__controls='Steuerung'))
+    lang_failure(tmp, 'missing still', 'missing assets/stills/wall-main-de.png', unlink=os.path.join('assets', 'stills', 'wall-main-de.png'))
+    lang_failure(tmp, 'language not in LANGS', 'i18n/pt.json: pt is not a language of LANGS', extra={'pt.json': '{}'})
+    lang_failure(tmp, 'English file', 'i18n/en.json: English has no file', extra={'en.json': '{}'})
+    lang_failure(tmp, 'not JSON', 'i18n/de.json: not valid JSON', de=None, extra={'de.json': '{'})
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         test_faq(tmp)
         test_lastmod(tmp)
         test_loose_markup(tmp)
         test_failures(tmp)
+        test_languages(tmp)
+        test_language_failures(tmp)
     if failed:
         print(f'test_build_pages: {len(failed)} failed, {passed} passed', file=sys.stderr)
         for f in failed:

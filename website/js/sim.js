@@ -5,6 +5,11 @@
 //
 // The viewer owns the page and the language; the simulation only returns the
 // wish to change them. Every `now` is milliseconds from the caller's clock.
+//
+// The spoken hints (`say`) come from the texts given as options.texts (keys
+// sim.* of js/i18n.js, the page's language), English (EN of js/i18n.js) for
+// any key not given.
+import { EN, fmt } from './i18n.js';
 
 // control_manager.h BOOST_DURATION_MS: one press = 20 minutes
 const BOOST_MS = 20 * 60 * 1000;
@@ -68,7 +73,10 @@ export function nightStepTime(value, delta, other) {
   return next;
 }
 
-export function createSim(manifest) {
+export function createSim(manifest, options) {
+  const texts = { ...EN, ...((options && options.texts) || {}) };
+  const say = (key, vars) => fmt(texts[key], vars);
+  const profileName = (p) => say('sim.profile.' + PROFILE_NAMES[p]);
   const hit = manifest.hit;
   const pieces = manifest.pieces || { common: {}, lang: {} };
   const drawCfg = manifest.draw || {};
@@ -133,7 +141,7 @@ export function createSim(manifest) {
       state.boost = { until: now + BOOST_MS, prev: state.speed };
       state.speed = 3;
     }
-    return 'Boost, ' + Math.floor((state.boost.until - now + 59999) / 60000) + ' minutes';
+    return say('sim.boost', { min: Math.floor((state.boost.until - now + 59999) / 60000) });
   }
 
   // control_manager.cpp increaseFanSpeed() / decreaseFanSpeed(): during a
@@ -142,12 +150,12 @@ export function createSim(manifest) {
   function step(delta) {
     if (state.boost) {
       endBoost();
-      return 'Boost ended, fan speed ' + state.speed;
+      return say('sim.boost_ended', { speed: state.speed });
     }
     const next = state.speed + delta;
     if (next < 0 || next > 3) return undefined;
     state.speed = next;
-    return 'Fan speed ' + next;
+    return say('sim.speed', { speed: next });
   }
 
   // control_manager.cpp toggleMode(): to auto drops a running boost (previous
@@ -157,12 +165,12 @@ export function createSim(manifest) {
       state.mode = 'auto';
       if (state.boost) {
         endBoost();
-        return 'Mode auto, boost ended, fan speed ' + state.speed;
+        return say('sim.mode_auto_boost_ended', { speed: state.speed });
       }
-      return 'Mode auto';
+      return say('sim.mode_auto');
     }
     state.mode = 'manual';
-    return 'Mode manual';
+    return say('sim.mode_manual');
   }
 
   // control_manager.cpp setTempProfile(): ends a boost (also for the profile
@@ -171,12 +179,11 @@ export function createSim(manifest) {
   function setProfile(p) {
     state.listOpen = false;
     state.profile = p;
-    let say = 'Profile ' + PROFILE_NAMES[p];
     if (state.boost) {
       endBoost();
-      say += ', boost ended, fan speed ' + state.speed;
+      return say('sim.profile_boost_ended', { profile: profileName(p), speed: state.speed });
     }
-    return say;
+    return say('sim.profile', { profile: profileName(p) });
   }
 
   // ------------------------------------------------------------ settings
@@ -196,7 +203,7 @@ export function createSim(manifest) {
     const delta = which.endsWith('Plus') ? 1 : -1;
     if (which.startsWith('start')) n.start = nightStepTime(n.start, delta, n.end);
     else n.end = nightStepTime(n.end, delta, n.start);
-    return 'Screen off from ' + clock(n.start) + ' until ' + clock(n.end);
+    return say('sim.night_window', { start: clock(n.start), end: clock(n.end) });
   }
 
   // ------------------------------------------------------------ network
@@ -222,11 +229,11 @@ export function createSim(manifest) {
   function wifiSwitch(now) {
     if (state.wifi) {
       state.msg = true;
-      return 'Turn Wi-Fi off?';
+      return say('sim.wifi_question');
     }
     state.wifi = true;
     if (state.portal && state.portal.joinEnd === null) state.portal.joinEnd = now + PORTAL_JOIN_MS;
-    return 'Wi-Fi on';
+    return say('sim.wifi_on');
   }
 
   // screen_network.c msg_button_event_cb(): CANCEL only closes; TURN OFF asks
@@ -235,10 +242,10 @@ export function createSim(manifest) {
   // the portal open
   function msgButton(which) {
     state.msg = false;
-    if (which !== 'msgOff') return 'Wi-Fi on';
+    if (which !== 'msgOff') return say('sim.wifi_on');
     state.wifi = false;
     if (state.portal) state.portal.joinEnd = null;
-    return 'Wi-Fi off';
+    return say('sim.wifi_off');
   }
 
   // screen_network.c setup_button_event_cb(): START or STOP (net_policy.h
@@ -246,10 +253,10 @@ export function createSim(manifest) {
   function setupButton(now) {
     if (state.portal) {
       state.portal = null;
-      return 'Setup portal closed';
+      return say('sim.portal_closed');
     }
     state.portal = { idleEnd: now + PORTAL_MS, joinEnd: null };
-    return 'Setup portal open, ' + portalMinutes(now) + ' minutes';
+    return say('sim.portal_open', { min: portalMinutes(now) });
   }
 
   // ------------------------------------------------------------ hit testing
@@ -405,7 +412,7 @@ export function createSim(manifest) {
       if (target === page) return {};
       // GUI_Navigation.c show_page(): the list is closed before leaving the main page
       state.listOpen = false;
-      return { page: target, say: 'Page ' + target };
+      return { page: target, say: say('sim.page', { page: say('sim.page.' + target) }) };
     }
     switch (name) {
       case 'minus': return { say: step(-1) };
@@ -415,11 +422,11 @@ export function createSim(manifest) {
       case 'profile':
         // lv_dropdown.c btn_release_handler(): open, or close an open list without a change
         state.listOpen = !state.listOpen;
-        return { say: state.listOpen ? 'Profile list open' : 'Profile list closed' };
+        return { say: say(state.listOpen ? 'sim.list_open' : 'sim.list_closed') };
       case 'switch':
         // screen_settings.c night_switch_event_cb()
         state.night.on = !state.night.on;
-        return { say: state.night.on ? 'Night mode on' : 'Night mode off' };
+        return { say: say(state.night.on ? 'sim.night_on' : 'sim.night_off') };
       case 'netswitch': return { say: wifiSwitch(lastNow) };
       case 'msgCancel':
       case 'msgOff':
@@ -428,7 +435,7 @@ export function createSim(manifest) {
       case 'lang': {
         // screen_settings.c lang_button_event_cb(): GUI_lang_next()
         const next = LANGS[(Math.max(0, LANGS.indexOf(lang)) + 1) % LANGS.length];
-        return { lang: next, say: 'Language ' + LANG_NAMES[next] };
+        return { lang: next, say: say('sim.language', { language: LANG_NAMES[next] }) };
       }
       default:
         if (name.startsWith('item')) {
@@ -481,9 +488,9 @@ export function createSim(manifest) {
     const before = picture();
     activity(now);
     state.listOpen = false;
-    const say = act();
+    const said = act();
     const out = { changed: picture() !== before };
-    if (say) out.say = say;
+    if (said) out.say = said;
     return out;
   }
 
@@ -516,7 +523,7 @@ export function createSim(manifest) {
     slider = null;
     const changed = v !== state.brightness;
     state.brightness = v;
-    return { changed, say: 'Brightness ' + v + ' percent' };
+    return { changed, say: say('sim.brightness', { value: v }) };
   }
 
   // The press on the slider was taken by something else (the browser

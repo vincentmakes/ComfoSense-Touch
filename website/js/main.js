@@ -70,11 +70,35 @@
     });
 
     // Leaving the narrow layout with the menu open must not keep the lock.
-    var wide = window.matchMedia('(min-width: 1081px)');
+    var wide = window.matchMedia('(min-width: 1200px)');
     var onWide = function () {
       if (wide.matches) setOpen(false);
     };
     if (wide.addEventListener) wide.addEventListener('change', onWide);
+  }
+
+  // --- Language links (top bar menu and footer row) ---
+  // They work as plain links; here a click keeps the section the reader is
+  // at (#...), and the top bar menu closes on Escape or a click elsewhere.
+  document.querySelectorAll('a.lang-link').forEach(function (link) {
+    link.addEventListener('click', function () {
+      if (location.hash) link.hash = location.hash;
+    });
+  });
+
+  var langMenu = document.querySelector('details.lang-menu');
+
+  if (langMenu) {
+    document.addEventListener('click', function (e) {
+      if (langMenu.open && !langMenu.contains(e.target)) langMenu.open = false;
+    });
+    langMenu.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && langMenu.open) {
+        langMenu.open = false;
+        langMenu.querySelector('summary').focus();
+        e.stopPropagation();
+      }
+    });
   }
 
   // --- Feature lists: show the one of the page the viewer starts on ---

@@ -306,14 +306,17 @@ html.js .fade-in[data-stagger].visible > * {
 /* The sticky element is the <header> around the bar: sticky on .nav itself
    did nothing, its parent is only as tall as the bar. Without JavaScript the
    bar wraps below the collapse breakpoint (up to 232 px high): it sticks
-   there only with JavaScript (collapsed menu) or above 1080 px. */
+   there only with JavaScript (collapsed menu) or from 1200 px.
+   Collapse breakpoint: 1199 px and less (here, below and in js/main.js);
+   raised from 1080 px for the language menu and the longer labels of the
+   other languages (German needs about 1175 px on one row). */
 html.js .site-header {
   position: sticky;
   top: 0;
   z-index: 100;
 }
 
-@media (min-width: 1081px) {
+@media (min-width: 1200px) {
   .site-header {
     position: sticky;
     top: 0;
@@ -516,12 +519,85 @@ html:not(.js) .theme-toggle { display: none; }
 html.light .theme-toggle .theme-icon-moon { display: block; }
 html.light .theme-toggle .theme-icon-sun { display: none; }
 
+/* Language menu: a native <details> (works without JavaScript); the list
+   hangs under the button. Written by the build for the built languages
+   only (tools/build_pages.py), absent while only English is built. */
+.lang-menu {
+  position: relative;
+  flex: none;
+}
+
+.lang-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid #5a7486;
+  border-radius: var(--r-sm);
+  color: #dce8f0;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+  transition: color var(--transition-fast), border-color var(--transition-fast);
+}
+
+.lang-summary::-webkit-details-marker { display: none; }
+
+.lang-summary:hover,
+.lang-menu[open] .lang-summary {
+  color: #ffffff;
+  border-color: #8aa0b0;
+}
+
+.lang-summary svg {
+  width: 17px;
+  height: 17px;
+}
+
+.lang-list {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  min-width: 170px;
+  padding: 6px;
+  background: var(--dark-surface);
+  border: 1px solid var(--dark-border);
+  border-radius: var(--r-sm);
+  box-shadow: 0 12px 28px -12px rgba(0, 0, 0, 0.8);
+}
+
+.lang-list a {
+  padding: 8px 12px;
+  border-radius: 4px;
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  color: var(--dark-text-2);
+  white-space: nowrap;
+}
+
+.lang-list a:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+}
+
+.lang-list a[aria-current="true"] {
+  color: var(--yellow);
+  font-weight: 600;
+}
+
 .nav-toggle { display: none; }
 .nav-toggle .nav-toggle-close { display: none; }
 .nav-toggle.open .nav-toggle-close { display: block; }
 .nav-toggle.open .nav-toggle-open { display: none; }
 
-@media (max-width: 1080px) {
+@media (max-width: 1199px) {
   .nav-toggle {
     display: inline-flex;
     margin-left: auto;
@@ -592,6 +668,26 @@ html.light .theme-toggle .theme-icon-sun { display: none; }
   html.js .nav-actions .theme-toggle {
     margin-top: var(--sp-2);
     align-self: center;
+  }
+
+  /* In the phone menu the language list opens in the flow, under its button */
+  html.js .lang-summary {
+    width: 100%;
+    height: 44px;
+    padding: 0 var(--sp-2);
+    border-color: var(--dark-border);
+    font-size: 1.0625rem;
+    gap: 10px;
+  }
+
+  html.js .lang-list {
+    position: static;
+    margin-top: var(--sp-1);
+    box-shadow: none;
+  }
+
+  html.js .lang-list a {
+    font-size: 1.0625rem;
   }
 
   html:not(.js) .nav-inner {
@@ -665,6 +761,29 @@ html.light .theme-toggle .theme-icon-sun { display: none; }
 
 .footer-links a:hover {
   color: #ffffff;
+}
+
+/* Language row: the same links as the top bar menu */
+.footer-langs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1) var(--sp-3);
+  margin-top: var(--sp-3);
+}
+
+.footer-langs a {
+  font-size: var(--fs-sm);
+  color: var(--dark-text-2);
+  transition: color var(--transition-fast);
+}
+
+.footer-langs a:hover {
+  color: #ffffff;
+}
+
+.footer-langs a[aria-current="true"] {
+  color: var(--dark-text-1);
+  font-weight: 600;
 }
 
 .footer-bottom {
