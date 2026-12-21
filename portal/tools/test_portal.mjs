@@ -495,7 +495,19 @@ test("link to the web log page", async () => {
   const page = await open("home");
   await page.click("#log-link");
   await page.waitForSelector("#weblog");
-  eq(new URL(page.url()).pathname, "/", "same tab, path /");
+  const u = new URL(page.url());
+  eq(u.pathname + u.search, "/?log=1", "same tab, path /?log=1");
+});
+
+test("on the setup Wi-Fi: / is the setup page, /?log=1 the web log", async () => {
+  await setScenario("first");
+  let r = await fetch(BASE + "/", { redirect: "manual" });
+  eq(r.status, 302, "/ redirected"); eq(r.headers.get("location"), "/setup", "to /setup");
+  r = await fetch(BASE + "/?log=1", { redirect: "manual" });
+  eq(r.status, 200, "/?log=1 served");
+  const page = await open("first");
+  await page.click("#log-link");
+  await page.waitForSelector("#weblog");
 });
 
 test("mock contract: POST without the header is refused, JSON is no-store", async () => {

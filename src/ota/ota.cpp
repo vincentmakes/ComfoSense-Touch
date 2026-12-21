@@ -136,7 +136,8 @@ static const char serverIndex[] PROGMEM =
 
     // Main page with logs and OTA
     server.on("/", HTTP_GET, []() {
-      // On the setup Wi-Fi under a foreign name (a phone's probe): the setup page
+      // On the setup Wi-Fi (a foreign name, a phone's probe, or the access
+      // point's address without ?log): the setup page
       if (g_portal && g_portal->captiveRedirect()) return;
       server.sendHeader("Connection", "close");
       server.send_P(200, "text/html; charset=utf-8", serverIndex);

@@ -222,6 +222,10 @@ export function startMock({ port = 0, name = "first", opts = {}, quiet = true } 
         return res.end(gz);
       }
       if (req.method === "GET" && p === "/") {
+        // Reached over the setup Wi-Fi without ?log: the device sends it to /setup
+        if (s.ap && !url.searchParams.has("log")) {
+          res.writeHead(302, { "Location": "/setup", "Cache-Control": "no-store" }); return res.end();
+        }
         // The device's existing web log / firmware update page
         res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
         return res.end("<!DOCTYPE html><title>Web log</title><h1 id=\"weblog\">Web log</h1>");

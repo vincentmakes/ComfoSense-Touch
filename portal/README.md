@@ -57,7 +57,10 @@ address, its setup Wi-Fi address or `comfoesp32.local` (with or without
 `/setup` → 302 to `http://<the address it was reached on>/setup`, `/` → 302
 to `http://<address>/` (to `/setup` while the setup Wi-Fi is open); any other
 path → 302 to `/setup` while the setup Wi-Fi is open (phones' captive portal
-checks), else 404.
+checks), else 404. While the setup Wi-Fi is open, `GET /` on its own address
+(`http://192.168.4.1/`, as the NETWORK screen shows it) → 302 to `/setup`;
+the web log page is `/?log=1` there (the page's link), and `/` on the home
+network is unchanged.
 
 | Request | Answer |
 | --- | --- |

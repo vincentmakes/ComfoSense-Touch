@@ -110,10 +110,12 @@ bool Portal::captiveRedirect() {
   hostAddresses(sta, sizeof(sta), ap, sizeof(ap));
   bool host_ok = portalHostAllowed(server_->header("Host").c_str(), sta, ap);
   bool portal_open = wifi_ && wifi_->portalOpen() && ap[0];
-  const char* target = portalRedirect(server_->uri().c_str(), host_ok, portal_open);
-  if (!target) return false;
   char addr[16];
   ipText(server_->client().localIP(), addr, sizeof(addr));
+  bool on_ap = ap[0] && strcmp(addr, ap) == 0;
+  const char* target = portalRedirect(server_->uri().c_str(), host_ok, portal_open,
+                                      on_ap, server_->hasArg("log"));
+  if (!target) return false;
   if (!addr[0]) return false;
   char url[48];
   snprintf(url, sizeof(url), "http://%s%s", addr, target);

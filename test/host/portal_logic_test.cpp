@@ -968,6 +968,21 @@ static void testRedirect() {
   CHECK(portalRedirect("/generate_204", false, false) == NULL);
   CHECK(portalRedirect("/setupx", false, false) == NULL);
   CHECK(portalRedirect(NULL, false, true) == NULL);
+  TEST("Redirect: allowed host, / on the AP address, portal open -> /setup");
+  CHECK(strcmp(portalRedirect("/", true, true, true, false), "/setup") == 0);
+  TEST("Redirect: same with ?log -> none (web log page)");
+  CHECK(portalRedirect("/", true, true, true, true) == NULL);
+  TEST("Redirect: allowed host on the AP address, portal closed -> none");
+  CHECK(portalRedirect("/", true, false, true, false) == NULL);
+  TEST("Redirect: allowed host on the station address, portal open -> none");
+  CHECK(portalRedirect("/", true, true, false, false) == NULL);
+  TEST("Redirect: allowed host on the AP, other paths -> none");
+  CHECK(portalRedirect("/setup", true, true, true, false) == NULL);
+  CHECK(portalRedirect("/logs", true, true, true, false) == NULL);
+  CHECK(portalRedirect("/generate_204", true, true, true, false) == NULL);
+  TEST("Redirect: refused host rules do not change with on_ap / log");
+  CHECK(strcmp(portalRedirect("/", false, true, true, true), "/setup") == 0);
+  CHECK(strcmp(portalRedirect("/", false, false, false, true), "/") == 0);
 }
 
 int main() {
