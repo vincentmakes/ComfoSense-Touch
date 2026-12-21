@@ -97,13 +97,15 @@ inline bool validWifiPass(const char* s) {
   return true;
 }
 
+// 1-63 printable ASCII characters (0x21-0x7E): a name with other bytes
+// cannot be resolved (no IDN support), the setup page refuses it too
 inline bool validHost(const char* s) {
   if (!s) return false;
   size_t len = strlen(s);
   if (len < 1 || len > 63) return false;
   for (; *s; s++) {
     unsigned char c = (unsigned char)*s;
-    if (c <= ' ' || c == 0x7f) return false;
+    if (c < 0x21 || c > 0x7e) return false;
   }
   return true;
 }

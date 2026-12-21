@@ -29,6 +29,7 @@
 #include "mqtt/mqtt.h"
 #include "mqtt/main_feed_guard.h"
 #include "ota/ota.h"
+#include "portal/portal.h"
 
 #include "time/time_manager.h"
 #include <Preferences.h>
@@ -76,6 +77,7 @@ comfoair::ComfoAir *comfo = nullptr;
 comfoair::WiFi *wifi = nullptr;
 comfoair::MQTT *mqtt = nullptr;
 comfoair::OTA *ota = nullptr;
+comfoair::Portal *portal = nullptr;
 comfoair::TimeManager *timeMgr = nullptr;
 comfoair::SensorDataManager *sensorData = nullptr;
 comfoair::FilterDataManager *filterData = nullptr;
@@ -218,6 +220,44 @@ static void saveLanguageIfDue() {
 extern "C" void screen_language_changed(void) {
   lang_save_pending = true;
   lang_changed_ms = millis();
+}
+
+// ============================================================================
+// SETUP PORTAL - a save applied while running (Portal::loop(), after the
+// answer was sent; loop() context). Each value through its owner, as the
+// settings screen does it; the screen parts only with a display.
+// ============================================================================
+void comfoair::portalApplySettings(const comfoair::PortalApply& a) {
+  if (a.tz && timeMgr) timeMgr->applyTimeZone();
+  if (screenMgr) {
+    if (a.permanent) screenMgr->setPermanentNightMode(comfoair::config().ntm_permanent);
+    if (a.wake) screenMgr->setWakeDuration(comfoair::config().ntm_wake_s * 1000UL);
+  }
+  if (!hasDisplay()) return;
+
+  bool redraw = false;
+  if (a.lang) {
+    GUI_set_lang(GUI_lang_from_code(a.lang_code));
+    GUI_apply_language();
+    screen_language_changed();   // stored 3 s later, as a tap on the screen
+    Serial.printf("[LANG] Screen language: %s (setup page)\n", a.lang_code);
+  }
+  if (a.brightness && screenMgr) {
+    screenMgr->setBrightness(a.brightness_value);
+    screenMgr->saveBrightness();
+    GUI_settings_init_brightness();
+    Serial.printf("[Dimming] Brightness %u%% (setup page)\n", (unsigned)a.brightness_value);
+    redraw = true;
+  }
+  if (screenMgr && (a.night_window || a.night_on || a.permanent)) {
+    // Window first: switching on takes the window state as it is then
+    if (a.night_window) screenMgr->setNightTimeWindow(a.night_start, a.night_end);
+    if (a.night_on) screenMgr->setNightTimeModeEnabled(a.night_on_value);
+    GUI_settings_init_night_mode();
+    redraw = true;
+  }
+  if (a.filter_days && filterData) filterData->thresholdChanged();
+  if (redraw) GUI_request_display_refresh();
 }
 
 // ============================================================================
@@ -1050,6 +1090,7 @@ void setup() {
   errorData = new comfoair::ErrorDataManager();
   screenMgr = new comfoair::ScreenManager();
   fanData = new comfoair::FanDataManager();
+  portal = new comfoair::Portal();
   
   // MQTT if switched on (configSanitize() switches it on in client mode) and a
   // server is set
@@ -1142,6 +1183,8 @@ void setup() {
   
   wifi->setup();
   Serial.println("");
+  // Setup portal: its routes go onto the web server in ota->setup()
+  portal->begin(wifi, mqtt, timeMgr, screenMgr);
   
   // Services do not depend on Wi-Fi at boot: MQTT only stores its settings
   // and subscriptions here (it connects from loop() once the station is
@@ -1395,13 +1438,17 @@ void loop() {
   // Web log / update page: needs the network stack, which exists only once
   // the Wi-Fi driver was started; started the first time the station has an
   // address or the setup access point is up, then served while the radio is on
+  // (with the setup portal's routes, see portal.h)
   static bool ota_started = false;
   if (ota && wifi && !ota_started && wifi->networkUp()) {
-    ota->setup();
+    ota->setup(portal);
     ota_started = true;
     Serial.println("Web log / update page started");
   }
   if (ota && wifi && ota_started && wifi->radioOn()) ota->loop();
+  // Setup portal: captive DNS while the access point is open, and what a
+  // request asked for after its answer (apply, join test, restart)
+  if (portal) portal->loop();
 
   // MQTT only while the station is connected
   if (wifi && wifi->isConnected()) {

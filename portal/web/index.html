@@ -383,15 +383,16 @@ function check(c, srv) {
   // A network of the list that needs a password, new or without a stored one
   const net = nets.find((n) => n[0] === c.ssid);
   const needsPass = net && net[2] && c.wifi_pass === "" && (c.ssid !== dev.c.ssid || !dev.c.wifi_pass_set);
-  const len = [...c.wifi_pass].length;
+  const len = bytes(c.wifi_pass);   // bytes, as the device counts them
   mark(["wifi_pass"], s.has("wifi_pass") || (c.wifi_on && !ssidBad && (needsPass || (c.wifi_pass !== "" && !(len >= 8 && len <= 63) && !/^[0-9A-Fa-f]{64}$/.test(c.wifi_pass)))), "wifi-pass-err");
-  const hostBad = s.has("mqtt_host") || (c.mqtt_on && (!c.mqtt_host || /\s/.test(c.mqtt_host)));
+  const hostBad = s.has("mqtt_host") || (c.mqtt_on && !/^[!-~]{1,63}$/.test(c.mqtt_host));
   const portBad = s.has("mqtt_port") || (c.mqtt_on && !(c.mqtt_port >= 1 && c.mqtt_port <= 65535));
   mark(["mqtt_host"], hostBad); mark(["mqtt_port"], portBad);
   $("mqtt-host-err").hidden = !hostBad && !portBad;
   $("mqtt-host-err").dataset.host = hostBad ? "1" : "0"; hostErrText();
-  mark(["mqtt_user"], s.has("mqtt_user")); mark(["mqtt_pass"], s.has("mqtt_pass"));
-  mark(["mqtt_prefix"], s.has("mqtt_prefix") || (c.mqtt_on && c.mqtt_prefix !== dev.c.mqtt_prefix && !/^[A-Za-z0-9_-]+(\/[A-Za-z0-9_-]+)*$/.test(c.mqtt_prefix)), "prefix-err");
+  mark(["mqtt_user"], s.has("mqtt_user") || (c.mqtt_on && bytes(c.mqtt_user) > 63));
+  mark(["mqtt_pass"], s.has("mqtt_pass") || (c.mqtt_on && c.mqtt_user !== "" && bytes(c.mqtt_pass) > 63));
+  mark(["mqtt_prefix"], s.has("mqtt_prefix") || (c.mqtt_on && c.mqtt_prefix !== dev.c.mqtt_prefix && (bytes(c.mqtt_prefix) > 32 || !/^[A-Za-z0-9_-]+(\/[A-Za-z0-9_-]+)*$/.test(c.mqtt_prefix))), "prefix-err");
   const tzBad = s.has("tz") || !/^[!-~]{1,47}$/.test(c.tz);
   mark(c.manual_tz ? ["tz_sel", "tz"] : ["tz_sel"], tzBad);
   if (dev.screen) {

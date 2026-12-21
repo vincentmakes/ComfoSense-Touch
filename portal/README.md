@@ -33,28 +33,40 @@ build refuses more than 20 KB of gzip.
 ```bash
 node portal/tools/mock_device.mjs --scenario first   # or home, box; then open http://127.0.0.1:8080/setup
 node portal/tools/test_portal.mjs                    # all tests; a word as argument runs only the matching ones
+node portal/tools/replay_save.mjs                    # the page's save bodies: firmware rules vs. stand-in
 ```
 
 The stand-in serves the bytes of `src/portal/portal_page.h`, so build first.
 Scenarios: `first` (first start, setup Wi-Fi), `home` (configured, on the
 home network, page in German), `box` (bridge box, no screen). A join fails
 when the Wi-Fi password starts with `wrong`. The tests need Playwright with
-Chromium; they are not part of CI.
+Chromium; they are not part of CI. `replay_save.mjs` needs node and g++ only:
+it makes save bodies with the page's own `body()`, sends them to the
+stand-in and through the firmware's `applyForm()` (`replay_form.cpp`), and
+prints a table of both answers (not part of CI either).
 
 ## HTTP API
 
 On the device's one web server, port 80. JSON answers are `application/json`,
 UTF-8, `Cache-Control: no-store`. Every `POST` carries the header
 `X-Requested-With: ComfoSense`; without it the device answers 403.
+Every `/api/…` request, every `POST` (also `/restart` and `/update` of the
+web log page) and `GET /logs` need a `Host` that is the device's station
+address, its setup Wi-Fi address or `comfoesp32.local` (with or without
+`:80`); any other `Host` gets 403. Exception, a `GET` under another `Host`:
+`/setup` → 302 to `http://<the address it was reached on>/setup`, `/` → 302
+to `http://<address>/` (to `/setup` while the setup Wi-Fi is open); any other
+path → 302 to `/setup` while the setup Wi-Fi is open (phones' captive portal
+checks), else 404.
 
 | Request | Answer |
 | --- | --- |
 | `GET /setup` | The page (`Content-Encoding: gzip`). |
 | `GET /api/state` | `{"fw","screen","rev","configured","ap","wifi_joined","ip","rssi","mqtt_ok","time","c":{…}}`. `screen` false = bridge box (`rev` ""). `ap` true = reached over the setup Wi-Fi. `time`: `net`, `unit` or `none`. `ip` "" and `rssi` 0 while not joined. `c`: `wifi_on`, `ssid`, `wifi_pass_set`, `mode` (`bridge` / `client`), `mqtt_on`, `mqtt_host`, `mqtt_port`, `mqtt_user`, `mqtt_pass_set`, `mqtt_prefix`, `tz`, `lang`, `dim_on`, `brightness`, `night_on`, `night_start`, `night_end`, `night_always`, `wake_s`, `filter_days`. Never a password. |
-| `POST /api/scan` | `{"ok":true}`, starts a Wi-Fi scan. |
+| `POST /api/scan` | `{"ok":true}`, starts a Wi-Fi scan. During a join test none is started (it could break the test): `GET /api/scan` then gives an empty list. |
 | `GET /api/scan` | `{"scanning":true}` while it runs, then `{"scanning":false,"nets":[["MyHome",-52,true],…]}` (name, dBm, needs a password), strongest first, no duplicates. |
 | `POST /api/save` | Form body (`application/x-www-form-urlencoded`): `wifi_on`, `ssid`, `wifi_pass`, `mode`, `mqtt_on`, `mqtt_host`, `mqtt_port`, `mqtt_user`, `mqtt_pass`, `mqtt_prefix`, `tz`, `lang`, `dim_on`, `brightness`, `night_on`, `night_start`, `night_end`, `night_always`, `wake_s`, `filter_days` (switches `0` / `1`, times in minutes of the day). A bridge box sends no `wifi_on`, `mode` or screen fields. Answer 200 `{"ok":true,"restart":false,"join":true}` or 400 `{"ok":false,"errors":["mqtt_host",…]}`. |
-| `GET /api/join` | `{"state":"trying"}`, `{"state":"ok","ip":"192.168.1.42"}` or `{"state":"failed"}`. |
+| `GET /api/join` | `{"state":"trying"}`, `{"state":"ok","ip":"192.168.1.42"}`, `{"state":"failed"}`, or `{"state":"idle"}` (no join test since the start). |
 | `POST /api/restart` | `{"ok":true}`, then the device restarts. |
 | `POST /api/erase` | `{"ok":true}`, erases the settings and restarts. |
 
@@ -63,8 +75,17 @@ with another `ssid` it means an open network. An empty `mqtt_pass` keeps the
 stored one while `mqtt_user` is not empty; an empty `mqtt_user` means no
 login.
 
-`restart` true: the device restarts about 1.5 s after answering. `join` true
-(only without a restart): the device now tries to join the Wi-Fi.
+`restart` true: the device restarts about 1.5 s after answering. `join` true:
+the device now tries to join the Wi-Fi, and `restart` is false even when the
+saved settings need one (first start, a new mode, …): the join test comes
+first, so the page can show its result. The device then restarts by itself
+about 5 s after the test succeeded, or, when it failed, once the setup Wi-Fi
+has closed; a later save while that restart is still owed answers
+`restart` true (or `join` true again).
+
+`POST /update` (web log page) answers `OK` and restarts only when the new
+firmware was written completely; otherwise `FAIL`, no restart, the device
+keeps the firmware it has.
 
 What the page does:
 

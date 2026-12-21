@@ -28,6 +28,10 @@ public:
     // Where the clock comes from now (NETWORK screen); NONE = not set
     timesrc::Source source();
 
+    // config().tz changed (setup portal): new TZ at once, clock and date
+    // redrawn on the next loop(). loop() context only.
+    void applyTimeZone();
+
 private:
     static void onSntpSync(struct timeval* tv);
     static volatile bool sntp_event;     // set in the SNTP callback (lwIP task)

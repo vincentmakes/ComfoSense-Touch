@@ -45,4 +45,12 @@ for path in sorted(glob.glob("docs/haconfig/*.yaml")):
 sys.exit(bad)
 PY
 
+# 4. The setup page's header must be the build of portal/web/
+if python3 scripts/portal/build.py --check; then
+  echo "OK  src/portal/portal_page.h is the build of portal/web/"
+else
+  echo "::error file=src/portal/portal_page.h::out of date - run python3 scripts/portal/build.py and commit it"
+  fail=1
+fi
+
 exit $fail

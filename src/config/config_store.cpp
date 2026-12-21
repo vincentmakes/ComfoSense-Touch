@@ -241,6 +241,30 @@ void configErase() {
   Serial.println("[CFG] Saved settings erased (back to the build's settings after a restart)");
 }
 
+// Keys of the namespace that config_store does not own, removed by
+// configEraseAll() only:
+//   "brightness"                         ScreenManager (screen_manager.cpp)
+//   "ntm_on", "ntm_start_m", "ntm_end_m" ScreenManager, night mode
+//   "ntm_start", "ntm_end"               early 1.8.0 builds (hours), no longer read
+//   "lang"                               main.cpp, screen language
+static const char* const SCREEN_KEYS[] = {
+  "brightness", "ntm_on", "ntm_start_m", "ntm_end_m", "ntm_start", "ntm_end", "lang",
+};
+
+void configEraseAll() {
+  configErase();
+  Preferences prefs;
+  if (!prefs.begin(PREFS_NAMESPACE, false)) {
+    Serial.println("[CFG] Could not open NVS - screen settings not erased");
+    return;
+  }
+  for (size_t i = 0; i < sizeof(SCREEN_KEYS) / sizeof(SCREEN_KEYS[0]); i++) {
+    if (prefs.isKey(SCREEN_KEYS[i])) prefs.remove(SCREEN_KEYS[i]);
+  }
+  prefs.end();
+  Serial.println("[CFG] Screen settings erased (brightness, language, night mode)");
+}
+
 bool apPassLoad(char* buf, size_t size) {
   if (!buf || size == 0) return false;
   buf[0] = '\0';

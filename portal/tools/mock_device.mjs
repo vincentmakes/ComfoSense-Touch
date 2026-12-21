@@ -46,7 +46,7 @@ function scenario(name, opts) {
     name, opts: Object.assign({ join_ms: 1500, scan_ms: 1200, restart_ms: 2000, nets: NETS, reject: [] }, opts || {}),
     fw: "2.0.0", screen: name !== "box", rev: name === "box" ? "" : "Rev 4", configured: false, ap: true,
     wifi_joined: false, ip: "", rssi: 0, mqtt_ok: false, time: "unit", c: defaults(name !== "box"),
-    scanUntil: 0, scanned: false, join: null, downUntil: 0, down: false, restarts: 0, erased: 0,
+    scanUntil: 0, scanned: false, join: null, downUntil: 0, down: false, restarts: 0, erased: 0, owed: false,
   };
   if (opts && opts.prefix) s.c.mqtt_prefix = opts.prefix;
   if (name === "home") {
@@ -58,42 +58,95 @@ function scenario(name, opts) {
   return s;
 }
 
-// The device's checks (src/config/device_config.h)
-const BOOL = ["wifi_on", "mqtt_on", "dim_on", "night_on", "night_always"];
-const SCREEN_FIELDS = ["wifi_on", "mode", "lang", "dim_on", "brightness", "night_on", "night_start", "night_end", "night_always", "wake_s", "filter_days"];
-const ALL_FIELDS = ["ssid", "wifi_pass", "mqtt_on", "mqtt_host", "mqtt_port", "mqtt_user", "mqtt_pass", "mqtt_prefix", "tz", ...SCREEN_FIELDS];
-const intIn = (v, lo, hi) => /^\d+$/.test(v) && Number(v) >= lo && Number(v) <= hi;
+// The device's rules: applyForm() of src/portal/portal_logic.h (checks of
+// src/config/device_config.h). A missing field keeps the old value; fields
+// of a switched-off group (Wi-Fi, MQTT, night mode, dimming off) are stored
+// if valid, else the old value is kept, never an error. Lengths in bytes.
+const FIELDS = ["wifi_on", "ssid", "wifi_pass", "mode", "mqtt_on", "mqtt_host", "mqtt_port", "mqtt_user", "mqtt_pass",
+                "mqtt_prefix", "tz", "lang", "dim_on", "brightness", "night_on", "night_start", "night_end", "night_always",
+                "wake_s", "filter_days"];
+const intIn = (v, lo, hi) => /^\d{1,7}$/.test(v) && Number(v) >= lo && Number(v) <= hi;
 const bytes = (v) => Buffer.byteLength(v, "utf8");
+const ascii = (v, max) => new RegExp(`^[!-~]{1,${max}}$`).test(v);
+const passOk = (v) => (bytes(v) >= 8 && bytes(v) <= 63) || /^[0-9A-Fa-f]{64}$/.test(v);
+const windowOk = (a, b) => a !== b;
 
-function validate(s, f) {
-  const e = [];
-  const wanted = s.screen ? ALL_FIELDS : ALL_FIELDS.filter((k) => !SCREEN_FIELDS.includes(k));
-  for (const k of wanted) if (!(k in f)) e.push(k);
-  for (const k of BOOL) if (k in f && f[k] !== "0" && f[k] !== "1") e.push(k);
-  const wifiOn = s.screen ? f.wifi_on === "1" : true;
-  if (wifiOn && !(bytes(f.ssid || "") >= 1 && bytes(f.ssid) <= 32)) e.push("ssid");
-  const wp = f.wifi_pass || "";
-  if (wp !== "" && !(wp.length >= 8 && wp.length <= 63) && !/^[0-9A-Fa-f]{64}$/.test(wp)) e.push("wifi_pass");
-  if (s.screen && f.mode !== "bridge" && f.mode !== "client") e.push("mode");
-  const mqttOn = f.mqtt_on === "1" || (s.screen && f.mode === "client");
-  if (mqttOn) {
-    if (!/^[!-~]{1,63}$/.test(f.mqtt_host || "")) e.push("mqtt_host");
-    if (!intIn(f.mqtt_port || "", 1, 65535)) e.push("mqtt_port");
-    const p = f.mqtt_prefix || "";
-    if (!/^[!-~]{1,32}$/.test(p) || /[+#]/.test(p)) e.push("mqtt_prefix");
+function applyForm(s, f) {
+  const old = s.c, c = Object.assign({}, old), e = new Set();
+  const has = (k) => k in f;
+  const bool = (k, cur) => (!has(k) ? cur : f[k] === "1" ? true : f[k] === "0" ? false : (e.add(k), cur));
+  const whole = (k, lo, hi, cur, checked) => {
+    if (!has(k)) return cur;
+    if (intIn(f[k], lo, hi)) return Number(f[k]);
+    if (checked) e.add(k);
+    return cur;
+  };
+  const text = (k, valid, checked) => {
+    if (has(k) && valid(f[k])) c[k] = f[k];
+    else if (has(k) && checked) e.add(k);
+  };
+
+  if (has("mode")) {
+    if (f.mode === "bridge") c.mode = "bridge";
+    else if (f.mode === "client" && s.screen) c.mode = "client";
+    else e.add("mode");
   }
-  if ((f.mqtt_user || "").length > 63) e.push("mqtt_user");
-  if ((f.mqtt_pass || "").length > 63) e.push("mqtt_pass");
-  if (!/^[!-~]{1,47}$/.test(f.tz || "")) e.push("tz");
+  if (!s.screen) c.mode = "bridge";
+  if (s.screen) c.wifi_on = bool("wifi_on", c.wifi_on);
+  if (!s.screen || c.mode === "client") c.wifi_on = true;
+
+  const ssidOk = (v) => bytes(v) >= 1 && bytes(v) <= 32;
+  if (has("ssid") && ssidOk(f.ssid)) c.ssid = f.ssid;
+  else if (c.wifi_on && (has("ssid") || !ssidOk(c.ssid))) e.add("ssid");
+  // Passwords: empty with the same network keeps it, with another network = open network
+  const same = c.ssid === old.ssid;
+  let passSent = false;
+  if (has("wifi_pass") && f.wifi_pass !== "") {
+    if (passOk(f.wifi_pass)) { c.wifi_pass = f.wifi_pass; passSent = true; }
+    else if (c.wifi_on) e.add("wifi_pass");
+    else if (!same) c.wifi_pass = "";
+  } else if (has("wifi_pass") && !same) c.wifi_pass = "";
+
+  c.mqtt_on = bool("mqtt_on", c.mqtt_on);
+  if (c.mode === "client") c.mqtt_on = true;
+  const mq = c.mqtt_on;
+  text("mqtt_host", (v) => ascii(v, 63), mq);
+  if (mq && !e.has("mqtt_host") && !ascii(c.mqtt_host, 63)) e.add("mqtt_host");
+  c.mqtt_port = whole("mqtt_port", 1, 65535, c.mqtt_port, mq);
+  text("mqtt_user", (v) => bytes(v) <= 63, mq);
+  // Empty MQTT password keeps it while there is a user; no user = no login
+  if (c.mqtt_user === "") c.mqtt_pass = "";
+  else if (has("mqtt_pass") && f.mqtt_pass !== "") {
+    if (bytes(f.mqtt_pass) <= 63) c.mqtt_pass = f.mqtt_pass;
+    else if (mq) e.add("mqtt_pass");
+  }
+  text("mqtt_prefix", (v) => ascii(v, 32) && !/[+#]/.test(v), mq);
+  if (has("tz")) { if (ascii(f.tz, 47)) c.tz = f.tz; else e.add("tz"); }
+
   if (s.screen) {
-    if (!["en", "de", "fr", "it", "nl", "es"].includes(f.lang)) e.push("lang");
-    if (!intIn(f.brightness || "", 5, 100)) e.push("brightness");
-    for (const k of ["night_start", "night_end"]) if (!(intIn(f[k] || "", 0, 1439) && Number(f[k]) % 30 === 0)) e.push(k);
-    if (!intIn(f.wake_s || "", 5, 3600)) e.push("wake_s");
-    if (!intIn(f.filter_days || "", 0, 365)) e.push("filter_days");
+    if (has("lang")) { if (["en", "de", "fr", "it", "nl", "es"].includes(f.lang)) c.lang = f.lang; else e.add("lang"); }
+    c.dim_on = bool("dim_on", c.dim_on);
+    c.brightness = whole("brightness", 5, 100, c.brightness, c.dim_on);
+    c.night_on = bool("night_on", c.night_on);
+    c.night_always = bool("night_always", c.night_always);
+    const night = c.night_on;
+    const time = (k) => (has(k) && !(intIn(f[k], 0, 1439) && Number(f[k]) % 30 === 0) ? (night && e.add(k), null) : has(k) ? Number(f[k]) : c[k]);
+    const start = time("night_start"), end = time("night_end");
+    if (start !== null && end !== null && (has("night_start") || has("night_end"))) {
+      if (windowOk(start, end)) { c.night_start = start; c.night_end = end; }
+      else if (night && !c.night_always) { e.add("night_start"); e.add("night_end"); }
+    }
+    c.wake_s = whole("wake_s", 5, 3600, c.wake_s, night);
+    c.filter_days = whole("filter_days", 0, 365, c.filter_days, true);
   }
-  for (const k of s.opts.reject) if (!e.includes(k)) e.push(k);
-  return e;
+  for (const k of s.opts.reject) e.add(k);
+  const errors = FIELDS.filter((k) => e.has(k));
+  // restart: what the device reads only at boot (configNeedsRestart())
+  const restart = !!s.opts.restart_on_save || ["mode", "mqtt_on", "mqtt_host", "mqtt_port", "mqtt_user", "mqtt_pass",
+    "mqtt_prefix", "dim_on"].some((k) => c[k] !== old[k]);
+  const join = c.wifi_on && c.ssid !== "" && (c.ssid !== old.ssid || passSent || !s.wifi_joined);
+  const needed = restart || s.owed;
+  return { errors, c, join, restart: needed && !join, owe: needed && join };
 }
 
 function publicState(s) {
@@ -103,24 +156,6 @@ function publicState(s) {
   for (const k of ["night_start", "night_end", "brightness", "wake_s", "filter_days", "mqtt_port"]) c[k] = Number(c[k]);
   return { fw: s.fw, screen: s.screen, rev: s.rev, configured: s.configured, ap: s.ap, wifi_joined: s.wifi_joined,
            ip: s.wifi_joined ? s.ip : "", rssi: s.wifi_joined ? s.rssi : 0, mqtt_ok: s.mqtt_ok, time: s.time, c };
-}
-
-function save(s, f) {
-  const old = s.c, c = Object.assign({}, old);
-  const screenFields = s.screen ? SCREEN_FIELDS : [];
-  for (const k of ["ssid", "mqtt_host", "mqtt_port", "mqtt_user", "mqtt_prefix", "tz", ...screenFields]) c[k] = BOOL.includes(k) ? f[k] === "1" : f[k];
-  c.mqtt_on = f.mqtt_on === "1";
-  if (!s.screen) { c.wifi_on = true; c.mode = "bridge"; }
-  if (c.mode === "client") { c.wifi_on = true; c.mqtt_on = true; }
-  for (const k of ["mqtt_port", "brightness", "night_start", "night_end", "wake_s", "filter_days"]) c[k] = Number(c[k]);
-  // Passwords: empty with the same network keeps it, with another network = open network
-  c.wifi_pass = f.wifi_pass !== "" ? f.wifi_pass : (f.ssid === old.ssid ? old.wifi_pass : "");
-  // Empty MQTT password keeps it while there is a user; no user = no login
-  c.mqtt_pass = c.mqtt_user === "" ? "" : (f.mqtt_pass !== "" ? f.mqtt_pass : old.mqtt_pass);
-  const restart = !!s.opts.restart_on_save || c.mode !== old.mode || c.wifi_on !== old.wifi_on;
-  const join = !restart && c.wifi_on && (c.ssid !== old.ssid || f.wifi_pass !== "" || !s.wifi_joined);
-  s.c = c; s.configured = true;
-  return { restart, join };
 }
 
 export function startMock({ port = 0, name = "first", opts = {}, quiet = true } = {}) {
@@ -135,12 +170,16 @@ export function startMock({ port = 0, name = "first", opts = {}, quiet = true } 
     res.end(b);
   };
   const restartSoon = () => { setTimeout(() => { s.downUntil = Date.now() + s.opts.restart_ms; s.restarts++; }, 1500); };
+  // A restart owed by a save waits for its join test: 5 s after OK, at once
+  // after a failure while the setup Wi-Fi is closed (owedRestartDue())
+  const owedRestart = (ms) => { s.owed = false; setTimeout(() => { s.downUntil = Date.now() + s.opts.restart_ms; s.restarts++; }, ms); };
   const joinState = () => {
     const j = s.join;
-    if (!j) return { state: "failed" };
-    if (Date.now() < j.until) return { state: "trying" };
-    if (j.fail) return { state: "failed" };
+    if (!j) return { state: "idle", ip: "" };
+    if (Date.now() < j.until) return { state: "trying", ip: "" };
+    if (j.fail) { if (s.owed && !s.ap) owedRestart(0); return { state: "failed", ip: "" }; }
     s.wifi_joined = true; s.ip = "192.168.1.42"; s.rssi = -55;
+    if (s.owed) owedRestart(5000);
     return { state: "ok", ip: s.ip };
   };
 
@@ -188,17 +227,22 @@ export function startMock({ port = 0, name = "first", opts = {}, quiet = true } 
         return res.end("<!DOCTYPE html><title>Web log</title><h1 id=\"weblog\">Web log</h1>");
       }
       if (req.method === "GET" && p === "/api/state") return send(res, 200, publicState(s));
-      if (p === "/api/scan" && req.method === "POST") { s.scanUntil = Date.now() + s.opts.scan_ms; s.scanned = true; return send(res, 200, { ok: true }); }
+      if (p === "/api/scan" && req.method === "POST") {
+        // No scan during a join test (the device refuses it: empty list)
+        const joining = s.join && Date.now() < s.join.until;
+        s.scanUntil = joining ? 0 : Date.now() + s.opts.scan_ms; s.scanned = true; s.scanNets = joining ? [] : s.opts.nets;
+        return send(res, 200, { ok: true });
+      }
       if (p === "/api/scan" && req.method === "GET") {
         if (Date.now() < s.scanUntil) return send(res, 200, { scanning: true });
-        return send(res, 200, { scanning: false, nets: s.scanned ? s.opts.nets : [] });
+        return send(res, 200, { scanning: false, nets: s.scanned ? s.scanNets : [] });
       }
       if (p === "/api/save" && req.method === "POST") {
         if (!/^application\/x-www-form-urlencoded/.test(req.headers["content-type"] || "")) return send(res, 400, { ok: false, errors: [] });
         const f = Object.fromEntries(new URLSearchParams(body));
-        const errors = validate(s, f);
-        if (errors.length) return send(res, 400, { ok: false, errors });
-        const r = save(s, f);
+        const r = applyForm(s, f);
+        if (r.errors.length) return send(res, 400, { ok: false, errors: r.errors });
+        s.c = r.c; s.configured = true; s.owed = r.owe;
         if (r.restart) restartSoon();
         if (r.join) {
           s.join = { until: Date.now() + s.opts.join_ms, fail: s.c.wifi_pass.startsWith("wrong") };

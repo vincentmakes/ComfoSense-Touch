@@ -62,6 +62,10 @@ void FilterDataManager::updateFilterDays(int days) {
     updateWarningIcon();
 }
 
+void FilterDataManager::thresholdChanged() {
+    updateWarningIcon();   // headless-safe (checks hasDisplay())
+}
+
 int FilterDataManager::getFilterDays() {
     return filter_days_remaining;
 }

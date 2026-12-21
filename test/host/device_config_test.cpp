@@ -212,7 +212,7 @@ int main() {
     fill(s, 63, 'a'); CHECK(validWifiPass(s));
   }
 
-  TEST("validHost: 1-63, no space or control character");
+  TEST("validHost: 1-63 printable ASCII, no space or control character");
   {
     char s[70];
     CHECK(!validHost(NULL));
@@ -226,6 +226,9 @@ int main() {
     CHECK(!validHost("host\t"));
     CHECK(!validHost("ho\nst"));
     CHECK(!validHost("host\x7f"));
+    CHECK(!validHost("br\xc3\xb6k.lan"));   // brök.lan: printable ASCII only
+    CHECK(!validHost("\x80"));
+    CHECK(validHost("!~"));
   }
 
   TEST("validPort: 1-65535");

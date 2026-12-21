@@ -19,6 +19,10 @@ public:
     
     // Get current filter days
     int getFilterDays();
+
+    // The warning threshold (config().filter_warn_days) changed: the
+    // warning sign is shown or hidden again. loop() context only.
+    void thresholdChanged();
     
 private:
     int filter_days_remaining;

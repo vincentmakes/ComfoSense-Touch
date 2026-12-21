@@ -148,6 +148,22 @@ test("wrong Wi-Fi password", async () => {
   eq(await page.inputValue("#wifi_pass"), "wrongpass1", "typed password kept to correct it");
 });
 
+test("Wi-Fi password counted in bytes, as the device does", async () => {
+  const page = await open("first");
+  await fillFirstStart(page, "\u00e4\u00e4\u00e4");          // 3 letters, 6 bytes
+  await page.click("#save");
+  ok(await visible(page, "#wifi-pass-err"), "6 bytes: too short");
+  await page.fill("#wifi_pass", "\u00e4".repeat(32));          // 32 letters, 64 bytes, not hex
+  await page.click("#save");
+  ok(await visible(page, "#wifi-pass-err"), "64 bytes that are not hex digits");
+  eq((await saves()).length, 0, "nothing sent while marked");
+  const pass = "\u00e4".repeat(31) + "a";                       // 63 bytes
+  await page.fill("#wifi_pass", pass);
+  await page.click("#save");
+  await waitMsg(page, tx("msg_joined", "en", { ssid: "MyHome", ip: "192.168.1.42" }));
+  eq((await deviceLog()).stored.wifi_pass, pass, "63 bytes accepted and stored");
+});
+
 test("field checks of the page", async () => {
   const page = await open("first");
   await page.click("#save");
@@ -228,12 +244,12 @@ test("remote client forces Wi-Fi and MQTT on, mode change restarts", async () =>
 test("MQTT prefix the device reported is kept, a new one is checked", async () => {
   const page = await open("home", { opts: { prefix: "home.vent/comfoair" } });
   eq(await page.inputValue("#mqtt_prefix"), "home.vent/comfoair", "prefix shown");
-  await page.fill("#mqtt_host", "192.168.1.11");
+  await page.fill("#filter_days", "30");   // a change that needs no restart
   await page.click("#save");
   await waitMsg(page, tx("msg_saved", "de"), 3000);
   const f = Object.fromEntries(new URLSearchParams((await saves())[0].body));
   eq(f.mqtt_prefix, "home.vent/comfoair", "prefix sent unchanged");
-  eq((await deviceLog()).stored.mqtt_host, "192.168.1.11", "other field saved");
+  eq((await deviceLog()).stored.filter_days, 30, "other field saved");
   await page.fill("#mqtt_prefix", "a.b");
   await page.click("#save");
   ok(await visible(page, "#prefix-err"), "new prefix with a dot marked");
@@ -361,7 +377,7 @@ test("passwords never in an answer or in the page", async () => {
   const page = await open("home");
   ok(await visible(page, "#wifi-pass-saved") && await visible(page, "#mqtt-pass-saved"), "stored passwords announced");
   eq(await page.inputValue("#wifi_pass"), "", "Wi-Fi password field empty");
-  await page.fill("#mqtt_host", "192.168.1.11");
+  await page.fill("#filter_days", "30");   // a change that needs no restart
   await page.click("#save");
   await waitMsg(page, tx("msg_saved", "de"), 3000);
   const log = await deviceLog();

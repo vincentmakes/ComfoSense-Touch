@@ -81,6 +81,13 @@ void TimeManager::setup() {
                   config().tz, bridge() ? ", else the unit's clock" : "");
 }
 
+void TimeManager::applyTimeZone() {
+    setenv("TZ", config().tz, 1);
+    tzset();
+    display_due = true;
+    Serial.printf("TimeManager: Time zone %s\n", config().tz);
+}
+
 void TimeManager::startSntp(const char* why) {
     sntp_set_time_sync_notification_cb(onSntpSync);
     // configTzTime(), not configTime(0, 0, ...): that one resets TZ to UTC
