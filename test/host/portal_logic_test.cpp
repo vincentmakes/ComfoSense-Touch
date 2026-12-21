@@ -267,6 +267,25 @@ static void testHost() {
   CHECK(!portalHostAllowed("", "", ""));
   CHECK(portalHostAllowed("comfoesp32.local", "", ""));
 
+  TEST("Host: the device's own mDNS name (2.1.0), the old name still accepted");
+  const char* own = "comfosense-bridge.local";
+  CHECK(portalHostAllowed("comfosense-bridge.local", sta, ap, own));
+  CHECK(portalHostAllowed("comfosense-bridge.local:80", sta, ap, own));
+  CHECK(portalHostAllowed("ComfoSense-Bridge.LOCAL", sta, ap, own));
+  CHECK(portalHostAllowed("comfoesp32.local", sta, ap, own));
+  CHECK(portalHostAllowed("192.168.1.42", sta, ap, own));
+  CHECK(!portalHostAllowed("comfosense-bridge.local:8080", sta, ap, own));
+  CHECK(!portalHostAllowed("comfosense-bridge", sta, ap, own));
+  CHECK(!portalHostAllowed("comfosense-a1b2.local", sta, ap, own));   // another device's name
+  CHECK(!portalHostAllowed("comfosense-bridge.local", sta, ap));      // no own name given
+  CHECK(!portalHostAllowed("comfosense-bridge.local", sta, ap, ""));
+  const char* client = "comfosense-a1b2.local";
+  CHECK(portalHostAllowed("comfosense-a1b2.local", sta, ap, client));
+  CHECK(portalHostAllowed("COMFOSENSE-A1B2.local:80", sta, ap, client));
+  CHECK(!portalHostAllowed("comfosense-a1b3.local", sta, ap, client));
+  CHECK(!portalHostAllowed("comfosense-bridge.local", sta, ap, client));
+  CHECK(portalHostAllowed("comfoesp32.local", "", "", client));
+
   TEST("X-Requested-With");
   CHECK(portalPostAllowed("ComfoSense"));
   CHECK(portalPostAllowed(" ComfoSense "));
@@ -851,6 +870,59 @@ static void testFormScreen() {
   CHECK(r.ok && r.cfg.filter_warn_days == 365 && !r.restart);
 }
 
+static void testFormName() {
+  TEST("Save: name missing = kept");
+  DeviceConfig c = homeCfg();
+  configCopy(c.dev_name, sizeof(c.dev_name), "Hall");
+  FormResult r = run(homeForm(), c, homeScreen());
+  CHECK(r.ok && strcmp(r.cfg.dev_name, "Hall") == 0);
+
+  TEST("Save: name set, trimmed, emptied; no restart, no join");
+  Form f = homeForm();
+  f.set("name", "Living room");
+  r = run(f, homeCfg(), homeScreen());
+  CHECK(r.ok && strcmp(r.cfg.dev_name, "Living room") == 0 && !r.restart && !r.join);
+  f.set("name", "   Kitchen  ");
+  r = run(f, homeCfg(), homeScreen());
+  CHECK(r.ok && strcmp(r.cfg.dev_name, "Kitchen") == 0);
+  f.set("name", "");
+  r = run(f, c, homeScreen());
+  CHECK(r.ok && r.cfg.dev_name[0] == '\0');
+  f.set("name", "   ");
+  r = run(f, c, homeScreen());
+  CHECK(r.ok && r.cfg.dev_name[0] == '\0');
+  f.set("name", "K\xC3\xBC" "che");
+  r = run(f, homeCfg(), homeScreen());
+  CHECK(r.ok && strcmp(r.cfg.dev_name, "K\xC3\xBC" "che") == 0);
+  f.set("name", " 012345678901234567890123 ");   // 24 bytes after the trim
+  r = run(f, homeCfg(), homeScreen());
+  CHECK(r.ok && strlen(r.cfg.dev_name) == 24);
+
+  TEST("Save: name too long in bytes, control character, not UTF-8 = error, nothing saved");
+  const char* bad[] = {
+    "0123456789012345678901234",
+    "\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9",   // 13 letters, 26 bytes
+    "a\tb", "a\nb", "a\x7f", "a\xFF", "x\xC2\x80",
+  };
+  for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+    f = homeForm();
+    f.set("name", bad[i]).set("lang", "fr");
+    r = run(f, c, homeScreen());
+    CHECK(onlyError(r, "name"));
+    CHECK(strcmp(r.cfg.dev_name, "Hall") == 0 && strcmp(r.screen.lang, "de") == 0);
+  }
+
+  TEST("Save: name also on a bridge box, last in the error list");
+  f = homeForm();
+  f.set("name", "Box").drop("mode").drop("wifi_on");
+  r = run(f, homeCfg(), homeScreen(), false);
+  CHECK(r.ok && strcmp(r.cfg.dev_name, "Box") == 0);
+  f = homeForm();
+  f.set("name", "0123456789012345678901234").set("mqtt_port", "0");
+  r = run(f, homeCfg(), homeScreen());
+  CHECK(!r.ok && r.error_count == 2 && strcmp(r.errors[0], "mqtt_port") == 0 && strcmp(r.errors[1], "name") == 0);
+}
+
 static void testFormErrors() {
   TEST("Errors: several, in page order, no repeats; nothing saved");
   Form f = homeForm();
@@ -1000,6 +1072,7 @@ int main() {
   testFormMqtt();
   testFormTz();
   testFormScreen();
+  testFormName();
   testFormErrors();
   testFormJoinRestart();
   testOwedRestartDue();

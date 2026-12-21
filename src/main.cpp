@@ -28,6 +28,7 @@
 #include "screen/screen_manager.h"
 #include "mqtt/mqtt.h"
 #include "mqtt/main_feed_guard.h"
+#include "mqtt/presence_service.h"
 #include "ota/ota.h"
 #include "portal/portal.h"
 
@@ -78,6 +79,7 @@ comfoair::WiFi *wifi = nullptr;
 comfoair::MQTT *mqtt = nullptr;
 comfoair::OTA *ota = nullptr;
 comfoair::Portal *portal = nullptr;
+comfoair::PresenceService *presence = nullptr;   // list of devices (MQTT), setup page
 comfoair::TimeManager *timeMgr = nullptr;
 comfoair::SensorDataManager *sensorData = nullptr;
 comfoair::FilterDataManager *filterData = nullptr;
@@ -1144,6 +1146,7 @@ void setup() {
   screenMgr = new comfoair::ScreenManager();
   fanData = new comfoair::FanDataManager();
   portal = new comfoair::Portal();
+  presence = new comfoair::PresenceService();
   
   // MQTT if switched on (configSanitize() switches it on in client mode) and a
   // server is set
@@ -1237,7 +1240,7 @@ void setup() {
   wifi->setup();
   Serial.println("");
   // Setup portal: its routes go onto the web server in ota->setup()
-  portal->begin(wifi, mqtt, timeMgr, screenMgr);
+  portal->begin(wifi, mqtt, timeMgr, screenMgr, presence);
   
   // Services do not depend on Wi-Fi at boot: MQTT only stores its settings
   // and subscriptions here (it connects from loop() once the station is
@@ -1245,8 +1248,11 @@ void setup() {
   // the network stack: started from loop().
   {
     // MQTT setup (required in remote client mode, optional otherwise)
+    // List of devices: client id, last will and "<prefix>/devices/+" (before
+    // the first connect); without MQTT only this device is listed
+    if (mqtt) mqtt->setup();
+    presence->setup(mqtt);
     if (mqtt) {
-      mqtt->setup();
       Serial.println("MQTT ready");
       
       // ========================================================================
@@ -1508,6 +1514,7 @@ void loop() {
   if (wifi && wifi->isConnected()) {
     // MQTT loop (critical in remote client mode)
     if (mqtt) mqtt->loop();
+    if (presence) presence->loop();   // this device on <prefix>/devices/<id>
 
     if (comfoair::clientMode()) {
       runFeedGuard();   // re-read the main screen's retained values every 60 s

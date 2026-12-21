@@ -3,10 +3,13 @@
 #include <WiFiClient.h>
 #include <WebServer.h>
 #include <ESPmDNS.h>
+#include <mdns.h>
 #include <Update.h>
 #include <time.h>
 #include "../portal/portal.h"
 #include "update_image.h"
+#include "../wifi/device_name.h"
+#include "../config/config_store.h"
 
 namespace comfoair {
   
@@ -55,6 +58,7 @@ static const char serverIndex[] PROGMEM =
 ".restart-btn:hover { background-color: #ff5252; }"
 "</style></head><body>"
 "<h1>ComfoAir ESP32 - OTA Update & Debug</h1>"
+"<p id='who' style='color:#555'></p>"
 "<p><a href='/setup'>Settings (setup page)</a></p>"
 "<h2>Serial Logs (Last 300 messages)</h2>"
 "<div id='logs'>Loading logs...</div>"
@@ -102,6 +106,14 @@ static const char serverIndex[] PROGMEM =
 "  }"
 "}"
 "refreshLogs();"
+// Which device this is (several on one network: bridge, remote clients)
+"fetch('/api/state', {cache: 'no-store'}).then(function(r) { return r.json(); }).then(function(s) {"
+"  var c = s.c || {}, parts = [c.mode === 'client' ? 'Remote client' : 'Bridge'];"
+"  if (c.name) parts.push(c.name);"
+"  if (s.host) parts.push(s.host);"
+"  document.getElementById('who').textContent = parts.join(' \u00b7 ');"
+"  if (c.name) document.title = c.name + ' - ' + document.title;"
+"}).catch(function() {});"
 "document.getElementById('upload_form').addEventListener('submit', function(e) {"
 "  e.preventDefault();"
 "  var prg = document.getElementById('prg');"
@@ -134,10 +146,55 @@ static const char serverIndex[] PROGMEM =
   static bool update_checked = false;   // the first bytes of the running upload were checked
   static bool update_not_app = false;   // ... and they are not an application image
 
+  // The name of every device before 2.1.0. The bridge still answers it, with
+  // its station address (a delegated mDNS host): old links and bookmarks work.
+  static const char OLD_MDNS_HOST[] = "comfoesp32";
+  static bool mdns_up = false;
+  static uint32_t old_name_ip = 0;          // address the old name answers with, 0 = not delegated
+  static unsigned long old_name_checked = 0;
+  static bool old_name_failed_logged = false;
+
+  // Bridge only, from loop() (OTA::loop()), once a second: the old name
+  // follows the station address. The mDNS calls only queue an action for
+  // the mDNS task (no waiting); remove first, then add with the new address
+  // (an add of a name already delegated is dropped by the mDNS task, so the
+  // address could not change otherwise). A refused call (its queue full) is
+  // tried again a second later; nothing is left allocated by a refusal.
+  static void keepOldName() {
+    if (!mdns_up || clientMode()) return;
+    unsigned long now = millis();
+    if (now - old_name_checked < 1000) return;
+    old_name_checked = now;
+    uint32_t ip = ::WiFi.isConnected() ? (uint32_t)::WiFi.localIP() : 0;
+    if (ip == old_name_ip) return;
+    if (old_name_ip) {
+      if (mdns_delegate_hostname_remove(OLD_MDNS_HOST) != ESP_OK) return;   // again in a second
+      old_name_ip = 0;
+    }
+    if (!ip) return;
+    mdns_ip_addr_t addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.addr.type = ESP_IPADDR_TYPE_V4;
+    addr.addr.u_addr.ip4.addr = ip;   // IPAddress and lwIP: both network byte order
+    addr.next = NULL;
+    esp_err_t err = mdns_delegate_hostname_add(OLD_MDNS_HOST, &addr);
+    if (err == ESP_OK) {
+      old_name_ip = ip;
+      old_name_failed_logged = false;
+      Serial.printf("mDNS: old name %s.local answered with %s\n", OLD_MDNS_HOST, ::WiFi.localIP().toString().c_str());
+    } else if (!old_name_failed_logged) {
+      old_name_failed_logged = true;
+      Serial.printf("mDNS: old name %s.local not set up (error %d), trying again\n", OLD_MDNS_HOST, (int)err);
+    }
+  }
+
   void OTA::setup(Portal* portal) {
     g_portal = portal;
-    /*use mdns for host name resolution*/
-    if (!MDNS.begin("comfoesp32")) { //http://comfoesp32.local
+    // mDNS name: comfosense-bridge.local / comfosense-<code>.local (device_name.h)
+    mdns_up = MDNS.begin(deviceHostName());
+    if (mdns_up) {
+      Serial.printf("mDNS: %s\n", deviceMdnsName());
+    } else {
       Serial.println("Error setting up MDNS responder!");
     }
 
@@ -257,5 +314,6 @@ static const char serverIndex[] PROGMEM =
 
   void OTA::loop() {
     server.handleClient();
+    keepOldName();
   }
 }

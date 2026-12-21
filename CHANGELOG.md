@@ -34,9 +34,34 @@ Log and OTA" in the documentation.
   comfosense-touch.verdet.me" at the bottom of the setup page and of the web
   log page, and the version with the author's name in the start-up log.
 - The web log page links to the setup page's one-press update.
+- **Every device has its own name on the network:** `comfosense-bridge`
+  for the bridge, `comfosense-<code>` for a remote client (`<code>` = the
+  end of its setup Wi-Fi name, in small letters, for example
+  `comfosense-a1b2`). Used for `.local` addresses and in the router's list
+  (was `comfoair-bridge` for every device). The bridge still answers to
+  `comfoesp32.local`; a remote client no longer does.
+- **Card Devices on the setup page** (above Firmware): the bridge and the
+  remote clients that use the same MQTT broker and topic prefix, with mode,
+  board, firmware version, network name and a link "Open" to each one's
+  page; "Version <version> is available" next to an older one. Shown while
+  MQTT is connected and another device is known. Each device publishes a
+  retained `<prefix>/devices/<code>` (JSON: name, role, board, firmware,
+  address, network name), emptied when it leaves (restart from the setup
+  page, or by the broker as its last will). See "MQTT commands" in the
+  documentation.
+- **Name (optional)** under Device on the setup page, for example Living
+  room (at most 24 bytes, no restart): shown in the browser tab, at the top
+  of the setup page, on the web log page and in the card Devices of the other
+  devices. Removed by "Erase all settings".
+- The browser tab of the setup page shows the device's name, or Bridge /
+  Remote client; the web log page shows mode, name and network name under
+  its title.
 
 ### Changed
 - The setup page may now be up to 24 KB of gzip in flash (was 20 KB).
+- The device connects to MQTT with a fixed client id
+  (`comfosense-<MAC address>`, was a random one at every connection), so the
+  broker replaces the old session of a device that restarted at once.
 
 ## [2.0.0] - 2026-12-21
 

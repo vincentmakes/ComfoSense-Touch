@@ -5,7 +5,8 @@
 //
 // stdin, one case per line:  <scenario> TAB <prefix or -> TAB <urlencoded body>
 // scenario: first | home | box (the device states of mock_device.mjs)
-// stdout, one JSON line per case: {"ok":..,"errors":[..],"restart":..,"join":..}
+// stdout, one JSON line per case: {"ok":..,"errors":[..],"restart":..,"join":..,"name":..}
+// (name: the stored name after the save, the old one when it was refused)
 
 #include <cstdio>
 #include <cstring>
@@ -93,7 +94,7 @@ int main() {
     JsonWriter w(buf, sizeof(buf));
     w.beginObject().flag("ok", r.ok).key("errors").beginArray();
     for (int i = 0; i < r.error_count; i++) w.str(r.errors[i]);
-    w.endArray().flag("restart", r.answer_restart).flag("join", r.answer_join).endObject();
+    w.endArray().flag("restart", r.answer_restart).flag("join", r.answer_join).field("name", r.cfg.dev_name).endObject();
     printf("%s\n", w.c_str());
   }
   return 0;

@@ -24,6 +24,7 @@ static const char* KEY_FILTER_DAYS = "filt_days";
 static const char* KEY_NTM_PERM = "ntm_perm";
 static const char* KEY_NTM_WAKE = "ntm_wake_s";
 static const char* KEY_DIM_ON = "dim_on";
+static const char* KEY_DEV_NAME = "dev_name";    // optional name of the device (setup page)
 
 // Not in ALL_KEYS: kept by configErase() (the password printed or noted
 // for the device stays the same)
@@ -32,7 +33,7 @@ static const char* KEY_AP_PASS = "ap_pass";
 static const char* const ALL_KEYS[] = {
   KEY_CFG_OK, KEY_WIFI_ON, KEY_WIFI_SSID, KEY_WIFI_PASS, KEY_MODE, KEY_MQTT_ON,
   KEY_MQTT_HOST, KEY_MQTT_PORT, KEY_MQTT_USER, KEY_MQTT_PASS, KEY_MQTT_PREFIX,
-  KEY_TZ, KEY_FILTER_DAYS, KEY_NTM_PERM, KEY_NTM_WAKE, KEY_DIM_ON,
+  KEY_TZ, KEY_FILTER_DAYS, KEY_NTM_PERM, KEY_NTM_WAKE, KEY_DIM_ON, KEY_DEV_NAME,
 };
 
 static DeviceConfig g_config;
@@ -142,6 +143,7 @@ void configLoad(bool has_display) {
     if (readBool(prefs, KEY_NTM_PERM, c.ntm_permanent)) stored++;
     if (readUShort(prefs, KEY_NTM_WAKE, c.ntm_wake_s)) stored++;
     if (readBool(prefs, KEY_DIM_ON, c.dim_on)) stored++;
+    if (readString(prefs, KEY_DEV_NAME, c.dev_name, sizeof(c.dev_name))) stored++;
     prefs.end();
   } else {
     Serial.println("[CFG] Could not open NVS - using the build's settings");
@@ -215,6 +217,7 @@ bool configSave(const DeviceConfig& cfg) {
   ok &= saveBool(prefs, KEY_NTM_PERM, c.ntm_permanent, o.ntm_permanent);
   ok &= saveUShort(prefs, KEY_NTM_WAKE, c.ntm_wake_s, o.ntm_wake_s);
   ok &= saveBool(prefs, KEY_DIM_ON, c.dim_on, o.dim_on);
+  ok &= saveString(prefs, KEY_DEV_NAME, c.dev_name, o.dev_name);
   // Last: a save cut short by a failed write leaves the device unconfigured
   if (ok && !g_cfg_ok_stored) {
     ok = prefs.putBool(KEY_CFG_OK, true) == 1;

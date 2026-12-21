@@ -19,6 +19,9 @@
 // the file's esp_app_desc_t version field, offset 48: a test's convention, the
 // real device reports FIRMWARE_VERSION of the new firmware, and a release's
 // file holds the IDF text there), update_ms (delay before the answer to /update).
+// id (the device's code, default "a1b2"), others (the other devices GET /api/devices
+// lists: [{id, name, role, rev, fw, ip, host}], default none, shown while mqtt_ok),
+// dev_name (the stored device name), mode ("client": a remote client).
 // A join fails when the Wi-Fi password starts with "wrong".
 import http from "node:http";
 import fs from "node:fs";
@@ -44,14 +47,14 @@ function defaults(screen) {
     wifi_on: true, ssid: "", wifi_pass: "", mode: "bridge", mqtt_on: true, mqtt_host: "", mqtt_port: 1883,
     mqtt_user: "", mqtt_pass: "", mqtt_prefix: "comfoair", tz: "CET-1CEST,M3.5.0,M10.5.0/3", lang: "en",
     dim_on: screen, brightness: 60, night_on: false, night_start: 1320, night_end: 360, night_always: false,
-    wake_s: 30, filter_days: 21,
+    wake_s: 30, filter_days: 21, name: "",
   };
 }
 
 function scenario(name, opts) {
   const s = {
     name, opts: Object.assign({ join_ms: 1500, scan_ms: 1200, restart_ms: 2000, nets: NETS, reject: [] }, opts || {}),
-    fw: (opts && opts.fw) || "2.0.0", screen: name !== "box", rev: name === "box" ? "" : "Rev 4", configured: false, ap: true,
+    fw: (opts && opts.fw) || "2.0.0", id: (opts && opts.id) || "a1b2", screen: name !== "box", rev: name === "box" ? "" : "Rev 4", configured: false, ap: true,
     wifi_joined: false, ip: "", rssi: 0, mqtt_ok: false, time: "unit", c: defaults(name !== "box"),
     scanUntil: 0, scanned: false, join: null, downUntil: 0, down: false, restarts: 0, erased: 0, owed: false, updates: [],
   };
@@ -65,6 +68,8 @@ function scenario(name, opts) {
     if (opts && opts.prefix) s.c.mqtt_prefix = opts.prefix;
     if (opts && opts.state) Object.assign(s, opts.state);
   }
+  if (opts && typeof opts.dev_name === "string") s.c.name = opts.dev_name;   // the stored device name
+  if (opts && opts.mode) s.c.mode = opts.mode;
   return s;
 }
 
@@ -74,7 +79,7 @@ function scenario(name, opts) {
 // if valid, else the old value is kept, never an error. Lengths in bytes.
 const FIELDS = ["wifi_on", "ssid", "wifi_pass", "mode", "mqtt_on", "mqtt_host", "mqtt_port", "mqtt_user", "mqtt_pass",
                 "mqtt_prefix", "tz", "lang", "dim_on", "brightness", "night_on", "night_start", "night_end", "night_always",
-                "wake_s", "filter_days"];
+                "wake_s", "filter_days", "name"];
 const intIn = (v, lo, hi) => /^\d{1,7}$/.test(v) && Number(v) >= lo && Number(v) <= hi;
 const bytes = (v) => Buffer.byteLength(v, "utf8");
 const ascii = (v, max) => new RegExp(`^[!-~]{1,${max}}$`).test(v);
@@ -149,6 +154,11 @@ function applyForm(s, f) {
     c.wake_s = whole("wake_s", 5, 3600, c.wake_s, night);
     c.filter_days = whole("filter_days", 0, 365, c.filter_days, true);
   }
+  // Name: spaces at both ends removed, at most 24 bytes, no control characters
+  if (has("name")) {
+    const n = f.name.replace(/^ +| +$/g, "");
+    if (bytes(n) <= 24 && !/[\u0000-\u001f\u007f-\u009f]/.test(n)) c.name = n; else e.add("name");
+  }
   for (const k of s.opts.reject) e.add(k);
   const errors = FIELDS.filter((k) => e.has(k));
   // restart: what the device reads only at boot (configNeedsRestart())
@@ -186,13 +196,21 @@ function uploadedFile(raw, type) {
   return null;
 }
 
+// mDNS name: fixed at boot (a mode change restarts)
+const hostOf = (s) => (s.c.mode === "client" ? `comfosense-${s.id}.local` : "comfosense-bridge.local");
+function selfDevice(s) {
+  return { id: s.id, name: s.c.name, role: s.c.mode === "client" ? "client" : "bridge", rev: s.rev, fw: s.fw,
+           ip: s.wifi_joined ? s.ip : "", host: hostOf(s) };
+}
+
 function publicState(s) {
   const c = Object.assign({}, s.c);
   c.wifi_pass_set = c.wifi_pass !== ""; c.mqtt_pass_set = c.mqtt_pass !== "";
   delete c.wifi_pass; delete c.mqtt_pass;
   for (const k of ["night_start", "night_end", "brightness", "wake_s", "filter_days", "mqtt_port"]) c[k] = Number(c[k]);
   return { fw: s.fw, screen: s.screen, rev: s.rev, configured: s.configured, ap: s.ap, wifi_joined: s.wifi_joined,
-           ip: s.wifi_joined ? s.ip : "", rssi: s.wifi_joined ? s.rssi : 0, mqtt_ok: s.mqtt_ok, time: s.time, c };
+           ip: s.wifi_joined ? s.ip : "", rssi: s.wifi_joined ? s.rssi : 0, mqtt_ok: s.mqtt_ok, time: s.time,
+           host: hostOf(s), id: s.id, c };
 }
 
 export function startMock({ port = 0, name = "first", opts = {}, quiet = true } = {}) {
@@ -255,9 +273,9 @@ export function startMock({ port = 0, name = "first", opts = {}, quiet = true } 
       if (down === "hang") { hanging.add(req.socket); req.socket.on("close", () => hanging.delete(req.socket)); return; }
 
       // Host rule of the device (portalHostAllowed()), checked here for /update only:
-      // its station address, its setup Wi-Fi address, comfoesp32.local, with or
+      // its station address, its setup Wi-Fi address, its own mDNS name, comfoesp32.local, with or
       // without :80; for the stand-in also the address it listens on
-      if (p === "/update" && ![`127.0.0.1:${port0()}`, ...[s.ip, "192.168.4.1", "comfoesp32.local"].filter(Boolean).flatMap((h) => [h, h + ":80"])]
+      if (p === "/update" && ![`127.0.0.1:${port0()}`, ...[s.ip, "192.168.4.1", "comfoesp32.local", hostOf(s)].filter(Boolean).flatMap((h) => [h, h + ":80"])]
             .includes(req.headers.host || "")) {
         res.writeHead(403, { "Content-Type": "text/plain" }); return res.end("Forbidden");
       }
@@ -278,6 +296,8 @@ export function startMock({ port = 0, name = "first", opts = {}, quiet = true } 
         return res.end("<!DOCTYPE html><title>Web log</title><h1 id=\"weblog\">Web log</h1>");
       }
       if (req.method === "GET" && p === "/api/state") return send(res, 200, publicState(s));
+      // The others only while MQTT is connected (the device's rule)
+      if (req.method === "GET" && p === "/api/devices") return send(res, 200, { self: selfDevice(s), others: s.mqtt_ok ? (s.opts.others || []) : [] });
       if (p === "/api/scan" && req.method === "POST") {
         // No scan during a join test (the device refuses it: empty list)
         const joining = s.join && Date.now() < s.join.until;

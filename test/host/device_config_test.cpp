@@ -396,6 +396,43 @@ int main() {
     b = a; b.filter_warn_days = 30; CHECK(!configNeedsRestart(a, b));
     b = a; b.ntm_permanent = !a.ntm_permanent; CHECK(!configNeedsRestart(a, b));
     b = a; b.ntm_wake_s = 60; CHECK(!configNeedsRestart(a, b));
+    b = a; configCopy(b.dev_name, sizeof(b.dev_name), "Living room"); CHECK(!configNeedsRestart(a, b));
+  }
+
+  TEST("Device name: empty by default, 24 bytes of UTF-8, no control character, no space at an end");
+  {
+    DeviceConfig c = sane();
+    CHECK(c.dev_name[0] == '\0');
+    CHECK(validDeviceName(""));
+    CHECK(validDeviceName("Living room"));
+    CHECK(validDeviceName("K\xC3\xBC" "che"));                       // Küche
+    CHECK(validDeviceName("\xF0\x9F\x8F\xA0 Home"));                // emoji, 4 bytes
+    CHECK(validDeviceName("<img src=x onerror=1>"));               // text: the page shows it as text
+    CHECK(validDeviceName("012345678901234567890123"));            // 24 bytes
+    CHECK(!validDeviceName("0123456789012345678901234"));          // 25 bytes
+    CHECK(validDeviceName("\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9"));   // 12 x é = 24 bytes
+    CHECK(!validDeviceName("\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9" "a"));   // 25 bytes, 13 letters
+    CHECK(!validDeviceName("a\tb"));
+    CHECK(!validDeviceName("a\nb"));
+    CHECK(!validDeviceName("a\x7f"));
+    CHECK(!validDeviceName("a\xC2\x85"));                          // C1 control
+    CHECK(validDeviceName("a\xC2\xA0" "b"));                       // no-break space is a letter here
+    CHECK(!validDeviceName("a\xFF"));                               // not UTF-8
+    CHECK(!validDeviceName("a\xC3"));                               // cut
+    CHECK(!validDeviceName(" a"));
+    CHECK(!validDeviceName("a "));
+    CHECK(!validDeviceName(NULL));
+
+    TEST("Device name: sanitize empties a stored name that breaks the rule");
+    configCopy(c.dev_name, sizeof(c.dev_name), "a\x01");
+    configSanitize(c, true);
+    CHECK(c.dev_name[0] == '\0');
+    configCopy(c.dev_name, sizeof(c.dev_name), "Kitchen");
+    configSanitize(c, true);
+    CHECK(strcmp(c.dev_name, "Kitchen") == 0);
+    memset(c.dev_name, 'x', sizeof(c.dev_name));                   // not terminated
+    configSanitize(c, true);
+    CHECK(strlen(c.dev_name) == 24);
   }
 
   printf("\n%d checks, %d failures\n", checks, failures);

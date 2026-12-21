@@ -10,7 +10,7 @@ Adding the following includes in a cpp file allows any serial output coming out 
 There's also an added feature to remotely soft reset the device.
 
 !!! note "Since 2.0.0"
-    On the home network the page is at `http://<IP of the device>/` (or `http://comfoesp32.local/`), with a link to the setup page (see [First Start and Setup Portal](../getting-started/first-start.md#reaching-the-page-later)). On the device's setup Wi-Fi that address opens the setup page; the web log and update page is then reached with the setup page's link "Web log and firmware update" under Device. The page no longer loads anything from the internet, so it also works on the setup Wi-Fi, and the log is shown as plain text. The device restarts only after an update that was written completely. With Wi-Fi switched off there is no web log and no update over Wi-Fi. The device has no login: whoever is on the network can open these pages, as before.
+    On the home network the page is at `http://<IP of the device>/` (or `http://comfoesp32.local/`; since 2.1.0 that name is the bridge only), with a link to the setup page (see [First Start and Setup Portal](../getting-started/first-start.md#reaching-the-page-later)). On the device's setup Wi-Fi that address opens the setup page; the web log and update page is then reached with the setup page's link "Web log and firmware update" under Device. The page no longer loads anything from the internet, so it also works on the setup Wi-Fi, and the log is shown as plain text. The device restarts only after an update that was written completely. With Wi-Fi switched off there is no web log and no update over Wi-Fi. The device has no login: whoever is on the network can open these pages, as before.
 
 !!! note "The update file"
     Every [release on GitHub](https://github.com/vincentmakes/ComfoSense-Touch/releases) has a file `comfosense-touch-<version>-update.bin` for this page. The settings saved on the device are kept. A device that got its settings (Wi-Fi, MQTT, bridge or remote client, time zone) from a `secrets.h` file asks for them once after an update with this file (it opens its setup Wi-Fi): they were part of its old firmware. The file ending in `-factory.bin` is not for this page and is refused by it: it is the whole flash image for a new board ([install page](https://comfosense-touch.verdet.me/install/)).
@@ -19,7 +19,9 @@ There's also an added feature to remotely soft reset the device.
 
 ## Update with one press (setup page)
 
-Since 2.1.0 the device's setup page updates it with one press. Open it on the home network: `http://comfoesp32.local/setup`, or the IP address shown on the SETTINGS page of the touch display (DEVICE panel) followed by `/setup` (for example `http://192.168.1.42/setup`). The web log page has a link "Update with one press (setup page)" under Firmware Update.
+Since 2.1.0 the device's setup page updates it with one press. Open it on the home network: `http://comfosense-bridge.local/setup` for the bridge, or the IP address shown on the SETTINGS page of the touch display (DEVICE panel) followed by `/setup` (for example `http://192.168.1.42/setup`). The web log page has a link "Update with one press (setup page)" under Firmware Update.
+
+With several devices: the bridge is at `http://comfosense-bridge.local/setup`, a remote client at `http://comfosense-<code>.local/setup` (the code is the end of its setup Wi-Fi name, in small letters). The card Devices of any device's setup page lists the others with a link "Open", and shows which ones have an older version. The web log page shows, under its title, the mode, the name and the network name of the device (for example "Remote client · Living room · comfosense-a1b2.local"). See [Reaching the page later](../getting-started/first-start.md#reaching-the-page-later).
 
 ![The Firmware card of the setup page: a new version is available](../images/portal-firmware.png){ width="260" }
 

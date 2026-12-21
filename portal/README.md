@@ -59,8 +59,10 @@ UTF-8, `Cache-Control: no-store`. Every `POST` carries the header
 `X-Requested-With: ComfoSense`; without it the device answers 403.
 Every `/api/…` request, every `POST` (also `/restart` and `/update` of the
 web log page) and `GET /logs` need a `Host` that is the device's station
-address, its setup Wi-Fi address or `comfoesp32.local` (with or without
-`:80`); any other `Host` gets 403. Exception, a `GET` under another `Host`:
+address, its setup Wi-Fi address, its own mDNS name (`comfosense-bridge.local`
+or `comfosense-<id>.local`, see `host` below) or `comfoesp32.local` (with or
+without `:80`; since 2.1.0 only the bridge answers mDNS for that old name);
+any other `Host` gets 403. Exception, a `GET` under another `Host`:
 `/setup` → 302 to `http://<the address it was reached on>/setup`, `/` → 302
 to `http://<address>/` (to `/setup` while the setup Wi-Fi is open); any other
 path → 302 to `/setup` while the setup Wi-Fi is open (phones' captive portal
@@ -72,10 +74,11 @@ network is unchanged.
 | Request | Answer |
 | --- | --- |
 | `GET /setup` | The page (`Content-Encoding: gzip`). |
-| `GET /api/state` | `{"fw","screen","rev","configured","ap","wifi_joined","ip","rssi","mqtt_ok","time","c":{…}}`. `rev`: `"Rev 3"` or `"Rev 4"` (the touch board), `""` for a bridge box (`screen` false). `ap` true = reached over the setup Wi-Fi. `time`: `net`, `unit` or `none`. `ip` "" and `rssi` 0 while not joined. `c`: `wifi_on`, `ssid`, `wifi_pass_set`, `mode` (`bridge` / `client`), `mqtt_on`, `mqtt_host`, `mqtt_port`, `mqtt_user`, `mqtt_pass_set`, `mqtt_prefix`, `tz`, `lang`, `dim_on`, `brightness`, `night_on`, `night_start`, `night_end`, `night_always`, `wake_s`, `filter_days`. Never a password. |
+| `GET /api/state` | `{"fw","screen","rev","configured","ap","wifi_joined","ip","rssi","mqtt_ok","time","host","id","c":{…}}`. `host`: the own mDNS name (`comfosense-bridge.local`, `comfosense-a1b2.local`), `id`: the 4 lower-case hex digits of the last two MAC bytes (the end of the setup Wi-Fi name). `rev`: `"Rev 3"` or `"Rev 4"` (the touch board), `""` for a bridge box (`screen` false). `ap` true = reached over the setup Wi-Fi. `time`: `net`, `unit` or `none`. `ip` "" and `rssi` 0 while not joined. `c`: `wifi_on`, `ssid`, `wifi_pass_set`, `mode` (`bridge` / `client`), `mqtt_on`, `mqtt_host`, `mqtt_port`, `mqtt_user`, `mqtt_pass_set`, `mqtt_prefix`, `tz`, `lang`, `dim_on`, `brightness`, `night_on`, `night_start`, `night_end`, `night_always`, `wake_s`, `filter_days`, `name` (the optional device name, "" when none). Never a password. |
 | `POST /api/scan` | `{"ok":true}`, starts a Wi-Fi scan. During a join test none is started (it could break the test): `GET /api/scan` then gives an empty list. |
 | `GET /api/scan` | `{"scanning":true}` while it runs, then `{"scanning":false,"nets":[["MyHome",-52,true],…]}` (name, dBm, needs a password), strongest first, no duplicates. |
-| `POST /api/save` | Form body (`application/x-www-form-urlencoded`): `wifi_on`, `ssid`, `wifi_pass`, `mode`, `mqtt_on`, `mqtt_host`, `mqtt_port`, `mqtt_user`, `mqtt_pass`, `mqtt_prefix`, `tz`, `lang`, `dim_on`, `brightness`, `night_on`, `night_start`, `night_end`, `night_always`, `wake_s`, `filter_days` (switches `0` / `1`, times in minutes of the day). A bridge box sends no `wifi_on`, `mode` or screen fields. Answer 200 `{"ok":true,"restart":false,"join":true}` or 400 `{"ok":false,"errors":["mqtt_host",…]}`. |
+| `POST /api/save` | Form body (`application/x-www-form-urlencoded`): `wifi_on`, `ssid`, `wifi_pass`, `mode`, `mqtt_on`, `mqtt_host`, `mqtt_port`, `mqtt_user`, `mqtt_pass`, `mqtt_prefix`, `tz`, `lang`, `dim_on`, `brightness`, `night_on`, `night_start`, `night_end`, `night_always`, `wake_s`, `filter_days`, `name` (switches `0` / `1`, times in minutes of the day). A bridge box sends no `wifi_on`, `mode` or screen fields (it sends `name`). `name`: spaces at both ends are removed, then at most 24 bytes of UTF-8, no control character (C0, DEL, C1), empty = no name; else the error `name`. Needs no restart. Answer 200 `{"ok":true,"restart":false,"join":true}` or 400 `{"ok":false,"errors":["mqtt_host",…]}`. |
+| `GET /api/devices` | `{"self":{"id","name","role","rev","fw","ip","host"},"others":[{…},…]}` (same fields; `role` `bridge` / `client`). `others`: the other devices on the same MQTT broker and topic prefix, at most 8, in the order they were first seen; empty while MQTT is not connected. |
 | `GET /api/join` | `{"state":"trying"}`, `{"state":"ok","ip":"192.168.1.42"}`, `{"state":"failed"}`, or `{"state":"idle"}` (no join test since the start). |
 | `POST /api/restart` | `{"ok":true}`, then the device restarts. |
 | `POST /api/erase` | `{"ok":true}`, erases the settings and restarts. |
@@ -118,6 +121,36 @@ What the page does:
   The owner's rule: this credit line stays; `scripts/ci/repo_checks.sh`
   fails without his name in `web/index.html` and in `src/ota/ota.cpp`.
 
+## Devices card
+
+Section `sec-devs`, above Firmware, hidden while `others` of `/api/devices`
+is empty. `GET /api/devices` once at the start and every 15 s, skipped while
+the page is hidden or an update runs (a failed poll keeps the list). Rows:
+"This device" first (chip, no link), then the others. Each row: the name, or
+the mode when none; then mode (when there is a name), board (`Touch display
+Rev N` / `Bridge box`) and `Firmware <fw>`; the `host` of another device in
+small text; "Version x.y.z is available." when the site's version (Firmware
+card) is newer than its `fw`. Another device gets a link "Open" to
+`http://<ip>/setup` (same tab) only when `ip` is a dotted quad. Every value
+of another device is set with `textContent`, never as HTML. No update
+button for another device (it is updated from its own page).
+
+Where the list comes from (firmware, `src/mqtt/presence.h`,
+`presence_service.cpp`): every device publishes retained
+`<prefix>/devices/<id>` with `{"name","role","rev","fw","ip","host"}` (at
+most 240 bytes) after every MQTT connection and when a value changes; the
+last will (retained, empty) and an empty retained publish before a restart
+from the setup page or `/update` remove it. Each device subscribes to
+`<prefix>/devices/+` (quiet, not logged) and keeps a valid entry (`id` 4
+lower-case hex digits, own one ignored, all of `role`, `fw`, `ip`, `host`
+present and valid; a bad message keeps the old entry; an empty one removes
+it); entries not heard again within 5 s of a new connection are dropped.
+
+The tab title is `<name> · ComfoSense Touch`, or `<mode> · ComfoSense
+Touch` without a name; the line under the title starts with the name. The
+Firmware card's "not on the setup Wi-Fi" rule accepts `ip`, `host` and
+`comfoesp32.local` as the home network address.
+
 ## Firmware card
 
 Section `sec-fw`, above Device: "Installed: <fw of /api/state>", one status
@@ -131,7 +164,7 @@ and has no route for this: the browser downloads and hands the file to
   marketing site serves these files with `Access-Control-Allow-Origin: *`).
 - Looks once, after the first `/api/state`: `GET FW_SITE + "firmware.json"`,
   `cache: "no-store"`, 8 s timeout. Not on the setup Wi-Fi: `ap` true and
-  `location.hostname` neither `ip` nor `comfoesp32.local` = no request, the
+  `location.hostname` neither `ip`, nor `host`, nor `comfoesp32.local` = no request, the
   card says to open the page on the home Wi-Fi.
 - `firmware.json` is used only when `version` matches `^\d+\.\d+\.\d+$`,
   `chip` is `"ESP32-S3"`, `update.file` matches `^[A-Za-z0-9._-]+\.bin$` (a

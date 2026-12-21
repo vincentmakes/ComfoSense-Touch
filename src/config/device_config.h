@@ -28,6 +28,7 @@ struct DeviceConfig {
   bool ntm_permanent;
   uint16_t ntm_wake_s;
   bool dim_on;
+  char dev_name[25];        // optional name of this device ("" = none), UTF-8, at most 24 bytes
 };
 
 // Compile-time values handed to configFromDefaults()
@@ -54,6 +55,7 @@ static const uint16_t CONFIG_DEFAULT_PORT = 1883;
 static const uint16_t CONFIG_WAKE_MIN_S = 5;
 static const uint16_t CONFIG_WAKE_MAX_S = 3600;
 static const uint16_t CONFIG_FILTER_DAYS_MAX = 365;
+static const size_t CONFIG_NAME_MAX = 24;   // bytes of the device name
 
 // Copies src (NULL = "") into dst and always terminates it. False when src
 // had to be cut.
@@ -110,6 +112,47 @@ inline bool validHost(const char* s) {
   return true;
 }
 
+// Length of the valid UTF-8 sequence at s (1-4), 0 when the bytes there are
+// not one (stray continuation byte, overlong form, surrogate, above
+// U+10FFFF, cut short). s[0] must not be 0.
+inline size_t configUtf8Length(const unsigned char* s) {
+  unsigned char c = s[0];
+  if (c < 0x80) return 1;
+  size_t n;
+  uint32_t cp;
+  if (c >= 0xC2 && c <= 0xDF) { n = 2; cp = c & 0x1F; }
+  else if (c >= 0xE0 && c <= 0xEF) { n = 3; cp = c & 0x0F; }
+  else if (c >= 0xF0 && c <= 0xF4) { n = 4; cp = c & 0x07; }
+  else return 0;
+  for (size_t i = 1; i < n; i++) {
+    if ((s[i] & 0xC0) != 0x80) return 0;   // also stops at the terminator
+    cp = (cp << 6) | (s[i] & 0x3F);
+  }
+  if (n == 3 && cp < 0x800) return 0;                 // overlong
+  if (n == 3 && cp >= 0xD800 && cp <= 0xDFFF) return 0;  // surrogate
+  if (n == 4 && (cp < 0x10000 || cp > 0x10FFFF)) return 0;
+  return n;
+}
+
+// Name of the device (setup page, list of devices): empty, or at most 24
+// bytes of valid UTF-8 without control characters (C0, DEL, C1) and without
+// a space at either end (applyForm() removes those first)
+inline bool validDeviceName(const char* s) {
+  if (!s) return false;
+  size_t len = strlen(s);
+  if (len == 0) return true;
+  if (len > CONFIG_NAME_MAX || s[0] == ' ' || s[len - 1] == ' ') return false;
+  const unsigned char* p = (const unsigned char*)s;
+  while (*p) {
+    size_t n = configUtf8Length(p);
+    if (n == 0) return false;
+    if (n == 1 && (*p < 0x20 || *p == 0x7F)) return false;
+    if (n == 2 && p[0] == 0xC2 && p[1] < 0xA0) return false;   // U+0080-U+009F
+    p += n;
+  }
+  return true;
+}
+
 inline bool validPort(long port) { return port >= 1 && port <= 65535; }
 
 // 1-32 printable ASCII characters except the MQTT wildcards '+' and '#'.
@@ -162,6 +205,8 @@ inline void configSanitize(DeviceConfig& c, bool has_display) {
   c.mqtt_pass[sizeof(c.mqtt_pass) - 1] = '\0';
   c.mqtt_prefix[sizeof(c.mqtt_prefix) - 1] = '\0';
   c.tz[sizeof(c.tz) - 1] = '\0';
+  c.dev_name[sizeof(c.dev_name) - 1] = '\0';
+  if (!validDeviceName(c.dev_name)) c.dev_name[0] = '\0';
 
   // A host with spaces or control characters cannot be resolved: none
   if (c.mqtt_host[0] && !validHost(c.mqtt_host)) c.mqtt_host[0] = '\0';
