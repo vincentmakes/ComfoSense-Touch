@@ -17,6 +17,12 @@ The screen pictures are loaded by a computed path ('screens/' + page + '-'
 and every assets/screens/<page>-<lang>.png must exist. An og:image or
 twitter:image address on the page's own canonical host must point to a
 file in the site.
+The device demo (js/sim.js) needs assets/sim/sim.json: it must parse, every
+atlas it names must be a PNG file in assets/sim/ (one for "common" and one
+per language), its langs must equal LANGS of js/devices.js, every piece
+rectangle [sx, sy, w, h, dx, dy] must lie inside its atlas picture (size
+read from the PNG header) and inside the 480 x 480 screen, and hit must have
+a table for every page of PAGES.
 Also fails when the page would load something from another host: a script,
 stylesheet, preload, preconnect, image or frame with an absolute address in
 index.html, or a url() / @import to another host in the CSS (links to other
@@ -27,6 +33,7 @@ Passes with a one-line summary. Python 3, standard library only.
 import json
 import os
 import re
+import struct
 import sys
 from html.parser import HTMLParser
 from urllib.parse import unquote, urlsplit
@@ -34,6 +41,8 @@ from urllib.parse import unquote, urlsplit
 JS_PATH = re.compile(r"""(['"`])((?:\.{1,2}/|/)?[A-Za-z0-9_\-./%]+\.(?:js|json|png|svg|jpg|webp))\1""")
 CSS_URL = re.compile(r"""url\(\s*(['"]?)([^'")]+)\1\s*\)""")
 CSS_IMPORT = re.compile(r"""@import\s+(['"])([^'"]+)\1""")
+PNG_SIGNATURE = b'\x89PNG\r\n\x1a\n'
+SIM_SCREEN = 480  # the device demo's screen, 480 x 480 pixels
 
 
 def is_local(ref):
@@ -103,6 +112,108 @@ class RefParser(HTMLParser):
     def handle_data(self, data):
         if self.lasttag == 'style':
             self.inline_css.append((self.getpos()[0], data))
+
+
+def png_size(path):
+    """(width, height) from a PNG file's IHDR header, or None."""
+    try:
+        with open(path, 'rb') as fh:
+            head = fh.read(24)
+    except OSError:
+        return None
+    if len(head) < 24 or head[:8] != PNG_SIGNATURE or head[12:16] != b'IHDR':
+        return None
+    return struct.unpack('>II', head[16:24])
+
+
+def check_sim(site, arrays, problems):
+    """Checks assets/sim/sim.json, the manifest of the device demo (js/sim.js).
+
+    Fails when it is missing or does not parse, when an atlas it names is
+    missing or not a PNG, when its langs differ from LANGS of js/devices.js,
+    when a piece [sx, sy, w, h, dx, dy] lies outside its atlas picture or
+    outside the screen, or when hit lacks a page of PAGES.
+    Returns the number of piece rectangles checked."""
+    rel = 'assets/sim/sim.json'
+    path = os.path.join(site, rel)
+    if not os.path.isfile(path):
+        problems.append(f'{rel}: missing (manifest of the device demo, js/sim.js)')
+        return 0
+    try:
+        with open(path, encoding='utf-8') as fh:
+            sim = json.load(fh)
+    except (ValueError, UnicodeDecodeError) as exc:
+        problems.append(f'{rel}: not valid JSON ({exc})')
+        return 0
+    if not isinstance(sim, dict):
+        problems.append(f'{rel}: not a JSON object')
+        return 0
+
+    langs = sim.get('langs')
+    if arrays.get('LANGS') and langs != arrays['LANGS']:
+        problems.append(f'{rel}: langs {langs} differ from LANGS {arrays["LANGS"]} of js/devices.js')
+    if not isinstance(langs, list):
+        langs = []
+
+    # Atlas sizes; "common" serves pieces.common, every language pieces.lang
+    atlases = sim.get('atlases')
+    if not isinstance(atlases, dict) or not atlases:
+        problems.append(f'{rel}: "atlases" missing or empty')
+        atlases = {}
+    sizes = {}
+    for key, name in sorted(atlases.items()):
+        atlas_rel = f'assets/sim/{name}'
+        atlas = os.path.normpath(os.path.join(site, 'assets', 'sim', str(name)))
+        if not os.path.isfile(atlas):
+            problems.append(f'{rel}: missing atlas {atlas_rel} (atlases.{key})')
+            continue
+        size = png_size(atlas)
+        if size is None:
+            problems.append(f'{rel}: atlas {atlas_rel} (atlases.{key}) is not a PNG file')
+            continue
+        sizes[key] = size
+    for key in ['common'] + langs:
+        if key not in atlases:
+            problems.append(f'{rel}: no atlas for "{key}" in atlases')
+
+    # Piece rectangles: inside their atlas picture and inside the screen
+    count = 0
+    tables = sim.get('pieces')
+    if not isinstance(tables, dict):
+        problems.append(f'{rel}: "pieces" missing')
+        tables = {}
+    for table, atlas_keys in (('common', ['common']), ('lang', langs)):
+        entries = tables.get(table)
+        if not isinstance(entries, dict):
+            problems.append(f'{rel}: pieces.{table} missing')
+            continue
+        for key, r in sorted(entries.items()):
+            count += 1
+            where = f'{rel}: piece {table}.{key} {r}'
+            if (not isinstance(r, list) or len(r) != 6
+                    or not all(isinstance(v, int) and not isinstance(v, bool) for v in r)):
+                problems.append(f'{where} is not [sx, sy, w, h, dx, dy] (six integers)')
+                continue
+            sx, sy, w, h, dx, dy = r
+            if w <= 0 or h <= 0:
+                problems.append(f'{where} is empty')
+                continue
+            if dx < 0 or dy < 0 or dx + w > SIM_SCREEN or dy + h > SIM_SCREEN:
+                problems.append(f'{where} lies outside the {SIM_SCREEN} x {SIM_SCREEN} screen')
+            outside = [f'{atlases[k]} ({sizes[k][0]} x {sizes[k][1]})' for k in atlas_keys
+                       if k in sizes and (sx < 0 or sy < 0
+                                          or sx + w > sizes[k][0] or sy + h > sizes[k][1])]
+            if outside:
+                problems.append(f'{where} lies outside atlas {", ".join(outside)}')
+
+    # Hit areas: one table per page of js/devices.js
+    hit = sim.get('hit')
+    if not isinstance(hit, dict):
+        hit = {}
+    for page in arrays.get('PAGES', []):
+        if not isinstance(hit.get(page), dict):
+            problems.append(f'{rel}: hit has no page "{page}" (PAGES of js/devices.js)')
+    return count
 
 
 def main(argv):
@@ -254,13 +365,17 @@ def main(argv):
             except (ValueError, UnicodeDecodeError) as exc:
                 problems.append(f'{os.path.relpath(path, site)}: not valid JSON ({exc})')
 
+    # Device demo (js/sim.js): manifest, atlases, piece rectangles, hit areas
+    pieces = check_sim(site, arrays, problems)
+
     if problems:
         print(f'check_site: {len(problems)} problem(s) in {site}:', file=sys.stderr)
         for p in problems:
             print('  ' + p, file=sys.stderr)
         return 1
 
-    print(f'check_site: ok, {checked} local references found, {models} model file(s) parse')
+    print(f'check_site: ok, {checked} local references found, {models} model file(s) parse, '
+          f'{pieces} demo piece(s) fit their atlas and the screen')
     return 0
 
 

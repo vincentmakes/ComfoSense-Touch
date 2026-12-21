@@ -85,6 +85,8 @@ jobs:
         run: bash website/build.sh
       - name: Local files exist, models parse, nothing from another host
         run: python3 website/tools/check_site.py website/_site
+      - name: Rules of the device demo
+        run: node website/tools/test_sim.mjs
 
   firmware:
     name: Firmware build (${{ matrix.mode }})
