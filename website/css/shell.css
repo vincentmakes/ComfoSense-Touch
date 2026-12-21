@@ -424,6 +424,26 @@ html.js .fade-in[data-stagger].visible > * {
   filter: brightness(1.06);
 }
 
+/* Outline variant (Install): same size as .nav-cta, on the dark bar. */
+.nav-cta-outline {
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  color: #ffffff;
+  transition: background-color var(--transition-fast), border-color var(--transition-fast);
+}
+
+.nav-cta-outline:hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: #ffffff;
+  color: #ffffff;
+  filter: none;
+}
+
+.nav-cta-outline[aria-current="page"] {
+  border-color: var(--yellow);
+  color: var(--yellow);
+}
+
 .theme-toggle,
 .nav-toggle {
   display: inline-flex;

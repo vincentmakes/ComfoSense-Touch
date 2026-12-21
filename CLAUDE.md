@@ -52,6 +52,7 @@ pio device monitor         # Serial monitor
 - Colours: screen cyan and yellow; markers orange with white numbers.
 
 ### Install page
+- The top menu of both pages has an "Install" button (`nav-cta nav-cta-outline`, before "Get started"; on the install page marked `aria-current="page"`).
 - `website/install/index.html` (`/install/`), `js/install.js` (module). ESP Web Tools 10.5.2 vendored unchanged in `js/vendor/esp-web-tools-<version>/` (`README.txt`: source, tarball sha256, how to update; `LICENSE`; `THIRD-PARTY-NOTICES.txt`). The folder name carries the version because `/js/vendor/*` is cached immutable; `install.js` names it (`INSTALLER`): change both together.
 - States (`data-install-state`, one shown at a time): default in the HTML (also without JavaScript or without `firmware/manifest.json`): "not on this page at the moment" + "Other ways". Manifest found and Web Serial present (secure context) → the button "Install ComfoSense Touch <version>"; the installer is loaded only then. Manifest found, no Web Serial (or ESP Web Tools sets `install-unsupported`) → the browser sentence. Empty `unsupported` / `not-allowed` slots keep ESP Web Tools' own messages out. With the manifest the update link becomes `comfosense-touch-update.bin (<version>)`, next to the manifest.
 - Manifest without `new_install_prompt_erase`: a browser install always erases the board (decided: the factory image overwrites the settings area anyway). The firmware has no Improv, so the dialog always offers the install.
