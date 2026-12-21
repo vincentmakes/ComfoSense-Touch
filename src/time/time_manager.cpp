@@ -1,25 +1,51 @@
 #include "time_manager.h"
 #include "../comfoair/comfoair.h"
+#include "../wifi/wifi.h"
 #include "../ui/GUI.h"
-#include "../config/build_defaults.h"
 #include "../config/config_store.h"
-#include <WiFi.h>
 #include <time.h>
 #include <sys/time.h>
+#include "esp_sntp.h"
 #include "../board_config.h"  // For hasDisplay()
 
 #include "../serial_logger.h"
-#define Serial LogSerial 
+#define Serial LogSerial
 
 namespace comfoair {
 
+volatile bool TimeManager::sntp_event = false;
+
+static const char* sourceName(timesrc::Source s) {
+    switch (s) {
+        case timesrc::NET: return "internet";
+        case timesrc::UNIT: return "ventilation unit";
+        default: return "none";
+    }
+}
+
+static void formatLocal(time_t t, char* buf, size_t size) {
+    struct tm tm_local;
+    localtime_r(&t, &tm_local);
+    strftime(buf, size, "%Y-%m-%d %H:%M:%S %Z", &tm_local);
+}
+
 TimeManager::TimeManager()
-    : time_synced(false),
+    : comfoair(nullptr),
+      wifi(nullptr),
+      sntp_started(false),
+      ntp_valid(false),
+      prev_sta(false),
+      prev_wifi_on(true),
+      unit_known(false),
+      unit_asked_once(false),
+      unit_answered(false),
+      unit_ask_now(false),
       waiting_for_device_time(false),
-      last_update(0),
-      last_sync_check(0),
-      device_time_request_timestamp(0),
-      comfoair(nullptr) {
+      timeout_logged(false),
+      unit_last_ask(0),
+      last_source(timesrc::NONE),
+      display_due(false),
+      last_update(0) {
 }
 
 void TimeManager::setComfoAir(ComfoAir* comfo_ptr) {
@@ -27,296 +53,217 @@ void TimeManager::setComfoAir(ComfoAir* comfo_ptr) {
     Serial.println("TimeManager: ComfoAir instance linked");
 }
 
+void TimeManager::setWiFi(WiFi* wifi_ptr) {
+    wifi = wifi_ptr;
+}
+
+// SNTP callback (lwIP task): a flag only, read in loop()
+void TimeManager::onSntpSync(struct timeval* tv) {
+    (void)tv;
+    sntp_event = true;
+}
+
+bool TimeManager::bridge() {
+    return !clientMode() && comfoair != nullptr;
+}
+
+bool TimeManager::wifiOn() {
+    return wifi ? wifi->isEnabled() : config().wifi_on;
+}
+
 void TimeManager::setup() {
-    Serial.println("TimeManager: Starting NTP sync...");
-    syncTime();
+    // Time zone at boot, so a clock from the unit shows local time too
+    setenv("TZ", config().tz, 1);
+    tzset();
+    prev_wifi_on = wifiOn();
+    unit_last_ask = millis();   // first ask about 10 s from now (CAN bus is up)
+    Serial.printf("TimeManager: Time zone %s; internet time once Wi-Fi is connected%s\n",
+                  config().tz, bridge() ? ", else the unit's clock" : "");
 }
 
-void TimeManager::syncTime() {
-    // First, sync with NTP to get UTC time
-    Serial.println("TimeManager: Starting NTP sync...");
-    configTime(0, 0, "time.google.com", "pool.ntp.org");
-    
-    Serial.print("TimeManager: Waiting for NTP sync");
-    
-    // Wait up to 10 seconds for time sync
-    int retry = 0;
-    time_t now = 0;
-    struct tm timeinfo;
-    
-    while (retry < 20) {  // 20 * 500ms = 10 seconds
-        time(&now);
-        localtime_r(&now, &timeinfo);
-        
-        if (timeinfo.tm_year > (2020 - 1900)) {  // If year > 2020, we have valid time
-            break;
-        }
-        
-        Serial.print(".");
-        delay(500);
-        retry++;
-    }
-    
-    if (timeinfo.tm_year > (2020 - 1900)) {
-        Serial.println(" SUCCESS");
-        
-        // Time zone from the settings (TIMEZONE of secrets.h until changed)
-        // This converts UTC time to local time with proper DST handling
-        setenv("TZ", config().tz, 1);
-        Serial.printf("TimeManager: Timezone set to: %s\n", config().tz);
-        tzset();
-        
-        // Get the local time after timezone is set
-        time(&now);
-        localtime_r(&now, &timeinfo);
-        
-        Serial.printf("TimeManager: NTP sync successful - %04d-%02d-%02d %02d:%02d:%02d %s\n",
-                     timeinfo.tm_year + 1900, timeinfo.tm_mon + 1, timeinfo.tm_mday,
-                     timeinfo.tm_hour, timeinfo.tm_min, timeinfo.tm_sec,
-                     timeinfo.tm_isdst ? "CEST" : "CET");
-        time_synced = true;
-        last_sync_check = millis();
-        
-        // ====================================================================
-        // DEVICE TIME SYNC (only in non-remote client mode)
-        // ====================================================================
-        if (clientMode()) {
-            Serial.println("TimeManager: Device time sync SKIPPED (Remote Client Mode)");
-        } else {
-            // After NTP sync, check device time
-            checkAndSyncDeviceTime();
-        }
-        // ====================================================================
-    } else {
-        Serial.println(" FAILED");
-        Serial.println("TimeManager: NTP sync failed");
-        time_synced = false;
+void TimeManager::startSntp(const char* why) {
+    sntp_set_time_sync_notification_cb(onSntpSync);
+    // configTzTime(), not configTime(0, 0, ...): that one resets TZ to UTC
+    configTzTime(config().tz, "time.google.com", "pool.ntp.org");
+    sntp_started = true;
+    Serial.printf("TimeManager: Internet time (SNTP) %s\n", why);
+}
+
+// "Synced" only from the SNTP notification, never from the year (the clock
+// may have been set from the unit)
+void TimeManager::consumeSntp() {
+    if (!sntp_event) return;
+    sntp_event = false;
+    bool was_valid = ntp_valid;
+    ntp_valid = true;
+    display_due = true;
+    if (!was_valid) {
+        char str[40];
+        time_t t;
+        time(&t);
+        formatLocal(t, str, sizeof(str));
+        Serial.printf("TimeManager: Internet time received - %s\n", str);
+        if (bridge()) unit_ask_now = true;   // compare the unit's clock with it
     }
 }
 
-void TimeManager::checkAndSyncDeviceTime() {
-    if (clientMode()) {
-        // In remote client mode, skip device time sync
-        Serial.println("TimeManager: checkAndSyncDeviceTime() - SKIPPED (Remote Client Mode)");
-        return;
-    } else {
-        if (!comfoair) {
-            Serial.println("TimeManager: ComfoAir not set, cannot check device time");
-            return;
-        }
-        
-        // ====================================================================
-        // RELIABILITY FIX: Wait for CAN bus and MVHR to be ready
-        // ====================================================================
-        // After NTP sync or boot, give the MVHR a moment to be ready
-        // to respond to time requests
-        // ====================================================================
-        Serial.println("TimeManager: Waiting 2 seconds for MVHR to be ready...");
-        delay(2000);
-        
-        Serial.println("TimeManager: Requesting device time from CAN bus...");
-        
-        // Request time from device via CAN bus
-        comfoair->requestDeviceTime();
-        waiting_for_device_time = true;
-        device_time_request_timestamp = millis();
-    }
+timesrc::Source TimeManager::source() {
+    return timesrc::pick(wifiOn(), ntp_valid, bridge(), unit_known);
+}
+
+int32_t TimeManager::utcOffsetNow(time_t t) {
+    struct tm tm_local;
+    localtime_r(&t, &tm_local);
+    return timesrc::utcOffset(tm_local.tm_year + 1900, tm_local.tm_mon + 1, tm_local.tm_mday,
+                              tm_local.tm_hour, tm_local.tm_min, tm_local.tm_sec, (int64_t)t);
+}
+
+void TimeManager::askUnit() {
+    unit_last_ask = millis();
+    unit_asked_once = true;
+    unit_ask_now = false;
+    waiting_for_device_time = true;
+    comfoair->requestDeviceTime();
 }
 
 void TimeManager::onDeviceTimeReceived(uint32_t device_seconds) {
-    if (clientMode()) {
-        // In remote client mode, ignore device time responses
-        Serial.println("TimeManager: onDeviceTimeReceived() - IGNORED (Remote Client Mode)");
+    if (!bridge()) return;
+    consumeSntp();   // an SNTP sync not yet seen by loop() comes first
+    waiting_for_device_time = false;
+    timeout_logged = false;
+    unit_answered = true;
+
+    time_t now_timestamp;
+    time(&now_timestamp);
+    int64_t unit_unix = timesrc::unitToUnix(device_seconds, utcOffsetNow(now_timestamp));
+    char unit_str[40], local_str[40];
+    formatLocal((time_t)unit_unix, unit_str, sizeof(unit_str));
+
+    if (!timesrc::unitReadingKnown(unit_unix)) {
+        Serial.printf("TimeManager: Unit's clock is not set (%s)\n", unit_str);
+        // Only from a clock that came from the internet in this boot
+        if (wifiOn() && ntp_valid) setDeviceTime(now_timestamp);
         return;
-    } else {
-        // ====================================================================
-        // FIX: Don't check waiting_for_device_time flag
-        // ====================================================================
-        // The flag can be false if first request timed out, but we still
-        // want to process the response from subsequent requests.
-        // It's safe to process any device time response we receive.
-        // ====================================================================
-        
-        // Clear the flag (in case we were waiting)
-        waiting_for_device_time = false;
-        
-        Serial.println("TimeManager: Processing device time response...");
-        
-        // ====================================================================
-        
-        // Convert device seconds to time_t
-        time_t device_time = deviceSecondsToTime(device_seconds);
-        
-        // Get current local time
-        time_t now_timestamp;
-        time(&now_timestamp);
-        
-        // Get both local and UTC time structures
-        struct tm device_tm, local_tm, utc_tm;
-        localtime_r(&device_time, &device_tm);
-        localtime_r(&now_timestamp, &local_tm);
+    }
+    unit_known = true;
 
-        
-        
-        
-        // Calculate difference (compare device time with local time for threshold check)
-        int time_diff = abs((int)difftime(now_timestamp, device_time));
-        
-        // Log all times for debugging
-        char device_str[64], local_str[64], cet_str[64];
-
-        
-        strftime(device_str, sizeof(device_str), "%Y-%m-%d %H:%M:%S", &device_tm);
-        strftime(local_str, sizeof(local_str), "%Y-%m-%d %H:%M:%S %Z", &local_tm);
-        
-        Serial.printf("TimeManager: Device time: %s\n", device_str);
-        Serial.printf("TimeManager: Local time:  %s(will send this to MVHR)\n", local_str);
-
-        Serial.printf("TimeManager: Difference:  %d seconds\n", time_diff);
-        
-        // Check if difference exceeds threshold
-        if (time_diff > TIME_DIFFERENCE_THRESHOLD) {
-            Serial.printf("TimeManager: Time difference (%d sec) exceeds threshold (%d sec)\n", 
-                         time_diff, TIME_DIFFERENCE_THRESHOLD);
-            Serial.println("TimeManager: Setting device time to CET (MVHR expects CET)...");
-            
-            // Send local time
+    int64_t d = (int64_t)now_timestamp - unit_unix;
+    if (d < 0) d = -d;
+    long diff = d > 2000000000ll ? 2000000000l : (long)d;   // seconds, for the log and the thresholds
+    if (wifiOn() && ntp_valid) {
+        // Internet time: the unit's clock follows it
+        formatLocal(now_timestamp, local_str, sizeof(local_str));
+        Serial.printf("TimeManager: Unit's clock %s, internet time %s, difference %ld s\n",
+                      unit_str, local_str, diff);
+        if (diff > TIME_DIFFERENCE_THRESHOLD) {
             setDeviceTime(now_timestamp);
-        } else {
-            Serial.println("TimeManager: Device time is synchronized (within threshold)");
         }
-        
-        last_sync_check = millis();
+    } else if (diff > ADOPT_THRESHOLD) {
+        // The unit's clock is the clock. Never written back from here.
+        struct timeval tv;
+        tv.tv_sec = (time_t)unit_unix;
+        tv.tv_usec = 0;
+        settimeofday(&tv, nullptr);
+        ntp_valid = false;
+        display_due = true;
+        Serial.printf("TimeManager: Clock set from the unit: %s (was %ld s off)\n", unit_str, diff);
     }
 }
 
-void TimeManager::setDeviceTime(time_t ntp_time) {
-    if (clientMode()) {
-        // In remote client mode, skip device time setting
-        Serial.println("TimeManager: setDeviceTime() - SKIPPED (Remote Client Mode)");
-        return;
-    } else {
-        if (!comfoair) {
-            Serial.println("TimeManager: ComfoAir not set, cannot set device time");
-            return;
-        }
-        
-        // Convert NTP time to device seconds
-        uint32_t device_seconds = timeToDeviceSeconds(ntp_time);
-        
-        struct tm timeinfo;
-        localtime_r(&ntp_time, &timeinfo);
-        
-        Serial.printf("TimeManager: Setting device time to: %04d-%02d-%02d %02d:%02d:%02d\n",
-                     timeinfo.tm_year + 1900, timeinfo.tm_mon + 1, timeinfo.tm_mday,
-                     timeinfo.tm_hour, timeinfo.tm_min, timeinfo.tm_sec);
-        
-        // Send time to device via CAN bus
-        comfoair->setDeviceTime(device_seconds);
-        
-        Serial.println("TimeManager: Device time set command sent");
-    }
+void TimeManager::setDeviceTime(time_t utc) {
+    if (!bridge()) return;
+    char str[40];
+    formatLocal(utc, str, sizeof(str));
+    Serial.printf("TimeManager: Setting the unit's clock to %s\n", str);
+    comfoair->setDeviceTime(timesrc::unixToUnit((int64_t)utc, utcOffsetNow(utc)));
 }
 
-uint32_t TimeManager::timeToDeviceSeconds(time_t unix_time) {
-    // Device epoch: 2000-01-01 00:00:00
-    // Unix epoch:   1970-01-01 00:00:00
-    // Difference: 946684800 seconds (30 years)
-    const time_t DEVICE_EPOCH_OFFSET = 946684800;
-    
-    return (uint32_t)(unix_time - DEVICE_EPOCH_OFFSET);
-}
-
-time_t TimeManager::deviceSecondsToTime(uint32_t device_seconds) {
-    // Device epoch: 2000-01-01 00:00:00
-    const time_t DEVICE_EPOCH_OFFSET = 946684800;
-    
-    return (time_t)(device_seconds + DEVICE_EPOCH_OFFSET);
-}
-
-String TimeManager::getTimeString() {
-    time_t now;
-    struct tm timeinfo;
-    
-    // Get current time from system clock (no NTP call)
-    time(&now);
-    localtime_r(&now, &timeinfo);
-    
+static String timeString(const struct tm& timeinfo) {
     char time_str[16];
     strftime(time_str, sizeof(time_str), "%H:%M", &timeinfo);
-    
     return String(time_str);
 }
 
 void TimeManager::updateDisplay() {
-    if (!time_synced) {
+    if (source() == timesrc::NONE) {
         return;
     }
-    
+
     // Get time from local system clock (VERY fast, no NTP calls)
-    String timeStr = getTimeString();
     time_t now;
     struct tm timeinfo;
     time(&now);
     localtime_r(&now, &timeinfo);
-    
+    String timeStr = timeString(timeinfo);
+
     // ✅ **STRATEGY 5 PATTERN** (but optimized to reduce refresh frequency)
     // 1. Set the text (the date in the screen's language, set only when it changes)
     lv_label_set_text(GUI_Label__screen__time, timeStr.c_str());
     GUI_set_date(timeinfo.tm_mday, timeinfo.tm_mon + 1, timeinfo.tm_year + 1900);
-    
+
     // 2. Request display refresh (this calls lv_refr_now())
-    // ✅ OPTIMIZATION: Only refresh every second (not a problem for time display)
-    // This reduces from potentially 60Hz to 1Hz for time updates
     GUI_request_display_refresh();
-    
+
     // 3. Invalidate the objects
     lv_obj_invalidate(GUI_Label__screen__time);
     lv_obj_invalidate(GUI_Label__screen__date);
 }
 
 void TimeManager::loop() {
-    if (!time_synced) {
-        return;
-    }
-    
-    // Update display every 1 second (just reads local clock, very fast)
     unsigned long now = millis();
-    if (now - last_update >= UPDATE_INTERVAL) {
-            if (hasDisplay()) {
-        updateDisplay();
+    bool wifi_on = wifiOn();
+    bool sta = wifi && wifi->isConnected();
+
+    // SNTP: started the first time the station is connected; restarted on a
+    // reconnect while there is no valid internet time (asks at once)
+    if (sta && !prev_sta) {
+        if (!sntp_started) startSntp("started");
+        else if (!ntp_valid) startSntp("restarted after a reconnect");
     }
- 
-        last_update = now;
+    prev_sta = sta;
+
+    consumeSntp();
+
+    // Wi-Fi switched off: the unit's clock takes over at its next reading
+    if (prev_wifi_on && !wifi_on && bridge()) {
+        Serial.println("TimeManager: Wi-Fi off - asking the unit for its clock");
+        unit_ask_now = true;
     }
-    
-    // ========================================================================
-    // PERIODIC RE-SYNC
-    // ========================================================================
-    if (clientMode()) {
-        // In remote client mode: Only re-sync NTP every 8 hours (no device sync)
-        if (now - last_sync_check >= SYNC_CHECK_INTERVAL) {
-            Serial.println("TimeManager: 8 hours elapsed, re-syncing with NTP...");
-            syncTime(); // Re-sync with NTP only
-        }
-    } else {
-        // In normal mode: Re-sync NTP + device time every 8 hours
-        if (now - last_sync_check >= SYNC_CHECK_INTERVAL) {
-            Serial.println("TimeManager: 8 hours elapsed, re-syncing with NTP and device...");
-            syncTime(); // Re-sync with NTP
-            if (time_synced) {
-                checkAndSyncDeviceTime(); // Then check device time
+    prev_wifi_on = wifi_on;
+
+    // The unit's clock: about 10 s after boot, every 30 s until it answers,
+    // then hourly (this hourly ask also does the old 8-hour check against
+    // internet time)
+    if (bridge()) {
+        if (waiting_for_device_time && now - unit_last_ask > DEVICE_TIME_TIMEOUT) {
+            waiting_for_device_time = false;
+            if (!timeout_logged) {
+                Serial.printf("TimeManager: Unit did not answer the clock request%s\n",
+                              unit_answered ? "" : " - asking again every 30 s");
+                timeout_logged = true;
             }
         }
-        
-        // Handle timeout for device time request (5 seconds)
-        if (waiting_for_device_time && (now - device_time_request_timestamp > 5000)) {
-            Serial.println("TimeManager: Device time request timeout");
-            waiting_for_device_time = false;
-            last_sync_check = now; // Reset to retry in another 8 hours
+        if (!waiting_for_device_time &&
+            (unit_ask_now || timesrc::unitAskDue((uint32_t)now, (uint32_t)unit_last_ask,
+                                                 unit_asked_once, unit_answered))) {
+            askUnit();
         }
     }
-    // ========================================================================
+
+    timesrc::Source src = source();
+    if (src != last_source) {
+        Serial.printf("TimeManager: Clock source: %s\n", sourceName(src));
+        last_source = src;
+        display_due = true;
+    }
+
+    // Clock and date on the screen whenever there is a source
+    if (src != timesrc::NONE && hasDisplay() &&
+        (display_due || now - last_update >= UPDATE_INTERVAL)) {
+        display_due = false;
+        last_update = now;
+        updateDisplay();
+    }
 }
 
 } // namespace comfoair

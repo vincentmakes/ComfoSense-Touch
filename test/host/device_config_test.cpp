@@ -301,14 +301,26 @@ int main() {
     c.mqtt_on = false;
     configSanitize(c, false);
     CHECK(!c.client_mode);
-    CHECK(!c.wifi_on);       // a bridge may run without them
-    CHECK(!c.mqtt_on);
+    CHECK(c.wifi_on);        // no display: Wi-Fi is the only way to reach it
+    CHECK(!c.mqtt_on);       // a bridge may run without MQTT
 
     c.client_mode = true;
     configSanitize(c, true);
     CHECK(c.client_mode);
     CHECK(c.wifi_on);
     CHECK(c.mqtt_on);
+  }
+
+  TEST("sanitize: a board without a display always has Wi-Fi on, a bridge with one may switch it off");
+  {
+    DeviceConfig c = sane();
+    c.client_mode = false;
+    c.wifi_on = false;
+    configSanitize(c, true);
+    CHECK(!c.wifi_on);
+    configSanitize(c, false);
+    CHECK(c.wifi_on);
+    CHECK(!c.client_mode);
   }
 
   TEST("sanitize: bad prefix, tz, port, host; values clamped");

@@ -23,6 +23,12 @@ bool configSave(const DeviceConfig& cfg);
 // config() keeps the loaded values until the next restart.
 void configErase();
 
+// Password of the setup access point of a board with a display (key
+// "ap_pass", same namespace; made once by WiFi, kept by configErase()).
+// False when none is stored or it does not fit in size.
+bool apPassLoad(char* buf, size_t size);
+bool apPassSave(const char* pass);
+
 // The operating mode: true = remote client (MQTT only, no CAN), false = bridge.
 // Fixed while running (a change restarts the device): safe to read anywhere
 // after configLoad().

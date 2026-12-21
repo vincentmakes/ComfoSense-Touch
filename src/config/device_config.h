@@ -169,8 +169,12 @@ inline void configSanitize(DeviceConfig& c, bool has_display) {
   c.ntm_wake_s = configClamp(c.ntm_wake_s, CONFIG_WAKE_MIN_S, CONFIG_WAKE_MAX_S);
   c.filter_warn_days = configClamp(c.filter_warn_days, 0, CONFIG_FILTER_DAYS_MAX);
 
-  // A remote client needs a screen, and gets everything over Wi-Fi + MQTT
-  if (!has_display) c.client_mode = false;
+  // A remote client needs a screen, and gets everything over Wi-Fi + MQTT.
+  // A board without a screen can only be reached over Wi-Fi: always on.
+  if (!has_display) {
+    c.client_mode = false;
+    c.wifi_on = true;
+  }
   if (c.client_mode) {
     c.wifi_on = true;
     c.mqtt_on = true;

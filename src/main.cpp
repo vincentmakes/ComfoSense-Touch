@@ -1043,6 +1043,7 @@ void setup() {
   wifi = new comfoair::WiFi();
   ota = new comfoair::OTA();
   timeMgr = new comfoair::TimeManager();
+  timeMgr->setWiFi(wifi);
   sensorData = new comfoair::SensorDataManager();
   filterData = new comfoair::FilterDataManager();
   controlMgr = new comfoair::ControlManager();
@@ -1127,8 +1128,8 @@ void setup() {
     screenMgr->begin(nullptr, nullptr);
   }
   
-  // Start WiFi connection (non-blocking, max 20 sec)
-  Serial.println("\n📡 STARTING WIFI CONNECTION");
+  // Start Wi-Fi (returns at once; joins in the background, see wifi.h)
+  Serial.println("\n📡 STARTING WIFI");
   if (comfoair::clientMode()) {
     Serial.println("   Mode: REMOTE_CLIENT_MODE (Bridge)");
   } else {
@@ -1139,13 +1140,14 @@ void setup() {
   // Critical for reliability - I2C and WiFi share system resources
   delay(200);  // 200ms ensures stable peripheral state
   
-  Serial.println("   Calling wifi->setup()...");
   wifi->setup();
-  Serial.printf("   WiFi setup complete. Connected: %s\n", wifi->isConnected() ? "YES" : "NO");
   Serial.println("");
   
-  // Only initialize network-dependent services if WiFi connected
-  if (wifi->isConnected()) {
+  // Services do not depend on Wi-Fi at boot: MQTT only stores its settings
+  // and subscriptions here (it connects from loop() once the station is
+  // connected), the CAN bus does not need the network. The web server needs
+  // the network stack: started from loop().
+  {
     // MQTT setup (required in remote client mode, optional otherwise)
     if (mqtt) {
       mqtt->setup();
@@ -1298,24 +1300,10 @@ void setup() {
       comfo->setup();
     }
     
-    ota->setup();
-    
-    // TimeManager setup - always needed for NTP time display
-    // In remote client mode: NTP only (no device time sync)
-    // In normal mode: NTP + device time sync via CAN
+    // Time zone now; internet time once the station is connected, the
+    // unit's clock (bridge) from about 10 s after boot. Never waits.
     if (timeMgr) {
-      timeMgr->setup();  // This will sync NTP time (and device time if not in remote mode)
-    }
-    
-  } else {
-    Serial.println("No WiFi connection");
-    
-    if (comfoair::clientMode()) {
-      Serial.println("CRITICAL: Remote Client Mode requires WiFi connection!");
-      Serial.println("Device will not function without MQTT connectivity");
-    } else {
-      Serial.println("Initializing CAN bus without MQTT subscriptions");
-      comfo->setup();
+      timeMgr->setup();
     }
   }
 
@@ -1404,7 +1392,18 @@ void loop() {
   // ✅ PRIORITY 6: Network services (lower priority)
   if (wifi) wifi->loop();
   
-  // Only process network services if WiFi is connected
+  // Web log / update page: needs the network stack, which exists only once
+  // the Wi-Fi driver was started; started the first time the station has an
+  // address or the setup access point is up, then served while the radio is on
+  static bool ota_started = false;
+  if (ota && wifi && !ota_started && wifi->networkUp()) {
+    ota->setup();
+    ota_started = true;
+    Serial.println("Web log / update page started");
+  }
+  if (ota && wifi && ota_started && wifi->radioOn()) ota->loop();
+
+  // MQTT only while the station is connected
   if (wifi && wifi->isConnected()) {
     // MQTT loop (critical in remote client mode)
     if (mqtt) mqtt->loop();
@@ -1413,12 +1412,10 @@ void loop() {
       runFeedGuard();   // re-read the main screen's retained values every 60 s
       requestPerformanceValues();   // PERFORMANCE page opened, or reconnected while shown
     }
-    
-    if (ota) ota->loop();
-    
-    // TimeManager loop - always needed for time display updates
-    if (timeMgr) timeMgr->loop();
   }
+
+  // Clock: internet time or the unit's clock, also without Wi-Fi
+  if (timeMgr) timeMgr->loop();
   
   // Small delay to allow other tasks
   delay(1);

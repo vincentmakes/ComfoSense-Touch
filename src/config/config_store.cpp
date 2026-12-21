@@ -25,6 +25,10 @@ static const char* KEY_NTM_PERM = "ntm_perm";
 static const char* KEY_NTM_WAKE = "ntm_wake_s";
 static const char* KEY_DIM_ON = "dim_on";
 
+// Not in ALL_KEYS: kept by configErase() (the password printed or noted
+// for the device stays the same)
+static const char* KEY_AP_PASS = "ap_pass";
+
 static const char* const ALL_KEYS[] = {
   KEY_CFG_OK, KEY_WIFI_ON, KEY_WIFI_SSID, KEY_WIFI_PASS, KEY_MODE, KEY_MQTT_ON,
   KEY_MQTT_HOST, KEY_MQTT_PORT, KEY_MQTT_USER, KEY_MQTT_PASS, KEY_MQTT_PREFIX,
@@ -235,6 +239,25 @@ void configErase() {
   prefs.end();
   g_cfg_ok_stored = false;
   Serial.println("[CFG] Saved settings erased (back to the build's settings after a restart)");
+}
+
+bool apPassLoad(char* buf, size_t size) {
+  if (!buf || size == 0) return false;
+  buf[0] = '\0';
+  Preferences prefs;
+  if (!prefs.begin(PREFS_NAMESPACE, true)) return false;
+  bool ok = prefs.isKey(KEY_AP_PASS) && prefs.getString(KEY_AP_PASS, buf, size) > 0;
+  prefs.end();
+  if (!ok) buf[0] = '\0';
+  return ok;
+}
+
+bool apPassSave(const char* pass) {
+  Preferences prefs;
+  if (!pass || !prefs.begin(PREFS_NAMESPACE, false)) return false;
+  bool ok = prefs.putString(KEY_AP_PASS, pass) == strlen(pass);
+  prefs.end();
+  return ok;
 }
 
 } // namespace comfoair
