@@ -31,6 +31,8 @@ The four pages of the screen:
 
 This device replaces two Zehnder parts at once: the ComfoConnect LAN C (the bridge to the network) and the ComfoSense controller display on the wall. It talks to the ComfoAir over its CAN bus (ComfoNet) and to Home Assistant over MQTT. It can also run as a remote client: a second screen anywhere in the house, fed over MQTT by a bridge. People who do not use Home Assistant get a better screen than the ComfoSense, with the exact number of days before the filters must be changed.
 
+For the Zehnder ComfoAir Q series (Q350, Q450, Q600). Tested on a Q350.
+
 [![Watch the video](https://img.youtube.com/vi/69VF5-dpnYU/maxresdefault.jpg)](https://youtu.be/69VF5-dpnYU)
 
 [Demo ComfoSense Touch](https://youtu.be/69VF5-dpnYU) (2min - Youtube)

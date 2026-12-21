@@ -3,22 +3,23 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>ComfoSense Touch | Touch screen and MQTT bridge for the Zehnder ComfoAir Q</title>
-  <meta name="description" content="An open source touch screen and MQTT bridge for the Zehnder ComfoAir Q ventilation unit, on the Waveshare ESP32-S3 boards. It replaces the ComfoSense controller display and the ComfoConnect LAN C.">
+  <title>ComfoSense Touch | Open source controller for the Zehnder ComfoAir Q</title>
+  <meta name="description" content="Open source alternative to the Zehnder ComfoSense C and ComfoConnect LAN C for the ComfoAir Q350, Q450 and Q600: touch screen, MQTT, Home Assistant.">
   <link rel="canonical" href="https://comfosense-touch.verdet.me/">
   <meta name="theme-color" content="#000d17">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://comfosense-touch.verdet.me/">
-  <meta property="og:title" content="ComfoSense Touch">
-  <meta property="og:description" content="An open source touch screen and MQTT bridge for the Zehnder ComfoAir Q ventilation unit, on the Waveshare ESP32-S3 boards.">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:title" content="ComfoSense Touch: open source controller for the Zehnder ComfoAir Q">
+  <meta property="og:description" content="Open source alternative to the Zehnder ComfoSense C and ComfoConnect LAN C for the ComfoAir Q350, Q450 and Q600: touch screen, MQTT, Home Assistant.">
   <meta property="og:site_name" content="ComfoSense Touch">
   <meta property="og:image" content="https://comfosense-touch.verdet.me/assets/og.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="ComfoSense Touch: the touch screen in its white wall frame">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="ComfoSense Touch">
-  <meta name="twitter:description" content="An open source touch screen and MQTT bridge for the Zehnder ComfoAir Q ventilation unit, on the Waveshare ESP32-S3 boards.">
+  <meta name="twitter:title" content="ComfoSense Touch: open source controller for the Zehnder ComfoAir Q">
+  <meta name="twitter:description" content="Open source alternative to the Zehnder ComfoSense C and ComfoConnect LAN C for the ComfoAir Q350, Q450 and Q600: touch screen, MQTT, Home Assistant.">
   <meta name="twitter:image" content="https://comfosense-touch.verdet.me/assets/og.png">
   <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
   <script>document.documentElement.classList.add('js');try{if(localStorage.getItem('comfosense-theme')!=='dark')document.documentElement.classList.add('light');}catch(e){document.documentElement.classList.add('light');}</script>
@@ -26,6 +27,37 @@
   <link rel="stylesheet" href="css/shell.css">
   <link rel="stylesheet" href="css/home.css">
   <link rel="stylesheet" href="css/viewer.css">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "WebSite",
+    "name": "ComfoSense Touch",
+    "url": "https://comfosense-touch.verdet.me/",
+    "inLanguage": "en"
+  }
+  </script>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "ComfoSense Touch",
+    "description": "Open source alternative to the Zehnder ComfoSense C and ComfoConnect LAN C for the ComfoAir Q350, Q450 and Q600: touch screen, MQTT, Home Assistant.",
+    "applicationCategory": "Home automation",
+    "operatingSystem": "ESP32-S3 (Waveshare ESP32-S3 Touch LCD 4, Waveshare ESP32-S3 RS485 CAN)",
+    "isAccessibleForFree": true,
+    "offers": { "@type": "Offer", "price": "0", "priceCurrency": "EUR" },
+    "license": "https://opensource.org/licenses/MIT",
+    "url": "https://comfosense-touch.verdet.me/",
+    "downloadUrl": "https://comfosense-touch.verdet.me/install/",
+    "image": "https://comfosense-touch.verdet.me/assets/og.png",
+    "sameAs": [
+      "https://github.com/vincentmakes/ComfoSense-Touch",
+      "https://docs-comfosense.verdet.me",
+      "https://youtu.be/69VF5-dpnYU"
+    ],
+    "author": { "@type": "Person", "name": "vincentmakes", "url": "https://github.com/vincentmakes" }
+  }
+  </script>
 </head>
 <body>
   <!-- Icons, used with <use href="#i-..."> -->
@@ -71,6 +103,7 @@
           <a href="#devices" class="nav-link">Devices</a>
           <a href="#features" class="nav-link">Features</a>
           <a href="#home-assistant" class="nav-link">Home Assistant</a>
+          <a href="#alternative" class="nav-link">FAQ</a>
           <div class="nav-actions">
             <a href="https://docs-comfosense.verdet.me" class="nav-utility" target="_blank" rel="noopener">
               <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-book"/></svg>
@@ -103,7 +136,7 @@
         <div class="hero-grid">
           <div>
             <span class="eyebrow eyebrow-rule">Open source &#183; ESP32-S3 &#183; For the Zehnder ComfoAir Q</span>
-            <h1 class="hero-title" id="hero-title">A touch screen and MQTT bridge for the <span class="grad-text">ComfoAir&#160;Q</span></h1>
+            <h1 class="hero-title" id="hero-title">A touch screen controller and MQTT bridge for the Zehnder <span class="grad-text">ComfoAir&#160;Q</span></h1>
             <p class="hero-lead">ComfoSense Touch replaces two Zehnder parts at once: the ComfoSense controller display on the wall and the ComfoConnect LAN C. It talks to the unit over its CAN bus (ComfoNet) and to Home Assistant over MQTT.</p>
             <div class="hero-actions">
               <a href="https://github.com/vincentmakes/ComfoSense-Touch" class="btn btn-primary" target="_blank" rel="noopener">
@@ -439,6 +472,56 @@ pio device monitor -b 115200</code></span></li>
       </div>
     </section>
 
+    <!-- Compatibility and questions -->
+    <section class="section section-tint" id="alternative" aria-labelledby="alternative-title">
+      <div class="shell">
+        <div class="measure">
+          <span class="eyebrow">Compatibility</span>
+          <h2 class="h2" id="alternative-title">An alternative to the ComfoSense C and the ComfoConnect LAN C</h2>
+          <p class="lead">ComfoSense Touch is made for the Zehnder ComfoAir Q series (Q350, Q450, Q600) and was tested on a Q350. It runs on the Waveshare ESP32-S3 4 inch touch display (Rev 3 and Rev 4) and, as a bridge without a screen, on the Waveshare ESP32-S3 RS485 CAN board.</p>
+        </div>
+        <h3 class="faq-head">Questions</h3>
+        <div class="faq" data-faq>
+          <details class="faq-item" open>
+            <summary><span class="faq-q">Which ventilation units does it work with?</span><svg class="icon faq-mark" aria-hidden="true" focusable="false"><use href="#i-arrow"/></svg></summary>
+            <div class="faq-answer"><p>It is made for the Zehnder ComfoAir Q series: Q350, Q450 and Q600. It was tested on a Q350.</p></div>
+          </details>
+          <details class="faq-item">
+            <summary><span class="faq-q">Is it an alternative to the Zehnder ComfoSense C?</span><svg class="icon faq-mark" aria-hidden="true" focusable="false"><use href="#i-arrow"/></svg></summary>
+            <div class="faq-answer"><p>Yes. The touch screen is connected to the ComfoAir in place of the ComfoSense C, on the same CAN bus (ComfoNet). Fan speed, BOOST, the temperature profile and auto / manual mode work from the screen, and it shows the exact number of days before the filters must be changed.</p></div>
+          </details>
+          <details class="faq-item">
+            <summary><span class="faq-q">Does it replace the ComfoConnect LAN C?</span><svg class="icon faq-mark" aria-hidden="true" focusable="false"><use href="#i-arrow"/></svg></summary>
+            <div class="faq-answer"><p>Yes. It is the bridge between the ComfoAir and the network: it publishes nearly 40 values over MQTT and takes commands, for example from Home Assistant. A reference configuration with a dashboard is in the repository.</p></div>
+          </details>
+          <details class="faq-item">
+            <summary><span class="faq-q">Can the ComfoSense C stay connected?</span><svg class="icon faq-mark" aria-hidden="true" focusable="false"><use href="#i-arrow"/></svg></summary>
+            <div class="faq-answer"><p>Yes. Both can be on the bus at the same time. A change made at the unit, by its schedule or on a ComfoSense C is never overridden by an echo from Home Assistant.</p></div>
+          </details>
+          <details class="faq-item">
+            <summary><span class="faq-q">Do I need Home Assistant?</span><svg class="icon faq-mark" aria-hidden="true" focusable="false"><use href="#i-arrow"/></svg></summary>
+            <div class="faq-answer"><p>No. People who do not use Home Assistant get a better screen than the ComfoSense, with the exact number of days before the filters must be changed.</p></div>
+          </details>
+          <details class="faq-item">
+            <summary><span class="faq-q">Does it work without Wi-Fi?</span><svg class="icon faq-mark" aria-hidden="true" focusable="false"><use href="#i-arrow"/></svg></summary>
+            <div class="faq-answer"><p>Yes. The device starts and works without Wi-Fi. With Wi-Fi off the time comes from the ventilation unit.</p></div>
+          </details>
+          <details class="faq-item">
+            <summary><span class="faq-q">What do I need to build one?</span><svg class="icon faq-mark" aria-hidden="true" focusable="false"><use href="#i-arrow"/></svg></summary>
+            <div class="faq-answer"><p>A Waveshare board: the ESP32-S3 4 inch touch display, or the ESP32-S3 RS485 CAN board for a bridge without a screen. The firmware is <a href="install/">installed from the browser</a> with a USB-C cable, and every setting is made on a page that opens on the phone: no file to edit. The print files for the wall mount, the desktop mount and the bridge box are in the repository.</p></div>
+          </details>
+          <details class="faq-item">
+            <summary><span class="faq-q">Which languages does the screen have?</span><svg class="icon faq-mark" aria-hidden="true" focusable="false"><use href="#i-arrow"/></svg></summary>
+            <div class="faq-answer"><p>English, German, French, Italian, Dutch and Spanish, with Zehnder&#8217;s own words.</p></div>
+          </details>
+          <details class="faq-item">
+            <summary><span class="faq-q">Is this a Zehnder product?</span><svg class="icon faq-mark" aria-hidden="true" focusable="false"><use href="#i-arrow"/></svg></summary>
+            <div class="faq-answer"><p>No. ComfoSense Touch is an independent open source project under the MIT License. It is not affiliated with Zehnder.</p></div>
+          </details>
+        </div>
+      </div>
+    </section>
+
     <!-- Demo video -->
     <section class="section section-dark" id="video" aria-labelledby="video-title">
       <div class="shell">
@@ -469,6 +552,7 @@ pio device monitor -b 115200</code></span></li>
           <a href="https://docs-comfosense.verdet.me" target="_blank" rel="noopener">Docs</a>
           <a href="https://github.com/vincentmakes/ComfoSense-Touch" target="_blank" rel="noopener">GitHub</a>
           <a href="https://github.com/vincentmakes/ComfoSense-Touch/releases" target="_blank" rel="noopener">Releases</a>
+          <a href="#alternative">FAQ</a>
           <a href="https://ko-fi.com/vincentmakes" target="_blank" rel="noopener">Ko-fi</a>
         </nav>
       </div>

@@ -48,6 +48,16 @@ Asset version (tools/stamp_assets.py, run by build.sh): every page must
 have data-asset-version on <html>, equal to asset_version() of the site
 (recomputed here), and every src / srcset address of an <img> or <source>
 that points under assets/ must end in ?v=<that version>.
+Search engines: every page must have exactly one <h1>, a <title> of 1 to
+70 characters, a meta description of 50 to 160 characters and a canonical
+link, and every <script type="application/ld+json"> block must parse as
+JSON with "@context" "https://schema.org" and an "@type" (addresses inside
+such a block are text, not loads). The main page must have a
+SoftwareApplication block, a WebSite block and exactly one FAQPage block,
+equal to what tools/build_pages.py computes from its visible questions
+([data-faq]). sitemap.xml must exist, parse and list exactly the canonical
+addresses of the pages, each with a lastmod YYYY-MM-DD, and robots.txt must
+name it (Sitemap: <main page's host>/sitemap.xml).
 Passes with a one-line summary. Python 3, standard library only.
 """
 
@@ -57,11 +67,13 @@ import os
 import re
 import struct
 import sys
+import xml.etree.ElementTree as ET
 from html.parser import HTMLParser
 from urllib.parse import unquote, urlsplit
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from stamp_assets import ATTR as ASSET_ATTR, asset_target, asset_version  # noqa: E402
+from build_pages import BuildError, faq_items, faq_jsonld  # noqa: E402
 
 JS_PATH = re.compile(r"""(['"`])((?:\.{1,2}/|/)?[A-Za-z0-9_\-./%]+\.(?:js|json|png|svg|jpg|webp))\1""")
 CSS_URL = re.compile(r"""url\(\s*(['"]?)([^'")]+)\1\s*\)""")
@@ -274,6 +286,173 @@ def check_sim(site, arrays, problems):
             if not any(isinstance(tables.get(t), dict) and key in tables[t] for t in ('common', 'lang')):
                 problems.append(f'{rel}: no piece {key} for the {page} page (js/sim.js pieceList())')
     return count
+
+TITLE_MAX = 70
+DESCRIPTION_MIN, DESCRIPTION_MAX = 50, 160
+SITEMAP_NS = '{http://www.sitemaps.org/schemas/sitemap/0.9}'
+LASTMOD = re.compile(r'^\d{4}-\d{2}-\d{2}$')
+
+
+class SeoParser(HTMLParser):
+    """h1 count, <title> text, meta description, canonical link and the
+    texts of the application/ld+json blocks of one page."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.h1 = 0
+        self.titles = []
+        self.descriptions = []
+        self.canonical = None
+        self.ld = []          # (line, text)
+        self._in = None       # 'title' or 'ld' while inside one
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if tag == 'h1':
+            self.h1 += 1
+        elif tag == 'title':
+            self.titles.append('')
+            self._in = 'title'
+        elif tag == 'meta' and (a.get('name') or '').lower() == 'description':
+            self.descriptions.append(a.get('content') or '')
+        elif tag == 'link' and (a.get('rel') or '').lower() == 'canonical' and a.get('href'):
+            self.canonical = a['href'].strip()
+        elif tag == 'script' and (a.get('type') or '').strip().lower() == 'application/ld+json':
+            self.ld.append((self.getpos()[0], ''))
+            self._in = 'ld'
+
+    def handle_endtag(self, tag):
+        if tag in ('title', 'script'):
+            self._in = None
+
+    def handle_data(self, data):
+        if self._in == 'title':
+            self.titles[-1] += data
+        elif self._in == 'ld':
+            line, text = self.ld[-1]
+            self.ld[-1] = (line, text + data)
+
+
+def ld_types(block):
+    t = block.get('@type')
+    return [t] if isinstance(t, str) else [x for x in t if isinstance(x, str)] if isinstance(t, list) else []
+
+
+def check_seo(site, pages, problems):
+    """Title, description, h1, canonical and JSON-LD of every page, the FAQ
+    block of the main page, sitemap.xml and robots.txt. Returns the number
+    of JSON-LD blocks checked."""
+    blocks = 0
+    canonicals = []
+    main_canonical = None
+    for page in pages:
+        source = os.path.relpath(page, site).replace(os.sep, '/')
+        with open(page, encoding='utf-8') as fh:
+            text = fh.read()
+        p = SeoParser()
+        p.feed(text)
+        if p.h1 != 1:
+            problems.append(f'{source}: {p.h1} <h1> elements, expected exactly one')
+        if len(p.titles) != 1:
+            problems.append(f'{source}: {len(p.titles)} <title> elements, expected one')
+        else:
+            title = ' '.join(p.titles[0].split())
+            if not 1 <= len(title) <= TITLE_MAX:
+                problems.append(f'{source}: <title> has {len(title)} characters, expected 1 to {TITLE_MAX}')
+        if len(p.descriptions) != 1:
+            problems.append(f'{source}: {len(p.descriptions)} meta descriptions, expected one')
+        else:
+            n = len(' '.join(p.descriptions[0].split()))
+            if not DESCRIPTION_MIN <= n <= DESCRIPTION_MAX:
+                problems.append(f'{source}: meta description has {n} characters, '
+                                f'expected {DESCRIPTION_MIN} to {DESCRIPTION_MAX}')
+        if not p.canonical:
+            problems.append(f'{source}: no <link rel="canonical">')
+        else:
+            canonicals.append(p.canonical)
+            if source == 'index.html':
+                main_canonical = p.canonical
+
+        parsed = []
+        for line, raw in p.ld:
+            blocks += 1
+            try:
+                data = json.loads(raw)
+            except ValueError as exc:
+                problems.append(f'{source}:{line}: application/ld+json block is not valid JSON ({exc})')
+                continue
+            if not isinstance(data, dict):
+                problems.append(f'{source}:{line}: application/ld+json block is not a JSON object')
+                continue
+            if data.get('@context') != 'https://schema.org':
+                problems.append(f'{source}:{line}: application/ld+json "@context" is '
+                                f'{data.get("@context")!r}, expected "https://schema.org"')
+            if not ld_types(data):
+                problems.append(f'{source}:{line}: application/ld+json block has no "@type"')
+            parsed.append((line, data))
+
+        if source != 'index.html':
+            continue
+        for wanted in ('SoftwareApplication', 'WebSite'):
+            if not any(wanted in ld_types(d) for _, d in parsed):
+                problems.append(f'{source}: no application/ld+json block of @type {wanted}')
+        faqs = [(line, d) for line, d in parsed if 'FAQPage' in ld_types(d)]
+        if len(faqs) != 1:
+            problems.append(f'{source}: {len(faqs)} FAQPage blocks, expected exactly one '
+                            '(build with build.sh, it runs tools/build_pages.py)')
+            continue
+        try:
+            items = faq_items(text, source)
+        except BuildError as exc:
+            problems.append(str(exc))
+            continue
+        if items is None:
+            problems.append(f'{source}: no [data-faq] (the visible questions)')
+        elif faqs[0][1] != faq_jsonld(items):
+            problems.append(f'{source}:{faqs[0][0]}: the FAQPage block differs from the visible '
+                            'questions ([data-faq]; tools/build_pages.py builds it)')
+
+    # sitemap.xml: exactly the canonical addresses, each with a lastmod
+    rel = 'sitemap.xml'
+    path = os.path.join(site, rel)
+    if not os.path.isfile(path):
+        problems.append(f'{rel}: missing (tools/build_pages.py writes it)')
+    else:
+        try:
+            root = ET.parse(path).getroot()
+        except ET.ParseError as exc:
+            problems.append(f'{rel}: does not parse ({exc})')
+            root = None
+        if root is not None:
+            if root.tag != SITEMAP_NS + 'urlset':
+                problems.append(f'{rel}: root element is {root.tag}, expected urlset of {SITEMAP_NS}')
+            locs = []
+            for url in root.findall(SITEMAP_NS + 'url'):
+                loc = (url.findtext(SITEMAP_NS + 'loc') or '').strip()
+                lastmod = (url.findtext(SITEMAP_NS + 'lastmod') or '').strip()
+                locs.append(loc)
+                if not LASTMOD.match(lastmod):
+                    problems.append(f'{rel}: <url> {loc!r} has lastmod {lastmod!r}, expected YYYY-MM-DD')
+            if sorted(locs) != sorted(canonicals):
+                problems.append(f'{rel}: lists {sorted(locs)}, the pages\' canonical addresses are '
+                                f'{sorted(canonicals)}')
+
+    # robots.txt names the sitemap
+    robots = os.path.join(site, 'robots.txt')
+    wanted = None
+    if main_canonical:
+        parts = urlsplit(main_canonical)
+        wanted = f'{parts.scheme}://{parts.netloc}/sitemap.xml'
+    try:
+        with open(robots, encoding='utf-8') as fh:
+            lines = [ln.strip() for ln in fh]
+    except OSError:
+        problems.append('robots.txt: missing')
+        lines = []
+    named = [ln.split(':', 1)[1].strip() for ln in lines if ln.lower().startswith('sitemap:')]
+    if lines and wanted and wanted not in named:
+        problems.append(f'robots.txt: no line "Sitemap: {wanted}" (found {named})')
+    return blocks
 
 
 def check_page(site, page, check, problems, version):
@@ -501,6 +680,7 @@ def main(argv):
     for page in pages:
         images = check_page(site, page, check, problems, version)  # check() counts too
         checked += images
+    ld_blocks = check_seo(site, pages, problems)
 
     # CSS files
     css_dir = os.path.join(site, 'css')
@@ -615,7 +795,7 @@ def main(argv):
         return 1
 
     print(f'check_site: ok, {len(pages)} page(s), asset version {version}, '
-          f'{checked} local references found, '
+          f'{checked} local references found, {ld_blocks} JSON-LD block(s) and sitemap.xml ok, '
           f'{models} model file(s) parse, '
           f'{pieces} demo piece(s) fit their atlas and the screen, installer {installer}, '
           + (f'firmware {firmware} (files match firmware.json)' if has_firmware

@@ -686,6 +686,67 @@ html:not(.js) .feature-list::before {
   font-weight: 600;
 }
 
+/* ---------- compatibility and questions (native <details>, no JS) ---------- */
+.faq-head {
+  margin-top: 56px;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.faq {
+  max-width: 860px;
+  margin-top: 20px;
+  border: 1px solid var(--border-1);
+  border-radius: 14px;
+  background: var(--bg-0);
+  overflow: hidden;
+}
+
+.faq-item + .faq-item { border-top: 1px solid var(--border-1); }
+
+.faq-item summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 20px 24px;
+  list-style: none;
+  cursor: pointer;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--text-1);
+}
+
+.faq-item summary::-webkit-details-marker { display: none; }
+
+.faq-item summary:hover .faq-q { color: var(--link); }
+
+/* inside the rounded box (overflow hidden): the ring is drawn inwards */
+.faq-item summary:focus-visible {
+  outline-offset: -3px;
+  border-radius: 12px;
+}
+
+.faq-mark {
+  font-size: 20px;
+  color: var(--cyan-text);
+  transform: rotate(90deg);
+  transition: transform var(--transition-fast);
+}
+
+.faq-item[open] .faq-mark { transform: rotate(-90deg); }
+
+.faq-answer {
+  padding: 0 24px 22px;
+  max-width: 72ch;
+  font-size: 15.5px;
+  color: var(--text-2);
+}
+
+.faq-answer a { font-weight: 500; }
+
 /* ---------- video (always dark) ---------- */
 .section-dark .h2 { color: var(--dark-text-1); }
 .section-dark .lead { color: var(--dark-text-2); }
@@ -890,6 +951,10 @@ ewt-no-port-picked-dialog {
 
   .hairline { grid-template-columns: minmax(0, 1fr); }
   .cell { padding: 26px 22px; }
+
+  .faq-head { margin-top: 44px; }
+  .faq-item summary { padding: 18px 20px; font-size: 16px; }
+  .faq-answer { padding: 0 20px 20px; }
 
   .pill {
     align-items: flex-start;
