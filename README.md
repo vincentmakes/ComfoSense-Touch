@@ -4,9 +4,13 @@ A touch screen and MQTT bridge for the Zehnder ComfoAir Q ventilation unit, on t
 
 [![CI](https://github.com/vincentmakes/ComfoSense-Touch/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/vincentmakes/ComfoSense-Touch/actions/workflows/ci.yml)
 [![Latest release](https://img.shields.io/github/v/release/vincentmakes/ComfoSense-Touch)](https://github.com/vincentmakes/ComfoSense-Touch/releases/latest)
+[![Install from the browser](https://img.shields.io/badge/Install-from%20the%20browser-00c6ff)](https://comfosense-touch.verdet.me/install/)
 [![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/vincentmakes)  
 
-[Website](https://comfosense-touch.verdet.me) | [Documentation](https://docs-comfosense.verdet.me) | [Getting Started](https://docs-comfosense.verdet.me/getting-started/overview/) | [User Guide](https://docs-comfosense.verdet.me/user-guide/main-screen/) | [Home Assistant](https://docs-comfosense.verdet.me/home-assistant/mqtt/) | [Changelog](CHANGELOG.md)
+**[Website](https://comfosense-touch.verdet.me)** | **[Install from the browser](https://comfosense-touch.verdet.me/install/)** | [Documentation](https://docs-comfosense.verdet.me) | [Getting Started](https://docs-comfosense.verdet.me/getting-started/overview/) | [User Guide](https://docs-comfosense.verdet.me/user-guide/main-screen/) | [Home Assistant](https://docs-comfosense.verdet.me/home-assistant/mqtt/) | [Changelog](CHANGELOG.md)
+
+> [!TIP]
+> **The easy way in: [comfosense-touch.verdet.me](https://comfosense-touch.verdet.me/).** See the device in 3D, press its screen, then **[install the firmware from the browser](https://comfosense-touch.verdet.me/install/)**: plug the board in with a USB cable and press Install. Nothing to install on the computer, no file to edit.
 
 <img width="869" height="443" alt="Direct mode: the touch screen on the wall in place of the ComfoSense, with its key features" src="https://github.com/user-attachments/assets/0ac9e52d-0ce7-4bae-bc95-ab738f8bc27c" />
 
@@ -33,7 +37,7 @@ This device replaces two Zehnder parts at once: the ComfoConnect LAN C (the brid
 
 ## What's new
 
-**v2.0.0:** No file to edit any more: at the first start the device opens its own Wi-Fi, `ComfoSense-XXXX`, and every setting is made on a page that opens on the phone (Wi-Fi, MQTT, bridge or remote client, time zone, screen), in six languages. The touch screen has a fourth page, NETWORK: Wi-Fi on / off, the setup Wi-Fi with its password and a QR code, and where the time comes from. The device starts and works without Wi-Fi; with Wi-Fi off the time comes from the ventilation unit. A `secrets.h` still works as the defaults, and a device built with one keeps working as before after the update. Ready-made firmware with every release, installed on a new board from the browser. See [First start](https://docs-comfosense.verdet.me/getting-started/first-start/), [Network screen](https://docs-comfosense.verdet.me/user-guide/network-screen/) and the [changelog](CHANGELOG.md).
+**v2.0.0:** No file to edit any more: at the first start the device opens its own Wi-Fi, `ComfoSense-XXXX`, and every setting is made on a page that opens on the phone (Wi-Fi, MQTT, bridge or remote client, time zone, screen), in six languages. The touch screen has a fourth page, NETWORK: Wi-Fi on / off, the setup Wi-Fi with its password and a QR code, and where the time comes from. The device starts and works without Wi-Fi; with Wi-Fi off the time comes from the ventilation unit. A `secrets.h` still works as the defaults, and a device built with one keeps working as before after the update. Ready-made firmware with every release, [installed on a new board from the browser](https://comfosense-touch.verdet.me/install/). See [First start](https://docs-comfosense.verdet.me/getting-started/first-start/), [Network screen](https://docs-comfosense.verdet.me/user-guide/network-screen/) and the [changelog](CHANGELOG.md).
 
 Tested on [Waveshare ESP32-S3-RS485 CAN](https://www.waveshare.com/esp32-s3-rs485-can.htm?&aff_id=142371) as MQTT Bridge (server) and [Waveshare ESP32-S3-Touch Rev4](https://www.waveshare.com/esp32-s3-touch-lcd-4.htm?&aff_id=142371) as client display (Works on both Rev3 and Rev4)
 
@@ -43,6 +47,7 @@ All versions: [Release Notes](https://docs-comfosense.verdet.me/release-notes/).
 
 - **Touch control over the CAN bus**: fan speed, BOOST in 20 minute steps and the temperature profile (NORMAL, COOL, WARM), without going through the MQTT broker.
 - **Four pages**: MAIN, PERFORMANCE (fans, bypass, energy), SETTINGS (brightness, night mode, device information) and NETWORK (Wi-Fi, setup portal). Swipe to change the page.
+- **Install from the browser**: ready-made firmware with every release, put on a new board from [the website](https://comfosense-touch.verdet.me/install/) over USB. Nothing to build.
 - **Set up from a phone**: no file to edit. At the first start the device opens its own Wi-Fi and a page on the phone holds every setting, in six languages.
 - **Six languages**: English, German, French, Italian, Dutch and Spanish, with Zehnder's own words.
 - **The unit always wins**: a change made at the unit, by its schedule or on a ComfoSense C is never overridden by an echo from Home Assistant. Speed commands are checked against what the unit reports.
@@ -63,9 +68,11 @@ Details, power and the mounting bracket: [Hardware](https://docs-comfosense.verd
 
 ## Quick start
 
-**Without building:** install the ready-made firmware on a new board from the browser at [comfosense-touch.verdet.me/install](https://comfosense-touch.verdet.me/install/) (Chrome or Edge on a computer, USB cable), then continue with step 3.
+### 1. Put the firmware on the board
 
-**Building it yourself:**
+**The easy way, from the browser:** open [comfosense-touch.verdet.me/install](https://comfosense-touch.verdet.me/install/) in Chrome or Edge on a computer, plug the board in with a USB-C cable and press Install. Nothing to install on the computer, no file to edit. This is for a new board: it erases the board, saved settings included. To update a device that already runs ComfoSense Touch and keep its settings, see [Web log and OTA](https://docs-comfosense.verdet.me/user-guide/web-log-ota/).
+
+**Or build it yourself** with PlatformIO:
 
 1. In `platformio.ini`, set the path to your device (by default `/dev/cu.usbmodem1101`).
 2. Build, flash and watch the log with PlatformIO:
@@ -77,7 +84,9 @@ pio run -t upload -e esp32s3
 pio device monitor -b 115200
 ```
 
-3. At the first start the device opens its own Wi-Fi, `ComfoSense-XXXX`. Join it with a phone (the touch screen shows the password and a QR code) and fill in Wi-Fi, MQTT, bridge or remote client, timezone and the screen settings on the page that opens ([first start](https://docs-comfosense.verdet.me/getting-started/first-start/)).
+### 2. Set it up from a phone
+
+At the first start the device opens its own Wi-Fi, `ComfoSense-XXXX`. Join it with a phone (the touch screen shows the password and a QR code) and fill in Wi-Fi, MQTT, bridge or remote client, timezone and the screen settings on the page that opens ([first start](https://docs-comfosense.verdet.me/getting-started/first-start/)).
 
 The full guide: [Flashing the firmware](https://docs-comfosense.verdet.me/getting-started/flashing/).
 
