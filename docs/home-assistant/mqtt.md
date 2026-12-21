@@ -34,3 +34,13 @@ These topics (ie. "comfoair/commands/ventilation_level_3") need no payload to be
   * set_mode : which accepts `auto` or `manual` as payload, and would be equivalent to the "auto" and "manual" above
 
 You may use any visual MQTT client of your choice (ie [MQTT Explorer](http://mqtt-explorer.com/)) to see the topics and values being set, and to debug your HA config, if it does not work the first time.
+
+## Devices topics (since 2.1.0)
+
+Every device (bridge and remote clients) publishes a retained message about itself on `comfoair/devices/<code>` (with your topic prefix in place of `comfoair`). `<code>` is the end of the device's setup Wi-Fi name in small letters, for example `comfoair/devices/a1b2`. The payload is JSON, for example:
+
+```json
+{"name":"Living room","role":"client","rev":"Rev 4","fw":"2.1.0","ip":"192.168.1.41","host":"comfosense-a1b2.local"}
+```
+
+`role` is `bridge` or `client`, `rev` is the board (`""` for a bridge box without a screen), `name` is empty when none is set. It is sent again on every connection to the broker and when a value changes. When a device leaves (restart from the setup page, or lost connection: the broker sends its last will), the topic is emptied. The devices read these topics for the card Devices of their setup page. They are not commands, and Home Assistant does not need them.

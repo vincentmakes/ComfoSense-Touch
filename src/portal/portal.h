@@ -20,6 +20,7 @@ class WiFi;
 class MQTT;
 class TimeManager;
 class ScreenManager;
+class PresenceService;
 
 // What a save changed that is applied while running. Applied by
 // portalApplySettings() (main.cpp, owns the screen and its managers) from
@@ -46,7 +47,8 @@ void portalApplySettings(const PortalApply& a);
 class Portal {
  public:
   Portal();
-  void begin(WiFi* wifi, MQTT* mqtt, TimeManager* time_mgr, ScreenManager* screen_mgr);
+  void begin(WiFi* wifi, MQTT* mqtt, TimeManager* time_mgr, ScreenManager* screen_mgr,
+             PresenceService* presence);
   // Routes, header collection, captive answer; before server.begin()
   // (OTA::setup())
   void setup(WebServer& server);
@@ -74,6 +76,7 @@ class Portal {
   MQTT* mqtt_;
   TimeManager* time_;
   ScreenManager* screen_;
+  PresenceService* presence_;
 
   DNSServer dns_;
   bool dns_running_;
@@ -104,6 +107,7 @@ class Portal {
   void handleJoin();
   void handleRestart();
   void handleErase();
+  void handleDevices();
   void handleNotFound();
 
   void hostAddresses(char* sta, size_t sta_size, char* ap, size_t ap_size);

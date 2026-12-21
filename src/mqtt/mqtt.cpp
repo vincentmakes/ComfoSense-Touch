@@ -45,8 +45,17 @@ WiFiClient wifiClient;
       }
       payload[length] = '\0';
 
-      // Safe dispatch: only call callback if topic is registered
+      // Safe dispatch: only call callback if topic is registered. Exact topic
+      // first, then a subscription "<parent>/+" (one level, the last one)
       auto it = subscriptions.find(topic);
+      if (it == subscriptions.end()) {
+        const char* slash = strrchr(topic, '/');
+        if (slash && slash[1] != '\0') {
+          std::string wild(topic, (size_t)(slash - topic) + 1);
+          wild += '+';
+          it = subscriptions.find(wild);
+        }
+      }
       if (it == subscriptions.end()) {
         Serial.printf("MQTT: no handler for %s\n", topic);
         return;
@@ -136,6 +145,14 @@ WiFiClient wifiClient;
     return done;
   }
 
+  void MQTT::setClientId(const char* id) { client_id = id ? id : ""; }
+  void MQTT::setWill(const char* topic) { will_topic = topic ? topic : ""; }
+
+  void MQTT::stop() {
+    stopped = true;
+    if (client.connected()) client.disconnect();
+  }
+
   void MQTT::reconnect() {
     client.disconnect();
     // Connect on the next loop(), not after the usual 5 s wait
@@ -145,7 +162,7 @@ WiFiClient wifiClient;
 // PRIVATE STUFF
 
   void MQTT::ensureConnected() {
-    if (this->client.connected()) {
+    if (stopped || this->client.connected()) {
       return;
     }
 
@@ -157,13 +174,19 @@ WiFiClient wifiClient;
     lastReconnectAttempt = now;
 
     Serial.print("Attempting MQTT connection...");
-    String clientId = "ESP32Client-";
-    clientId += String(random(0xffff), HEX);
-    // No user name set: a broker without login
+    String clientId = client_id.c_str();
+    if (!clientId.length()) {
+      clientId = "ESP32Client-";
+      clientId += String(random(0xffff), HEX);
+    }
+    // No user name set: a broker without login. Last will (when set):
+    // retained, empty, QoS 0.
     const DeviceConfig& cfg = config();
-    bool ok = cfg.mqtt_user[0]
-        ? client.connect(clientId.c_str(), cfg.mqtt_user, cfg.mqtt_pass)
-        : client.connect(clientId.c_str());
+    const char* user = cfg.mqtt_user[0] ? cfg.mqtt_user : NULL;
+    const char* pass = cfg.mqtt_user[0] ? cfg.mqtt_pass : NULL;
+    bool ok = will_topic.length()
+        ? client.connect(clientId.c_str(), user, pass, will_topic.c_str(), 0, true, "")
+        : client.connect(clientId.c_str(), user, pass);
     if (ok) {
       connect_count++;
       Serial.println("connected");

@@ -4,6 +4,7 @@
 #include <esp_mac.h>
 #include "wifi.h"
 #include "wifi_signal.h"
+#include "device_name.h"
 #include "../ui/GUI.h"
 #include "../board_config.h"  // For hasDisplay()
 
@@ -84,11 +85,10 @@ namespace comfoair {
   void WiFi::setup() {
     Serial.println();
 
-    // Name from the last two bytes of the station MAC (read from the eFuse,
-    // no radio needed)
-    uint8_t mac[6] = {0};
-    esp_read_mac(mac, ESP_MAC_WIFI_STA);
-    snprintf(ap_name, sizeof(ap_name), "ComfoSense-%02X%02X", mac[4], mac[5]);
+    // Name from the last two bytes of the station MAC (device_name.h: the
+    // same code as the host name of a remote client, here in upper case)
+    snprintf(ap_name, sizeof(ap_name), "ComfoSense-%s", deviceId());
+    for (char* p = ap_name + 11; *p; p++) *p = (char)toupper((unsigned char)*p);
     if (hasDisplay()) {
       if (!apPassLoad(ap_pass, sizeof(ap_pass)) || !apPassValid(ap_pass)) {
         ap_pass[0] = '\0';   // made with esp_random() once the radio runs
@@ -103,7 +103,10 @@ namespace comfoair {
     });
     ::WiFi.persistent(false);           // Don't save WiFi config to flash (reduces wear)
     ::WiFi.setAutoReconnect(false);     // set from the policy in step()
-    ::WiFi.setHostname("comfoair-bridge");
+    // Name in the router's list (DHCP): comfosense-bridge / comfosense-<code>.
+    // Set before the radio starts: the core hands it over when the station starts.
+    ::WiFi.setHostname(deviceHostName());
+    Serial.printf("WiFi: Host name %s (%s)\n", deviceHostName(), deviceMdnsName());
 
     if (!config().wifi_on) {
       Serial.println("WiFi: Switched off in the settings");

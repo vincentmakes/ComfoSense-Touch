@@ -47,10 +47,12 @@ Since 2.0.0. The words are those of the setup page and of the screen.
 | `NTM_WAKE_DURATION_SEC` | Screen: Stays on after a touch | |
 | `DIMMING_ENABLED` | Screen: Dimming | |
 | `DIMMING_DEFAULT_BRIGHTNESS` | Screen: Brightness | SETTINGS page: brightness slider |
+| (none) | Device: Name (optional), since 2.1.0 | |
 
 * Without a `secrets.h` the device starts with the template's values, without Wi-Fi name and MQTT server, and opens its setup Wi-Fi.
 * A device updated from 1.9.0 with a firmware built with its `secrets.h` keeps working as before: when that file has a Wi-Fi name, the device counts as set up, opens no setup Wi-Fi at the start and uses the values of the file until settings are saved on the setup page. The settings made on the screen (brightness, language, night mode) are kept.
 * A change of the mode, of the MQTT settings or of dimming restarts the device; the other settings apply at once.
+* Name (optional), since 2.1.0: a name for the device, for example Living room, at most 24 characters (an accented letter counts as two), no line breaks. Shown in the browser tab, on the setup page, on the web log page and in the card Devices of the other devices. Empty = no name. It has no `secrets.h` value, needs no restart and is removed by "Erase all settings".
 
 ## Time Management
 

@@ -164,7 +164,7 @@ test("first start: join a network until connected", async () => {
   eq(s.headers["x-requested-with"], "ComfoSense", "POST header");
   ok(/^application\/x-www-form-urlencoded/.test(s.headers["content-type"]), "form body");
   const f = Object.fromEntries(new URLSearchParams(s.body));
-  eq(Object.keys(f).sort().join(","), "brightness,dim_on,filter_days,lang,mode,mqtt_host,mqtt_on,mqtt_pass,mqtt_port,mqtt_prefix,mqtt_user,night_always,night_end,night_on,night_start,ssid,tz,wake_s,wifi_on,wifi_pass", "fields sent");
+  eq(Object.keys(f).sort().join(","), "brightness,dim_on,filter_days,lang,mode,mqtt_host,mqtt_on,mqtt_pass,mqtt_port,mqtt_prefix,mqtt_user,name,night_always,night_end,night_on,night_start,ssid,tz,wake_s,wifi_on,wifi_pass", "fields sent");
   eq(f.wifi_on, "1", "wifi_on"); eq(f.mode, "bridge", "mode");
   eq(log.stored.ssid, "MyHome", "stored network"); eq(log.stored.wifi_pass, "correct horse", "stored password");
   eq(log.stored.tz, "WET0WEST,M3.5.0/1,M10.5.0", "stored time zone"); eq(log.stored.mqtt_pass, "s3cret-mqtt", "stored MQTT password");
@@ -316,7 +316,7 @@ test("bridge box: no mode, no screen, no Wi-Fi switch", async () => {
   await page.click("#save");
   await waitMsg(page, tx("msg_joined", "en", { ssid: "MyHome", ip: "192.168.1.42" }));
   const f = Object.fromEntries(new URLSearchParams((await saves())[0].body));
-  eq(Object.keys(f).sort().join(","), "mqtt_host,mqtt_on,mqtt_pass,mqtt_port,mqtt_prefix,mqtt_user,ssid,tz,wifi_pass", "fields sent by a bridge box");
+  eq(Object.keys(f).sort().join(","), "mqtt_host,mqtt_on,mqtt_pass,mqtt_port,mqtt_prefix,mqtt_user,name,ssid,tz,wifi_pass", "fields sent by a bridge box");
 });
 
 test("restart dialog: focus, Escape, Tab, confirm", async () => {
@@ -429,8 +429,8 @@ test("passwords never in an answer or in the page", async () => {
   for (const b of current.bodies) for (const s of SECRETS) ok(!b.includes(s), `password "${s}" in an answer`);
   const html = zlib.gunzipSync(pageBytes()).toString("utf8");
   const addrs = html.replace(/\/\/ .*$/gm, "").match(/https?:[^"'\s)]*|\/\/[a-z][^"'\s)]*/gi) || [];
-  eq(addrs.sort().join(" "), "https://comfosense-touch.verdet.me https://comfosense-touch.verdet.me/firmware/",
-     "the only addresses of another host: the credit link and FW_SITE");
+  eq(addrs.sort().join(" "), "http:// https://comfosense-touch.verdet.me https://comfosense-touch.verdet.me/firmware/",
+     "the only addresses of another host: the Devices card's link (\"http://\" + a checked address), the credit link and FW_SITE");
   ok(!/<(script|link|img|iframe|style)[^>]+(src|href)="(?!data:)/i.test(html), "no script, style, font or picture loaded from anywhere");
   ok(!/\binnerHTML\b|\balert\(|\bconfirm\(|\bprompt\(|localStorage|sessionStorage/.test(html), "no innerHTML, dialogs or storage");
   ok(!/mock|design|sample/i.test(html), "no mention of the mock or the design");
@@ -874,6 +874,208 @@ test("mock contract: /update follows the device's rules", async () => {
   f = form(appImage("2.1.0", 1000));
   r = await post({ "Content-Type": f.type, Host: "192.168.1.42:80", "X-Requested-With": "ComfoSense" }, f.body);
   eq(r.text, "OK", "application image");
+});
+
+// ---- Devices card, device name, tab title ----
+
+const OTHERS = [
+  { id: "c0de", name: "Living room", role: "client", rev: "Rev 4", fw: "2.1.0", ip: "192.168.1.41", host: "comfosense-c0de.local" },
+  { id: "beef", name: "", role: "client", rev: "Rev 3", fw: "2.0.0", ip: "192.168.1.43", host: "comfosense-beef.local" },
+];
+const rows = (page) => page.$$eval("#devs li", (lis) => lis.map((li) => ({
+  b: li.querySelector("b").textContent, small: [...li.querySelectorAll("small")].map((x) => x.textContent),
+  chip: li.querySelector(".chip") ? li.querySelector(".chip").textContent : null,
+  href: li.querySelector("a") ? li.querySelector("a").getAttribute("href") : null,
+  target: li.querySelector("a") ? li.querySelector("a").getAttribute("target") : null,
+  link: li.querySelector("a") ? li.querySelector("a").textContent : null,
+  newClass: [...li.querySelectorAll("small.new")].length,
+  html: li.innerHTML })));
+const waitDevs = (page) => page.waitForFunction(() => !document.getElementById("sec-devs").hidden && document.querySelectorAll("#devs li").length > 0, null, { timeout: 10000 })
+  .catch(() => { throw new Fail("Devices card not shown"); });
+
+test("devices: card hidden with no other device, or without MQTT", async () => {
+  let page = await open("home");
+  await page.waitForTimeout(800);
+  ok(!(await visible(page, "#sec-devs")), "hidden: nobody else");
+  ok((await deviceLog()).requests.some((r) => r.path === "/api/devices"), "asked at page load");
+  await closePage();
+  page = await open("home", { opts: { others: OTHERS, state: { mqtt_ok: false } } });
+  await page.waitForTimeout(800);
+  ok(!(await visible(page, "#sec-devs")), "hidden: MQTT not connected (the device lists nobody)");
+  await closePage();
+  page = await open("first", { opts: { others: OTHERS } });
+  await page.waitForTimeout(800);
+  ok(!(await visible(page, "#sec-devs")), "hidden on the setup Wi-Fi before MQTT");
+});
+
+test("devices: two others, this device first, links, update hint", async () => {
+  const page = await open("home", { opts: { others: OTHERS }, site: fwJson("2.1.0") });
+  await page.selectOption("#ui-lang", "0");
+  await waitDevs(page);
+  await waitFw(page, tx("fw_new", "en", { v: "2.1.0" }));
+  ok(await page.evaluate(() => document.getElementById("sec-devs").nextElementSibling.id === "sec-fw"), "directly above the Firmware card");
+  eq(await page.textContent("#sec-devs h2"), tx("sec_devs", "en"), "title");
+  const r = await rows(page);
+  eq(r.length, 3, "three rows");
+  eq(r[0].b, tx("mode_bridge", "en"), "this device first, no name: its role");
+  eq(r[0].chip, tx("dev_this", "en"), "marked This device");
+  eq(r[0].href, null, "no link to itself");
+  eq(r[0].small[0], `${tx("board_touch", "en")} Rev 4 · Firmware 2.0.0`, "board and version");
+  eq(r[1].b, "Living room", "name of the other");
+  eq(r[1].small[0], `${tx("mode_client", "en")} · ${tx("board_touch", "en")} Rev 4 · Firmware 2.1.0`, "role, board, version");
+  eq(r[1].small[1], "comfosense-c0de.local", "host as small text");
+  eq(r[1].href, "http://192.168.1.41/setup", "link to its setup page");
+  eq(r[1].target, null, "same tab");
+  eq(r[1].link, tx("dev_open", "en"), "link text");
+  eq(r[1].newClass, 0, "up to date: no hint");
+  eq(r[2].b, tx("mode_client", "en"), "no name: the role word");
+  eq(r[2].small[0], `${tx("board_touch", "en")} Rev 3 · Firmware 2.0.0`, "older device");
+  eq(r[2].newClass, 1, "older device: hint");
+  ok(r[2].small.includes(tx("fw_new", "en", { v: "2.1.0" })), "hint text");
+  eq(r[0].newClass, 1, "this device is older too: hint");
+  // No update button for another device
+  eq(await page.$$eval("#devs button", (b) => b.length), 0, "no button on the rows");
+  // German: every text of the card
+  await page.selectOption("#ui-lang", "1");
+  const d = await rows(page);
+  eq(d[0].chip, tx("dev_this", "de"), "German chip");
+  eq(d[1].link, tx("dev_open", "de"), "German link");
+  ok(d[2].small.includes(tx("fw_new", "de", { v: "2.1.0" })), "German hint");
+});
+
+test("devices: values of other devices are text, a bad address gets no link", async () => {
+  const evil = [
+    { id: "dead", name: "<img src=x onerror=alert(1)>", role: "client", rev: "<b>x</b>", fw: "2.1.0", ip: "javascript:alert(1)", host: "<script>alert(2)</script>" },
+    { id: "cafe", name: "Kitchen", role: "client", rev: "Rev 4", fw: "2.1.0", ip: "1.2.3.4/x", host: "comfosense-cafe.local" },
+    { id: "f00d", name: 5, role: [], fw: {}, ip: null },
+    "not an object",
+  ];
+  const page = await open("home", { opts: { others: evil }, before: (p) => p.addInitScript(() => { window.alert = () => { window.__alerted = true; }; }) });
+  await page.selectOption("#ui-lang", "0");
+  await waitDevs(page);
+  const r = await rows(page);
+  eq(r.length, 4, "this device and the three objects");
+  eq(r[1].b, "<img src=x onerror=alert(1)>", "hostile name shown as text");
+  eq(await page.$$eval("#devs img, #devs script, #devs li b b", (x) => x.length), 0, "no element made from a value");
+  ok(r[1].small.includes("<script>alert(2)</script>"), "host shown as text");
+  eq(r[1].href, null, "no link for javascript:");
+  eq(r[2].href, null, "no link for 1.2.3.4/x");
+  eq(r[3].b, tx("mode_bridge", "en"), "wrong types: shown as empty values");
+  eq(r[3].href, null, "no address: no link");
+  ok(!(await page.evaluate(() => window.__alerted)), "nothing ran");
+});
+
+test("devices: asked again every 15 s while the page is shown", async () => {
+  const page = await open("home");
+  await page.waitForTimeout(500);
+  ok(!(await visible(page, "#sec-devs")), "hidden at first");
+  // Another device announces itself (the stand-in keeps its state otherwise)
+  await setScenario("home", { others: OTHERS.slice(0, 1) });
+  await page.waitForFunction(() => !document.getElementById("sec-devs").hidden, null, { timeout: 20000 })
+    .catch(() => { throw new Fail("not shown within 20 s"); });
+  eq((await rows(page)).length, 2, "this device and the new one");
+});
+
+test("tab title and line under the title: name, else the role, in the page's language", async () => {
+  let page = await open("home");
+  eq(await page.title(), `${tx("mode_bridge", "de")} · ComfoSense Touch`, "German, no name");
+  await page.selectOption("#ui-lang", "0");
+  eq(await page.title(), `${tx("mode_bridge", "en")} · ComfoSense Touch`, "English, no name");
+  ok((await page.textContent("#sub")).startsWith("Firmware 2.0.0 · "), "sub line without a name");
+  await closePage();
+  page = await open("home", { opts: { mode: "client" } });
+  eq(await page.title(), `${tx("mode_client", "de")} · ComfoSense Touch`, "German, remote client");
+  await page.selectOption("#ui-lang", "2");
+  eq(await page.title(), `${tx("mode_client", "fr")} · ComfoSense Touch`, "French, remote client");
+  await closePage();
+  page = await open("home", { opts: { dev_name: "Living room" } });
+  eq(await page.title(), "Living room · ComfoSense Touch", "name");
+  ok((await page.textContent("#sub")).startsWith("Living room · Firmware 2.0.0 · "), "sub line starts with the name");
+  await page.selectOption("#ui-lang", "0");
+  eq(await page.title(), "Living room · ComfoSense Touch", "name in every language");
+});
+
+test("device name: saved, too long refused, kept after an update run", async () => {
+  let page = await open("home", { site: fwJson("2.1.0") });
+  await page.selectOption("#ui-lang", "0");
+  eq(await page.textContent("label[for=name]"), tx("dev_name", "en"), "label");
+  eq(await page.textContent("#name-hint"), tx("name_hint", "en"), "hint");
+  ok(await page.evaluate(() => { const s = document.getElementById("sec-device"); return s.querySelector("h2").nextElementSibling.getAttribute("for") === "name"; }), "first thing of the Device section");
+  // Too long in bytes (13 accented letters = 26 bytes): marked, nothing sent
+  await page.fill("#name", "é".repeat(13));
+  await page.click("#save");
+  await waitMsg(page, tx("msg_fix", "en"));
+  ok(await visible(page, "#name-err"), "error shown");
+  eq(await page.textContent("#name-err"), tx("err_name", "en"), "error text");
+  eq(await page.getAttribute("#name", "aria-invalid"), "true", "marked");
+  eq((await saves()).length, 0, "nothing sent");
+  // A good one (spaces around removed)
+  await page.fill("#name", "  Living room  ");
+  await page.click("#save");
+  await waitMsg(page, tx("msg_saved", "en"));
+  ok(!(await visible(page, "#name-err")), "error gone");
+  eq(new URLSearchParams((await saves())[0].body).get("name"), "Living room", "sent trimmed");
+  eq((await deviceLog()).stored.name, "Living room", "stored");
+  await page.waitForFunction(() => document.title === "Living room · ComfoSense Touch", null, { timeout: 5000 })
+    .catch(() => { throw new Fail("title after the save: " + document.title); });
+  eq(await page.inputValue("#name"), "Living room", "field after the save");
+  // Typed, not saved, then an update: the field keeps what was typed
+  await page.fill("#name", "Kitchen");
+  await waitFw(page, tx("fw_new", "en", { v: "2.1.0" }));
+  await pressUpdate(page, "2.1.0");
+  await waitFw(page, tx("fw_done", "en", { v: "2.1.0" }), 30000);
+  eq(await page.inputValue("#name"), "Kitchen", "typed name kept after the update");
+  eq((await deviceLog()).stored.name, "Living room", "not saved by the update");
+  await closePage();
+  // The device refuses it: marked from the answer
+  page = await open("home", { opts: { reject: ["name"] } });
+  await page.fill("#name", "Hall");
+  await page.click("#save");
+  await waitMsg(page, tx("msg_fix", "de"));
+  ok(await visible(page, "#name-err"), "refused by the device: marked");
+});
+
+test("devices and name: six languages, no overflow at 390 and 1280 px", async () => {
+  const long = [{ id: "c0de", name: "Wohnzimmer Erdgeschoss 1", role: "client", rev: "Rev 4", fw: "2.0.0", ip: "192.168.100.241", host: "comfosense-c0de.local" },
+                { id: "beef", name: "", role: "bridge", rev: "", fw: "2.0.0", ip: "192.168.100.242", host: "comfosense-bridge.local" }];
+  for (const width of [390, 1280]) {
+    for (const lang of LANGS) {
+      const page = await open("home", { viewport: { width, height: 900 }, opts: { others: long, dev_name: "Salle de séjour étage 1" }, site: fwJson("2.1.0") });
+      await page.selectOption("#ui-lang", String(LANGS.indexOf(lang)));
+      await waitDevs(page);
+      await waitFw(page, tx("fw_new", lang, { v: "2.1.0" }));
+      await page.fill("#name", "é".repeat(20));   // 40 bytes
+      await page.click("#save");
+      await waitMsg(page, tx("msg_fix", lang));
+      for (const [sel, k] of [["#sec-devs h2", "sec_devs"], ["label[for=name]", "dev_name"], ["#name-hint", "name_hint"], ["#name-err", "err_name"]])
+        eq(await page.textContent(sel), tx(k, lang), `${lang} ${k}`);
+      for (const k of ["sec_devs", "dev_this", "dev_open", "dev_name", "name_hint", "err_name"]) ok(T[k].length === 6 && T[k].every((x) => x.trim()), `${k}: six texts`);
+      const r = await rows(page);
+      eq(r[0].chip, tx("dev_this", lang), `${lang} chip`);
+      eq(r[1].link, tx("dev_open", lang), `${lang} link`);
+      const bad = await page.evaluate(() => {
+        const out = [];
+        if (document.documentElement.scrollWidth > window.innerWidth) out.push("wider than the window");
+        for (const e of document.querySelectorAll("#sec-devs, #sec-devs *, #sec-device, #sec-device *, #sub")) {
+          const r = e.getBoundingClientRect(), box = (e.closest("section") || document.body).getBoundingClientRect();
+          if (r.width && !e.closest("[hidden]") && (r.right > box.right + 0.5 || e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflow !== "visible")) out.push("sticks out: " + (e.id || e.tagName + "." + e.className));
+        }
+        return out;
+      });
+      ok(bad.length === 0, `${lang} / ${width} px: ${bad.join("; ")}`);
+      await closePage();
+    }
+  }
+});
+
+test("firmware: on the setup Wi-Fi, opened under the device's own mDNS name: the site is asked", async () => {
+  const page = await open("home", { opts: { state: { ap: true, ip: "10.9.9.9" } } });
+  await waitFw(page, tx("fw_ap", "de"));
+  eq(current.site.length, 0, "under another name: no request");
+  // The same page reached as comfosense-bridge.local (dev.host = the name in the address bar)
+  await page.evaluate(() => { dev.host = location.hostname; look(); });
+  await waitFw(page, tx("fw_current", "de"));
+  eq(current.site.join(","), "firmware.json", "asked");
 });
 
 // ---------------------------------------------------------------------------

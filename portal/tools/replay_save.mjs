@@ -27,6 +27,7 @@ const formOf = (c) => ({
   mqtt_port: c.mqtt_port, mqtt_user: c.mqtt_user, mqtt_pass: "", mqtt_prefix: c.mqtt_prefix, tz: c.tz,
   lang: c.lang, dim_on: c.dim_on, brightness: c.brightness, night_on: c.night_on, night_start: c.night_start,
   night_end: c.night_end, night_always: c.night_always, wake_s: c.wake_s, filter_days: c.filter_days,
+  name: c.name,
 });
 
 const NEW_NET = { ssid: "MyHome", wifi_pass: "home-secret-1" };
@@ -66,6 +67,14 @@ const CASES = [
   ["bridge box: no network", "box", {}, { ...BROKER }],
   ["unchanged prefix home.vent/comfoair", "home", { prefix: "home.vent/comfoair" }, {}],
   ["prefix changed to home.vent/comfoair", "home", {}, { mqtt_prefix: "home.vent/comfoair" }],
+  ["name set", "home", {}, { name: "Living room" }],
+  ["name with accents, 24 bytes", "home", {}, { name: "Küche Küche Küche Kü" }],
+  ["name with spaces around (the device trims)", "home", {}, { name: "  Hall  " }],
+  ["name markup is only text", "home", {}, { name: "<img src=x onerror=1>" }],
+  ["wrong: name 25 bytes", "home", {}, { name: "x".repeat(25) }],
+  ["wrong: name 13 accented letters (26 bytes)", "home", {}, { name: "é".repeat(13) }],
+  ["wrong: name with a tab", "home", {}, { name: "a\tb" }],
+  ["name on a bridge box", "box", {}, { ...NEW_NET, ...BROKER, name: "Cellar" }],
 ];
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "replay-"));
@@ -85,13 +94,15 @@ for (const [label, scen, opts, edits] of CASES) {
     headers: { "Content-Type": "application/x-www-form-urlencoded", "X-Requested-With": "ComfoSense" },
   });
   const j = await r.json();
-  rows.push({ label, body, mock: { ok: j.ok, errors: j.errors || [], restart: !!j.restart, join: !!j.join } });
+  const stored = (await (await fetch(base + "/__test/log")).json()).stored;
+  rows.push({ label, body, mock: { ok: j.ok, errors: j.errors || [], restart: !!j.restart, join: !!j.join, name: j.ok ? stored.name : dev.c.name } });
   lines.push(`${scen}\t${opts.prefix || "-"}\t${body}`);
 }
 await mock.close();
 const out = execFileSync(bin, { input: lines.join("\n") + "\n" }).toString().trim().split("\n").map((l) => JSON.parse(l));
 
-const fmt = (a) => a.ok ? `ok restart=${a.restart ? 1 : 0} join=${a.join ? 1 : 0}` : `400 [${a.errors.join(",")}]`;
+const fmt = (a) => (a.ok ? `ok restart=${a.restart ? 1 : 0} join=${a.join ? 1 : 0}` : `400 [${a.errors.join(",")}]`) +
+  (a.name ? ` name="${a.name}"` : "");
 let diff = 0;
 console.log("| Case | Mock | Firmware | Same |");
 console.log("| --- | --- | --- | --- |");

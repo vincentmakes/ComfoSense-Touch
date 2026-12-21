@@ -60,7 +60,18 @@ The setup Wi-Fi closes 60 seconds after the device joined the home Wi-Fi.
 
 ## Reaching the page later
 
-On the home network the same page is at `http://<IP of the device>/setup` or `http://comfoesp32.local/setup`, and the web log / update page (`http://<IP of the device>/`) has a link to it. The IP address is on the SETTINGS page of the touch display (DEVICE panel). The page is also reached under any other name that points to the device: it is sent on to the device's IP address.
+On the home network the same page is at `http://<IP of the device>/setup` or `http://comfoesp32.local/setup` (since 2.1.0 that name is the bridge only, see below), and the web log / update page (`http://<IP of the device>/`) has a link to it. The IP address is on the SETTINGS page of the touch display (DEVICE panel). The page is also reached under any other name that points to the device: it is sent on to the device's IP address.
+
+Since 2.1.0 every device has its own name on the network, also in the list of the router:
+
+* the bridge: `comfosense-bridge`, so its page is at `http://comfosense-bridge.local/setup`. It still answers to `http://comfoesp32.local/setup` as well;
+* a remote client: `comfosense-` and a code of four characters, for example `http://comfosense-a1b2.local/setup`. The code is the same as at the end of the name of its setup Wi-Fi (`ComfoSense-A1B2`).
+
+The tab of the browser shows the device's name (or Bridge / Remote client), and the line under the title starts with it. The name is set under Device: "Name (optional)", for example Living room, at most 24 characters (an accented letter counts as two). It needs no restart.
+
+When several devices use the same MQTT broker and topic prefix (a bridge and its remote clients), the card Devices lists them all, above Firmware: name, mode and board, firmware version, network name, and a link "Open" to that device's own page. "This device" is the one whose page is open. A device with an older firmware shows "Version x is available". The card is shown only while MQTT is connected and at least one other device is known.
+
+![The card Devices: the bridge and two remote clients](../images/portal-devices.png){ width="260" }
 
 On a touch display, START on the NETWORK page opens the setup Wi-Fi again for 10 minutes, see [Network screen](../user-guide/network-screen.md#setup-panel).
 

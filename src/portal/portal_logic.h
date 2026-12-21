@@ -30,26 +30,8 @@ namespace portal {
 // ---------------------------------------------------------------------------
 
 // Length of the valid UTF-8 sequence at s (1-4), 0 when the bytes there are
-// not one (stray continuation byte, overlong form, surrogate, above
-// U+10FFFF, cut short). s[0] must not be 0.
-inline size_t utf8SequenceLength(const unsigned char* s) {
-  unsigned char c = s[0];
-  if (c < 0x80) return 1;
-  size_t n;
-  uint32_t cp;
-  if (c >= 0xC2 && c <= 0xDF) { n = 2; cp = c & 0x1F; }
-  else if (c >= 0xE0 && c <= 0xEF) { n = 3; cp = c & 0x0F; }
-  else if (c >= 0xF0 && c <= 0xF4) { n = 4; cp = c & 0x07; }
-  else return 0;
-  for (size_t i = 1; i < n; i++) {
-    if ((s[i] & 0xC0) != 0x80) return 0;   // also stops at the terminator
-    cp = (cp << 6) | (s[i] & 0x3F);
-  }
-  if (n == 3 && cp < 0x800) return 0;                 // overlong
-  if (n == 3 && cp >= 0xD800 && cp <= 0xDFFF) return 0;  // surrogate
-  if (n == 4 && (cp < 0x10000 || cp > 0x10FFFF)) return 0;
-  return n;
-}
+// not one (device_config.h). s[0] must not be 0.
+inline size_t utf8SequenceLength(const unsigned char* s) { return configUtf8Length(s); }
 
 // Appends JSON to a fixed buffer. Commas are placed by the writer. When the
 // buffer is too small nothing more is written and ok() is false (the answer
@@ -174,7 +156,8 @@ class JsonWriter {
 // Who may call (the device has no login)
 // ---------------------------------------------------------------------------
 
-// The mDNS name of the device (OTA::setup())
+// The mDNS name of every device before 2.1.0; since then the bridge still
+// answers it (OTA::setup()), every device accepts it
 static const char PORTAL_MDNS_HOST[] = "comfoesp32.local";
 
 inline char asciiLower(char c) { return (c >= 'A' && c <= 'Z') ? (char)(c - 'A' + 'a') : c; }
@@ -192,17 +175,21 @@ inline bool hostIs(const char* host, size_t len, const char* name) {
 }
 
 // The Host header names the device: its station address, its access point
-// address (each "" while not up) or its mDNS name, with or without ":80".
-// Anything else (another name that resolves to the device: DNS rebinding,
-// or a name the captive DNS answered) is refused. Spaces around the value
-// are ignored (the core does not trim it for a GET).
-inline bool portalHostAllowed(const char* host, const char* sta_ip, const char* ap_ip) {
+// address (each "" while not up), its own mDNS name (own_host, e.g.
+// "comfosense-bridge.local"; NULL or "" = none) or the old name
+// comfoesp32.local, with or without ":80", letters in any case. Anything
+// else (another name that resolves to the device: DNS rebinding, a name the
+// captive DNS answered, another device's comfosense-....local) is refused.
+// Spaces around the value are ignored (the core does not trim it for a GET).
+inline bool portalHostAllowed(const char* host, const char* sta_ip, const char* ap_ip,
+                              const char* own_host = NULL) {
   if (!host) return false;
   while (*host == ' ' || *host == '\t') host++;
   size_t len = strlen(host);
   while (len > 0 && (host[len - 1] == ' ' || host[len - 1] == '\t')) len--;
   if (len == 0) return false;
-  return hostIs(host, len, sta_ip) || hostIs(host, len, ap_ip) || hostIs(host, len, PORTAL_MDNS_HOST);
+  return hostIs(host, len, sta_ip) || hostIs(host, len, ap_ip) || hostIs(host, len, own_host) ||
+         hostIs(host, len, PORTAL_MDNS_HOST);
 }
 
 // A POST must carry "X-Requested-With: ComfoSense": a page of another
@@ -335,7 +322,7 @@ inline bool parseWhole(const char* s, long lo, long hi, long& out) {
 static const char* const FORM_FIELDS[] = {
   "wifi_on", "ssid", "wifi_pass", "mode", "mqtt_on", "mqtt_host", "mqtt_port",
   "mqtt_user", "mqtt_pass", "mqtt_prefix", "tz", "lang", "dim_on", "brightness",
-  "night_on", "night_start", "night_end", "night_always", "wake_s", "filter_days",
+  "night_on", "night_start", "night_end", "night_always", "wake_s", "filter_days", "name",
 };
 static const int FORM_FIELD_COUNT = (int)(sizeof(FORM_FIELDS) / sizeof(FORM_FIELDS[0]));
 
@@ -536,6 +523,22 @@ inline FormResult applyForm(const FormFields& f, const DeviceConfig& old_cfg,
     long days = c.filter_warn_days;
     readWhole(f, "filter_days", 0, CONFIG_FILTER_DAYS_MAX, days, true, r);
     c.filter_warn_days = (uint16_t)days;
+  }
+
+  // Name of the device: spaces at both ends removed; too long (bytes),
+  // control characters or bytes that are not UTF-8 = error
+  const char* name = f.get("name");
+  if (name) {
+    while (*name == ' ') name++;
+    size_t len = strlen(name);
+    while (len > 0 && name[len - 1] == ' ') len--;
+    char trimmed[CONFIG_NAME_MAX + 1];
+    if (len <= CONFIG_NAME_MAX) {
+      memcpy(trimmed, name, len);
+      trimmed[len] = '\0';
+    }
+    if (len <= CONFIG_NAME_MAX && validDeviceName(trimmed)) configCopy(c.dev_name, sizeof(c.dev_name), trimmed);
+    else r.error("name");
   }
 
   // Errors in page order

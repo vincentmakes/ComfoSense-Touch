@@ -4,6 +4,8 @@
 #include "portal_page.h"
 #include "../wifi/wifi.h"
 #include "../mqtt/mqtt.h"
+#include "../mqtt/presence_service.h"
+#include "../wifi/device_name.h"
 #include "../time/time_manager.h"
 #include "../screen/screen_manager.h"
 #include "../config/config_store.h"
@@ -37,6 +39,7 @@ static void ipText(IPAddress ip, char* buf, size_t size) {
 
 Portal::Portal()
     : server_(nullptr), wifi_(nullptr), mqtt_(nullptr), time_(nullptr), screen_(nullptr),
+      presence_(nullptr),
       dns_running_(false), dns_failed_at_(0),
       apply_pending_(false), join_pending_(false), wifi_pending_(false), join_from_(0),
       restart_pending_(false), erase_pending_(false), restart_from_(0),
@@ -45,7 +48,9 @@ Portal::Portal()
   memset(&apply_, 0, sizeof(apply_));
 }
 
-void Portal::begin(WiFi* wifi, MQTT* mqtt, TimeManager* time_mgr, ScreenManager* screen_mgr) {
+void Portal::begin(WiFi* wifi, MQTT* mqtt, TimeManager* time_mgr, ScreenManager* screen_mgr,
+                   PresenceService* presence) {
+  presence_ = presence;
   wifi_ = wifi;
   mqtt_ = mqtt;
   time_ = time_mgr;
@@ -66,6 +71,7 @@ void Portal::setup(WebServer& server) {
   server.on("/api/join", HTTP_GET, [this]() { handleJoin(); });
   server.on("/api/restart", HTTP_POST, [this]() { handleRestart(); });
   server.on("/api/erase", HTTP_POST, [this]() { handleErase(); });
+  server.on("/api/devices", HTTP_GET, [this]() { handleDevices(); });
   server.onNotFound([this]() { handleNotFound(); });
 }
 
@@ -84,7 +90,7 @@ bool Portal::allowed(bool post) {
   if (!server_) return false;
   char sta[16], ap[16];
   hostAddresses(sta, sizeof(sta), ap, sizeof(ap));
-  if (!portalHostAllowed(server_->header("Host").c_str(), sta, ap)) return false;
+  if (!portalHostAllowed(server_->header("Host").c_str(), sta, ap, deviceMdnsName())) return false;
   if (post && !portalPostAllowed(server_->header("X-Requested-With").c_str())) return false;
   return true;
 }
@@ -108,7 +114,7 @@ bool Portal::captiveRedirect() {
   if (!server_ || server_->method() != HTTP_GET) return false;
   char sta[16], ap[16];
   hostAddresses(sta, sizeof(sta), ap, sizeof(ap));
-  bool host_ok = portalHostAllowed(server_->header("Host").c_str(), sta, ap);
+  bool host_ok = portalHostAllowed(server_->header("Host").c_str(), sta, ap, deviceMdnsName());
   bool portal_open = wifi_ && wifi_->portalOpen() && ap[0];
   char addr[16];
   ipText(server_->client().localIP(), addr, sizeof(addr));
@@ -183,7 +189,10 @@ void Portal::handleState() {
    .field("rssi", joined ? (int)wifi_->getSignalStrength() : 0)
    .flag("mqtt_ok", mqtt_ && mqtt_->isConnected())
    .field("time", time_src)
+   .field("host", deviceMdnsName())
+   .field("id", deviceId())
    .key("c").beginObject()
+     .field("name", c.dev_name)
      .flag("wifi_on", c.wifi_on)
      .field("ssid", c.wifi_ssid)
      .flag("wifi_pass_set", c.wifi_pass[0] != '\0')
@@ -448,6 +457,18 @@ void Portal::handleErase() {
   restartSoon(true);
 }
 
+// The setup page's Devices card: this device and the others heard on MQTT
+void Portal::handleDevices() {
+  if (!allow(false)) return;
+  JsonWriter w(json_buf, sizeof(json_buf));
+  if (presence_) {
+    presence_->writeDevices(w);
+  } else {
+    w.beginObject().key("self").beginObject().endObject().key("others").beginArray().endArray().endObject();
+  }
+  sendJson(200, w);
+}
+
 void Portal::restartSoon(bool erase) {
   if (!restart_pending_) restart_from_ = millis();
   restart_pending_ = true;
@@ -495,6 +516,9 @@ void Portal::loop() {
     wifi_pending_ = false;
     if (wifi_) wifi_->applyConfig();   // join test, or radio off with Wi-Fi off
   }
+  // Leaving: off the list of devices now, 1.5 s before the restart (the
+  // empty retained payload gets out; MQTT stays down until the restart)
+  if (restart_pending_ && presence_) presence_->leave();
   if (restart_pending_ && now - restart_from_ >= RESTART_DELAY_MS) {
     if (erase_pending_) configEraseAll();
     Serial.println("Portal: restarting");
