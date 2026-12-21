@@ -33,7 +33,7 @@ This device replaces two Zehnder parts at once: the ComfoConnect LAN C (the brid
 
 ## What's new
 
-**v2.0.0:** No file to edit any more: at the first start the device opens its own Wi-Fi, `ComfoSense-XXXX`, and every setting is made on a page that opens on the phone (Wi-Fi, MQTT, bridge or remote client, time zone, screen), in six languages. The touch screen has a fourth page, NETWORK: Wi-Fi on / off, the setup Wi-Fi with its password and a QR code, and where the time comes from. The device starts and works without Wi-Fi; with Wi-Fi off the time comes from the ventilation unit. A `secrets.h` still works as the defaults, and a device built with one keeps working as before after the update. See [First start](https://docs-comfosense.verdet.me/getting-started/first-start/), [Network screen](https://docs-comfosense.verdet.me/user-guide/network-screen/) and the [changelog](CHANGELOG.md).
+**v2.0.0:** No file to edit any more: at the first start the device opens its own Wi-Fi, `ComfoSense-XXXX`, and every setting is made on a page that opens on the phone (Wi-Fi, MQTT, bridge or remote client, time zone, screen), in six languages. The touch screen has a fourth page, NETWORK: Wi-Fi on / off, the setup Wi-Fi with its password and a QR code, and where the time comes from. The device starts and works without Wi-Fi; with Wi-Fi off the time comes from the ventilation unit. A `secrets.h` still works as the defaults, and a device built with one keeps working as before after the update. Ready-made firmware with every release, installed on a new board from the browser. See [First start](https://docs-comfosense.verdet.me/getting-started/first-start/), [Network screen](https://docs-comfosense.verdet.me/user-guide/network-screen/) and the [changelog](CHANGELOG.md).
 
 Tested on [Waveshare ESP32-S3-RS485 CAN](https://www.waveshare.com/esp32-s3-rs485-can.htm?&aff_id=142371) as MQTT Bridge (server) and [Waveshare ESP32-S3-Touch Rev4](https://www.waveshare.com/esp32-s3-touch-lcd-4.htm?&aff_id=142371) as client display (Works on both Rev3 and Rev4)
 
@@ -62,6 +62,10 @@ All versions: [Release Notes](https://docs-comfosense.verdet.me/release-notes/).
 Details, power and the mounting bracket: [Hardware](https://docs-comfosense.verdet.me/getting-started/hardware/) and [Mounting](https://docs-comfosense.verdet.me/getting-started/mounting/).
 
 ## Quick start
+
+**Without building:** install the ready-made firmware on a new board from the browser at [comfosense-touch.verdet.me/install](https://comfosense-touch.verdet.me/install/) (Chrome or Edge on a computer, USB cable), then continue with step 3.
+
+**Building it yourself:**
 
 1. In `platformio.ini`, set the path to your device (by default `/dev/cu.usbmodem1101`).
 2. Build, flash and watch the log with PlatformIO:

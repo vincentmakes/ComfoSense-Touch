@@ -2,6 +2,8 @@
 
 Since 2.0.0 there is no file to edit before flashing: every setting is made from a phone or a computer, on a web page the device serves itself (the setup portal). `src/secrets.h` is optional (see [Configuration](configuration.md)).
 
+The firmware itself is put on a new board from the browser ([install page](https://comfosense-touch.verdet.me/install/)) or with PlatformIO ([Flashing the firmware](flashing.md)).
+
 ## The first start
 
 A device without saved settings opens its own Wi-Fi at the first start: `ComfoSense-XXXX`, where `XXXX` are the last four hex digits of its MAC address. It is protected with a password (WPA2).
