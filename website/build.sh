@@ -11,6 +11,10 @@
 #                        shows the manual way.
 #   else (local, CI)  -> no firmware.
 #
+# Then tools/build_pages.py: the FAQ structured data of the main page (built
+# from its visible questions) and sitemap.xml (from the canonical address of
+# every page); a failure fails the build.
+#
 # Last step: tools/stamp_assets.py adds ?v=<version> to the addresses of the
 # files under assets/ in the pages (and data-asset-version on <html>, read by
 # js/viewer.js), so a changed file gets a new address; a failure fails the build.
@@ -42,7 +46,6 @@ cp -r assets _site/
 # Cloudflare Pages config and crawler files
 [ -f _headers ] && cp _headers _site/
 [ -f robots.txt ] && cp robots.txt _site/
-[ -f sitemap.xml ] && cp sitemap.xml _site/
 
 # Firmware for the install page
 if [ -n "$FIRMWARE_DIR" ]; then
@@ -60,6 +63,12 @@ elif [ "$CF_PAGES" = "1" ]; then
   fi
 else
   echo "No firmware (set FIRMWARE_DIR, or CF_PAGES=1 for the latest release): the install page shows the manual way"
+fi
+
+# FAQ structured data and sitemap.xml (after the copies, before the stamp)
+if ! python3 tools/build_pages.py _site; then
+  echo "ERROR: the pages could not be built (see the lines above)" >&2
+  exit 1
 fi
 
 # Asset version on the addresses under assets/ (after every copy)

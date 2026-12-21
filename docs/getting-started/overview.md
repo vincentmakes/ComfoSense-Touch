@@ -10,6 +10,8 @@ This device can function in two modes: Directly connected to the ComfoAir, in pl
 
 Remote Client requires a simpler MQTT bridge, using the same firmware with slightly different settings
 
+For the Zehnder ComfoAir Q series (Q350, Q450, Q600). Tested on a Q350.
+
 <img width="869" height="443" alt="image" src="https://github.com/user-attachments/assets/0ac9e52d-0ce7-4bae-bc95-ab738f8bc27c" />
 
 
