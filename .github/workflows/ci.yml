@@ -70,6 +70,8 @@ jobs:
       - run: pip install pyyaml
       - name: Version sync, no secrets tracked, HA config parses, setup page header up to date
         run: bash scripts/ci/repo_checks.sh
+      - name: Release files script (factory image checks)
+        run: python3 scripts/release/test_make_factory.py
 
   docs:
     name: Documentation site (mkdocs build --strict)
@@ -135,8 +137,15 @@ jobs:
             test ! -e src/secrets.h
           fi
 
+      # no-secrets also makes the release files in dist/ (target "factory",
+      # scripts/release/pio_factory.py): same firmware.bin, plus the joined image.
       - name: Build
-        run: pio run -e esp32s3 2>&1 | tee build.log
+        run: |
+          if [ "${{ matrix.secrets }}" = "no-secrets" ]; then
+            pio run -e esp32s3 -t factory 2>&1 | tee build.log
+          else
+            pio run -e esp32s3 2>&1 | tee build.log
+          fi
 
       - name: Size summary
         run: |
@@ -149,12 +158,23 @@ jobs:
               echo "Built with the placeholder settings of \`src/secrets_template.h\` (compile check only, no artifact)."
             else
               echo "Built without \`src/secrets.h\`: no Wi-Fi or MQTT settings are compiled in, they are set on the device."
+              f=$(ls dist/comfosense-touch-*-factory.bin)
+              echo ""
+              echo "Factory image \`$(basename "$f")\`: $(stat -c %s "$f") bytes, sha256 \`$(sha256sum "$f" | cut -d ' ' -f 1)\`"
             fi
           } >> "$GITHUB_STEP_SUMMARY"
+
+      # One flat folder: firmware.bin and the five release files of dist/.
+      - name: Artifact folder
+        if: matrix.secrets == 'no-secrets'
+        run: |
+          mkdir artifact
+          cp .pio/build/esp32s3/firmware.bin dist/* artifact/
+          ls -l artifact
 
       - uses: actions/upload-artifact@v4
         if: matrix.secrets == 'no-secrets'
         with:
           name: firmware
-          path: .pio/build/esp32s3/firmware.bin
+          path: artifact/
           retention-days: 14

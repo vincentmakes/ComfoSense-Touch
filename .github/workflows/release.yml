@@ -1,0 +1,166 @@
+name: Release files
+
+# Builds the release files of a published release (factory image, update
+# file, firmware.json; scripts/release/) and attaches them to it.
+# Run it by hand for an existing release: Actions > Release files > Run
+# workflow, with the tag (e.g. v2.0.0).
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag of an existing release, e.g. v2.0.0"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+# Explicit "shell: bash" turns on pipefail (the implicit default does not),
+# so a failing "pio run | tee" fails the step.
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: release-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build the release files
+    runs-on: ubuntu-latest
+    env:
+      # Only ever used through the shell variable, never inside a script.
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - name: Tag shape
+        run: |
+          if ! [[ "$TAG" =~ ^v[0-9]+(\.[0-9]+)*$ ]]; then
+            printf '::error::The tag must look like v1.2.3, it is: %q\n' "$TAG"
+            exit 1
+          fi
+          echo "OK  tag $TAG"
+
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ env.TAG }}
+
+      - name: Tag equals v + FIRMWARE_VERSION
+        run: |
+          version=$(sed -n 's/^#define FIRMWARE_VERSION "\(.*\)"/\1/p' src/version.h)
+          if [ "$TAG" != "v$version" ]; then
+            echo "::error file=src/version.h::The tag is $TAG but FIRMWARE_VERSION at that tag is \"$version\". The tag must be v + FIRMWARE_VERSION."
+            exit 1
+          fi
+          echo "OK  tag $TAG = v + FIRMWARE_VERSION ($version)"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      # No cache: the file users install is built with tools downloaded fresh.
+      - name: Install PlatformIO
+        run: pip install platformio
+
+      - name: Tool versions
+        run: pio --version
+
+      - name: No secrets file
+        run: |
+          if [ -e src/secrets.h ]; then
+            echo "::error file=src/secrets.h::src/secrets.h exists: the release firmware must hold no personal settings"
+            exit 1
+          fi
+          echo "OK  no src/secrets.h"
+
+      - name: Build (target factory)
+        run: |
+          pio run -e esp32s3 -t factory 2>&1 | tee build.log
+          echo "esptool used:"
+          python3 ~/.platformio/packages/tool-esptoolpy/esptool.py version || true
+
+      - name: The five files
+        run: |
+          version=${TAG#v}
+          for f in "comfosense-touch-$version-factory.bin" "comfosense-touch-$version-update.bin" \
+                   comfosense-touch-factory.bin comfosense-touch-update.bin firmware.json; do
+            if [ ! -s "dist/$f" ]; then
+              echo "::error::dist/$f is missing"
+              exit 1
+            fi
+          done
+          count=$(find dist -mindepth 1 | wc -l)
+          if [ "$count" -ne 5 ]; then
+            echo "::error::dist/ holds $count entries, not 5"
+            exit 1
+          fi
+          ls -l dist
+          cat dist/firmware.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-files
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    name: Attach the files to the release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    # Runs no code from the repository: no checkout.
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-files
+          path: release-files
+
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! [[ "$TAG" =~ ^v[0-9]+(\.[0-9]+)*$ ]]; then
+            printf '::error::The tag must look like v1.2.3, it is: %q\n' "$TAG"
+            exit 1
+          fi
+          cd release-files
+          files=(*)
+          if [ "${#files[@]}" -ne 5 ]; then
+            echo "::error::The artifact holds ${#files[@]} files, not 5"
+            exit 1
+          fi
+          gh release upload "$TAG" "${files[@]}" --clobber --repo "$GITHUB_REPOSITORY"
+          {
+            echo "### Files attached to $TAG"
+            echo ""
+            echo "| File | Size (bytes) | sha256 |"
+            echo "| --- | ---: | --- |"
+            for f in "${files[@]}"; do
+              echo "| \`$f\` | $(stat -c %s "$f") | \`$(sha256sum "$f" | cut -d ' ' -f 1)\` |"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # The marketing site shows the new version only after a new deploy.
+      # A Cloudflare Pages deploy hook starts one; without it, by hand.
+      - name: Redeploy the website
+        env:
+          DEPLOY_HOOK: ${{ secrets.CLOUDFLARE_SITE_DEPLOY_HOOK }}
+        run: |
+          by_hand="The marketing site must be redeployed by hand in Cloudflare Pages to show the new version."
+          if [ -z "$DEPLOY_HOOK" ]; then
+            echo "No CLOUDFLARE_SITE_DEPLOY_HOOK secret."
+            printf '\n**Website:** no deploy hook set (secret %s). %s\n' "\`CLOUDFLARE_SITE_DEPLOY_HOOK\`" "$by_hand" >> "$GITHUB_STEP_SUMMARY"
+          elif curl -fsS -X POST --max-time 60 -o /dev/null "$DEPLOY_HOOK"; then
+            echo "Website redeploy started."
+            printf '\n**Website:** redeploy started through the Cloudflare Pages deploy hook.\n' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning::The deploy hook did not answer with success."
+            printf '\n**Website:** the deploy hook failed. %s\n' "$by_hand" >> "$GITHUB_STEP_SUMMARY"
+          fi

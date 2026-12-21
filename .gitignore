@@ -7,3 +7,4 @@ t5/src/secrets_t5.h
 site/
 website/_site/
 scripts/screen-render/build/
+dist/
