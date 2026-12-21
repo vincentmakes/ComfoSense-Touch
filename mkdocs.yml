@@ -39,7 +39,6 @@ exclude_docs: |
   *.pdf
   UserStories.md
   claude.md
-  LILYGO-T5-CLIENT-PLAN.md
   build.sh
   requirements.txt
 
