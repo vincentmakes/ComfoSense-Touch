@@ -26,6 +26,10 @@ typedef struct {
     } data;
 } CAN_FRAME;
 
+// The driver is installed and started by begin() only (bridge mode). Until
+// then (always in remote client mode) read(), sendFrame() and the health
+// check do nothing and return false: no call touches the TWAI driver or the
+// CAN pins.
 class TWAIWrapper {
 private:
     bool initialized;
@@ -38,6 +42,11 @@ public:
     // Get detected board type (for debugging/logging)
     BoardType getBoardType() const {
         return g_board_type;
+    }
+
+    // True once begin() installed and started the driver
+    bool started() const {
+        return initialized;
     }
     
     // Initialize TWAI driver using centralized board config
@@ -243,6 +252,7 @@ private:
     }
 
     void logStatus(const char* why) {
+        if (!initialized) return;
         twai_status_info_t st;
         if (twai_get_status_info(&st) != ESP_OK) return;
         Serial.printf("[TWAI] status (%s): state=%s tx_err=%lu rx_err=%lu queued=%lu tx_failed=%lu arb_lost=%lu bus_errors=%lu\n",
@@ -255,6 +265,7 @@ private:
     // Bring the driver back to RUNNING. Bus-off needs a recovery first; the
     // recovery ends in STOPPED, which needs twai_start().
     void ensureRunning() {
+        if (!initialized) return;
         twai_status_info_t st;
         if (twai_get_status_info(&st) != ESP_OK) return;
 

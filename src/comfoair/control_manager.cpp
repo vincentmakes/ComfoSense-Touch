@@ -4,6 +4,7 @@
 #include "../mqtt/mqtt.h"
 #include "../mqtt/topic.h"
 #include "../config/build_defaults.h"
+#include "../config/config_store.h"
 #include "../board_config.h"  // For hasDisplay()
 
 // C wrapper functions to interface with C GUI events
@@ -57,11 +58,11 @@ void ControlManager::setup() {
     boost_end_time = 0;
     current_temp_profile = 255;
     
-    #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+    if (clientMode()) {
         Serial.println("ControlManager: Ready (Remote Client Mode - commands via MQTT)");
-    #else
+    } else {
         Serial.println("ControlManager: Ready (will send CAN commands when buttons pressed)");
-    #endif
+    }
 }
 
 void ControlManager::setComfoAir(ComfoAir* comfo) {
@@ -228,14 +229,14 @@ void ControlManager::increaseFanSpeed() {
         // Update display immediately
         updateDisplay();
         
-        #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+        if (clientMode()) {
             pending_fan_speed = current_fan_speed;
             fan_speed_command_pending = true;
             last_fan_speed_change = millis();
             Serial.printf("ControlManager: Fan speed command pending (will send after %d ms debounce)\n", COMMAND_DEBOUNCE_MS);
-        #else
+        } else {
             sendFanSpeedCommand(current_fan_speed);
-        #endif
+        }
     } else {
         Serial.println("ControlManager: Already at max speed (3)");
     }
@@ -259,14 +260,14 @@ void ControlManager::decreaseFanSpeed() {
         // Update display immediately
         updateDisplay();
         
-        #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+        if (clientMode()) {
             pending_fan_speed = current_fan_speed;
             fan_speed_command_pending = true;
             last_fan_speed_change = millis();
             Serial.printf("ControlManager: Fan speed command pending (will send after %d ms debounce)\n", COMMAND_DEBOUNCE_MS);
-        #else
+        } else {
             sendFanSpeedCommand(current_fan_speed);
-        #endif
+        }
     } else {
         Serial.println("ControlManager: Already at min speed (0)");
     }
@@ -305,7 +306,7 @@ void ControlManager::activateBoost() {
         updateDisplay();
         
         // Send speed 3 command to MVHR
-        #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+        if (clientMode()) {
             if (last_auto_command_time != 0 && millis() - last_auto_command_time < AUTO_SETTLE_MS) {
                 // Right after "auto" was sent: queue it so processPendingCommands()
                 // sends it once the bridge accepts speed commands again
@@ -315,9 +316,9 @@ void ControlManager::activateBoost() {
             } else {
                 sendFanSpeedCommand(3);
             }
-        #else
+        } else {
             sendFanSpeedCommand(3);
-        #endif
+        }
         
         Serial.printf("ControlManager: Boost started - will return to speed %d after 20 minutes\n", speed_before_boost);
     }
@@ -340,14 +341,14 @@ void ControlManager::setTempProfile(uint8_t profile) {
     // Update display immediately
     GUI_update_temp_profile_display_from_cpp(profile);
     
-    #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+    if (clientMode()) {
         pending_temp_profile = profile;
         temp_profile_command_pending = true;
         last_temp_profile_change = millis();
         Serial.printf("ControlManager: Temp profile command pending (will send after %d ms debounce)\n", COMMAND_DEBOUNCE_MS);
-    #else
+    } else {
         sendTempProfileCommand(profile);
-    #endif
+    }
 }
 
 // ============================================================================
@@ -362,9 +363,9 @@ void ControlManager::loop() {
     reconcileOperatingMode();
     
     // Process debounced commands in remote client mode
-    #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+    if (clientMode()) {
         processPendingCommands();
-    #endif
+    }
 }
 
 void ControlManager::processPendingCommands() {
@@ -397,7 +398,7 @@ bool ControlManager::updateFanSpeedFromCAN(uint8_t speed) {
     last_can_feedback = millis();
     demo_mode = false;
 
-    #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+    if (clientMode()) {
         // A press is shown at once and sent after COMMAND_DEBOUNCE_MS. A report
         // in that time is the speed from before the press: it must not flip the
         // display back. Once the command is sent, the bridge decides (the unit
@@ -408,7 +409,7 @@ bool ControlManager::updateFanSpeedFromCAN(uint8_t speed) {
                           speed, pending_fan_speed);
             return false;
         }
-    #endif
+    }
     
     // Only update if speed actually changed AND we're not in an active boost
     // (During boost, we control the speed locally)
@@ -416,16 +417,16 @@ bool ControlManager::updateFanSpeedFromCAN(uint8_t speed) {
         current_fan_speed = speed;
         speed_before_boost = speed;  // Update our baseline
         
-        #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+        if (clientMode()) {
             Serial.printf("ControlManager: Fan speed updated from MQTT: %d\n", speed);
             
             if (fan_speed_command_pending && speed == pending_fan_speed) {
                 Serial.println("ControlManager: Pending fan speed command confirmed - clearing");
                 fan_speed_command_pending = false;
             }
-        #else
+        } else {
             Serial.printf("ControlManager: Fan speed updated from CAN: %d\n", speed);
-        #endif
+        }
         
         // Update display
         updateDisplay();
@@ -437,13 +438,13 @@ bool ControlManager::updateFanSpeedFromCAN(uint8_t speed) {
 // Client mode: true while the broker may not yet hold the result of this
 // screen's last command (see the header).
 bool ControlManager::commandInFlight() {
-    #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+    if (clientMode()) {
         if (fan_speed_command_pending || temp_profile_command_pending) return true;
         if (modeHoldActive()) return true;
         return command_sent && millis() - last_command_sent < COMMAND_IN_FLIGHT_MS;
-    #else
+    } else {
         return false;
-    #endif
+    }
 }
 
 void ControlManager::noteCommandSent() {
@@ -532,7 +533,7 @@ void ControlManager::updateTempProfileFromCAN(uint8_t profile) {
     last_can_feedback = millis();
     demo_mode = false;
 
-    #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+    if (clientMode()) {
         // As for the fan speed: a profile picked here is shown at once and sent
         // after COMMAND_DEBOUNCE_MS. A report in that time is the profile from
         // before the pick (e.g. the bridge's 60 s re-publish): it must not flip
@@ -542,14 +543,14 @@ void ControlManager::updateTempProfileFromCAN(uint8_t profile) {
                           profile, pending_temp_profile);
             return;
         }
-    #endif
+    }
     
     if (profile != current_temp_profile) {
         current_temp_profile = profile;
         
         const char* profile_names[] = {"NORMAL", "COOLING", "HEATING"};
         
-        #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+        if (clientMode()) {
             Serial.printf("ControlManager: Temperature profile updated from MQTT: %s\n",
                           profile_names[profile]);
             
@@ -557,10 +558,10 @@ void ControlManager::updateTempProfileFromCAN(uint8_t profile) {
                 Serial.println("ControlManager: Pending temp profile command confirmed - clearing");
                 temp_profile_command_pending = false;
             }
-        #else
+        } else {
             Serial.printf("ControlManager: Temperature profile updated from CAN: %s\n",
                           profile_names[profile]);
-        #endif
+        }
         
         GUI_update_temp_profile_display_from_cpp(profile);
     }
@@ -582,19 +583,19 @@ void ControlManager::sendFanSpeedCommand(uint8_t speed) {
 
     unit_on_schedule = false;  // a speed set by hand is now active at the unit
     
-    #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+    if (clientMode()) {
         if (mqtt) {
             Serial.printf("ControlManager: Sending MQTT command: %s\n", commands[speed]);
             char t[topic::SIZE];
             mqtt->writeToTopic(topic::command(t, sizeof(t), commands[speed]), "");
             noteCommandSent();
         }
-    #else
+    } else {
         if (comfoair) {
             Serial.printf("ControlManager: Sending CAN command: %s\n", commands[speed]);
             comfoair->sendCommand(commands[speed]);
         }
-    #endif
+    }
 }
 
 void ControlManager::sendModeCommand(bool to_auto) {
@@ -604,19 +605,19 @@ void ControlManager::sendModeCommand(bool to_auto) {
     mode_hold_active = true;
     mode_hold_start = millis();
 
-    #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+    if (clientMode()) {
         if (mqtt) {
             Serial.printf("ControlManager: Sending MQTT command: %s\n", command);
             char t[topic::SIZE];
             mqtt->writeToTopic(topic::command(t, sizeof(t), command), "");
             noteCommandSent();
         }
-    #else
+    } else {
         if (comfoair) {
             Serial.printf("ControlManager: Sending CAN command: %s\n", command);
             comfoair->sendCommand(command);
         }
-    #endif
+    }
 }
 
 void ControlManager::sendTempProfileCommand(uint8_t profile) {
@@ -628,19 +629,19 @@ void ControlManager::sendTempProfileCommand(uint8_t profile) {
     
     if (profile > 2) return;
     
-    #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+    if (clientMode()) {
         if (mqtt) {
             Serial.printf("ControlManager: Sending MQTT command: %s\n", commands[profile]);
             char t[topic::SIZE];
             mqtt->writeToTopic(topic::command(t, sizeof(t), commands[profile]), "");
             noteCommandSent();
         }
-    #else
+    } else {
         if (comfoair) {
             Serial.printf("ControlManager: Sending CAN command: %s\n", commands[profile]);
             comfoair->sendCommand(commands[profile]);
         }
-    #endif
+    }
 }
 
 } // namespace comfoair

@@ -80,12 +80,12 @@ void TimeManager::syncTime() {
         // ====================================================================
         // DEVICE TIME SYNC (only in non-remote client mode)
         // ====================================================================
-        #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+        if (clientMode()) {
             Serial.println("TimeManager: Device time sync SKIPPED (Remote Client Mode)");
-        #else
+        } else {
             // After NTP sync, check device time
             checkAndSyncDeviceTime();
-        #endif
+        }
         // ====================================================================
     } else {
         Serial.println(" FAILED");
@@ -95,11 +95,11 @@ void TimeManager::syncTime() {
 }
 
 void TimeManager::checkAndSyncDeviceTime() {
-    #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+    if (clientMode()) {
         // In remote client mode, skip device time sync
         Serial.println("TimeManager: checkAndSyncDeviceTime() - SKIPPED (Remote Client Mode)");
         return;
-    #else
+    } else {
         if (!comfoair) {
             Serial.println("TimeManager: ComfoAir not set, cannot check device time");
             return;
@@ -120,15 +120,15 @@ void TimeManager::checkAndSyncDeviceTime() {
         comfoair->requestDeviceTime();
         waiting_for_device_time = true;
         device_time_request_timestamp = millis();
-    #endif
+    }
 }
 
 void TimeManager::onDeviceTimeReceived(uint32_t device_seconds) {
-    #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+    if (clientMode()) {
         // In remote client mode, ignore device time responses
         Serial.println("TimeManager: onDeviceTimeReceived() - IGNORED (Remote Client Mode)");
         return;
-    #else
+    } else {
         // ====================================================================
         // FIX: Don't check waiting_for_device_time flag
         // ====================================================================
@@ -187,15 +187,15 @@ void TimeManager::onDeviceTimeReceived(uint32_t device_seconds) {
         }
         
         last_sync_check = millis();
-    #endif
+    }
 }
 
 void TimeManager::setDeviceTime(time_t ntp_time) {
-    #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+    if (clientMode()) {
         // In remote client mode, skip device time setting
         Serial.println("TimeManager: setDeviceTime() - SKIPPED (Remote Client Mode)");
         return;
-    #else
+    } else {
         if (!comfoair) {
             Serial.println("TimeManager: ComfoAir not set, cannot set device time");
             return;
@@ -215,7 +215,7 @@ void TimeManager::setDeviceTime(time_t ntp_time) {
         comfoair->setDeviceTime(device_seconds);
         
         Serial.println("TimeManager: Device time set command sent");
-    #endif
+    }
 }
 
 uint32_t TimeManager::timeToDeviceSeconds(time_t unix_time) {
@@ -293,13 +293,13 @@ void TimeManager::loop() {
     // ========================================================================
     // PERIODIC RE-SYNC
     // ========================================================================
-    #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+    if (clientMode()) {
         // In remote client mode: Only re-sync NTP every 8 hours (no device sync)
         if (now - last_sync_check >= SYNC_CHECK_INTERVAL) {
             Serial.println("TimeManager: 8 hours elapsed, re-syncing with NTP...");
             syncTime(); // Re-sync with NTP only
         }
-    #else
+    } else {
         // In normal mode: Re-sync NTP + device time every 8 hours
         if (now - last_sync_check >= SYNC_CHECK_INTERVAL) {
             Serial.println("TimeManager: 8 hours elapsed, re-syncing with NTP and device...");
@@ -315,7 +315,7 @@ void TimeManager::loop() {
             waiting_for_device_time = false;
             last_sync_check = now; // Reset to retry in another 8 hours
         }
-    #endif
+    }
     // ========================================================================
 }
 

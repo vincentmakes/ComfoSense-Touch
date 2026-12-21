@@ -93,12 +93,15 @@ jobs:
         run: node website/tools/test_sim.mjs
 
   firmware:
-    name: Firmware build (${{ matrix.mode }})
+    name: Firmware build (${{ matrix.secrets }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        mode: [bridge, client]
+        # Same code, one binary for both modes (chosen on the device):
+        # no-secrets = no src/secrets.h (the firmware to flash),
+        # template = src/secrets_template.h as src/secrets.h (still compiles)
+        secrets: [no-secrets, template]
     steps:
       - uses: actions/checkout@v4
 
@@ -118,14 +121,12 @@ jobs:
       - name: Install PlatformIO
         run: pip install platformio
 
-      - name: Placeholder secrets (${{ matrix.mode }} mode)
+      - name: Secrets file (${{ matrix.secrets }})
         run: |
-          cp src/secrets_template.h src/secrets.h
-          if [ "${{ matrix.mode }}" = "client" ]; then
-            sed -i 's/#define REMOTE_CLIENT_MODE false/#define REMOTE_CLIENT_MODE true/' src/secrets.h
-            grep -q '#define REMOTE_CLIENT_MODE true' src/secrets.h
+          if [ "${{ matrix.secrets }}" = "template" ]; then
+            cp src/secrets_template.h src/secrets.h
           else
-            grep -q '#define REMOTE_CLIENT_MODE false' src/secrets.h
+            test ! -e src/secrets.h
           fi
 
       - name: Build
@@ -134,15 +135,20 @@ jobs:
       - name: Size summary
         run: |
           {
-            echo "### Firmware (${{ matrix.mode }} mode)"
+            echo "### Firmware (${{ matrix.secrets }})"
             echo '```'
             grep -E '^(RAM|Flash):' build.log || true
             echo '```'
-            echo "Built with placeholder credentials from \`src/secrets_template.h\`: set your own \`src/secrets.h\` before flashing for real use."
+            if [ "${{ matrix.secrets }}" = "template" ]; then
+              echo "Built with the placeholder settings of \`src/secrets_template.h\` (compile check only, no artifact)."
+            else
+              echo "Built without \`src/secrets.h\`: no Wi-Fi or MQTT settings are compiled in, they are set on the device."
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v4
+        if: matrix.secrets == 'no-secrets'
         with:
-          name: firmware-${{ matrix.mode }}-placeholder-secrets
+          name: firmware
           path: .pio/build/esp32s3/firmware.bin
           retention-days: 14

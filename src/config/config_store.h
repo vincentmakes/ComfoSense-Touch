@@ -23,6 +23,11 @@ bool configSave(const DeviceConfig& cfg);
 // config() keeps the loaded values until the next restart.
 void configErase();
 
+// The operating mode: true = remote client (MQTT only, no CAN), false = bridge.
+// Fixed while running (a change restarts the device): safe to read anywhere
+// after configLoad().
+inline bool clientMode() { return config().client_mode; }
+
 } // namespace comfoair
 
 #endif

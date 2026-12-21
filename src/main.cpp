@@ -235,16 +235,14 @@ extern "C" void screen_page_changed(int page) {
   page_change_pending = true;
 }
 
-#if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
-// Connection on which the bridge was last asked for the performance values
-// (0 = not asked since the page was opened)
+// Remote client only. Connection on which the bridge was last asked for the
+// performance values (0 = not asked since the page was opened)
 static uint32_t performance_asked_on = 0;
-#endif
 
 static void applyPageChange() {
   if (!page_change_pending) return;
   page_change_pending = false;
-#if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+  if (!comfoair::clientMode()) return;   // a wired screen ignores the hook
   bool performance = (shown_page == GUI_PAGE_ADVANCED);
   if (mqtt && mqtt->setGroupActive(comfoair::MQTT::GROUP_PERFORMANCE, performance)) {
     performance_asked_on = 0;
@@ -254,10 +252,9 @@ static void applyPageChange() {
       if (fanData) fanData->forgetRemoteValues();
     }
   }
-#endif
 }
 
-#if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+// Remote client only (called from loop() in client mode).
 // PERFORMANCE page shown: ask the bridge once per connection for the values
 // it knows (comfoair/commands/publish_performance), so the tiles fill at once
 // and not only when a value changes at the unit. Sent from loop(), after the
@@ -272,11 +269,10 @@ static void requestPerformanceValues() {
   char t[comfoair::topic::SIZE];
   mqtt->writeToTopic(comfoair::topic::command(t, sizeof(t), "publish_performance"), "");
 }
-#endif
 
-#if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
 // ============================================================================
-// MAIN-SCREEN FEED (remote client). fan_speed, the two mode topics, the
+// MAIN-SCREEN FEED (remote client; compiled in every build, used in client
+// mode only). fan_speed, the two mode topics, the
 // temperature profile and the filter days come once per change. Every 60 s
 // the client subscribes again to the main-screen topics, so the broker
 // re-sends their retained values (what a restart did); if fan_speed stays
@@ -356,7 +352,6 @@ static void noteRefreshCorrection(const char* topic, const char* from, const cha
   Serial.printf("MQTT: refresh corrected %s %s -> %s (live update was missed, #%u)\n",
                 topic, from, to, refresh_corrections);
 }
-#endif
 
 // Global touch input device for manual polling
 static lv_indev_t *global_touch_indev = nullptr;
@@ -628,11 +623,11 @@ static void updateDeviceInfo() {
 
   GUI_DeviceInfo_t info;
   memset(&info, 0, sizeof(info));
-#if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
-  snprintf(info.firmware, sizeof(info.firmware), "%s (remote client)", FIRMWARE_VERSION);
-#else
-  snprintf(info.firmware, sizeof(info.firmware), "%s (bridge)", FIRMWARE_VERSION);
-#endif
+  if (comfoair::clientMode()) {
+    snprintf(info.firmware, sizeof(info.firmware), "%s (remote client)", FIRMWARE_VERSION);
+  } else {
+    snprintf(info.firmware, sizeof(info.firmware), "%s (bridge)", FIRMWARE_VERSION);
+  }
   info.wifi_connected = wifi && wifi->isConnected();
   if (info.wifi_connected) {
     IPAddress ip = ::WiFi.localIP();
@@ -710,9 +705,9 @@ void setup() {
   // Settings (secrets.h / built-in values, then NVS) before any subsystem
   comfoair::configLoad(hasDisplay());
   comfoair::topic::setPrefix(comfoair::config().mqtt_prefix);
-#if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
-  buildMainScreenTopics();
-#endif
+  if (comfoair::clientMode()) {
+    buildMainScreenTopics();
+  }
   
   // ========================================================================
   // STEP 2: CONDITIONAL DISPLAY INITIALIZATION
@@ -1055,8 +1050,9 @@ void setup() {
   screenMgr = new comfoair::ScreenManager();
   fanData = new comfoair::FanDataManager();
   
-  // MQTT if switched on (always in a remote client build) and a server is set
-  bool mqtt_wanted = comfoair::config().mqtt_on || REMOTE_CLIENT_MODE;
+  // MQTT if switched on (configSanitize() switches it on in client mode) and a
+  // server is set
+  bool mqtt_wanted = comfoair::config().mqtt_on;
   if (mqtt_wanted && comfoair::config().mqtt_host[0]) {
     mqtt = new comfoair::MQTT();
   } else if (mqtt_wanted) {
@@ -1066,15 +1062,15 @@ void setup() {
   // ========================================================================
   // TIME MANAGER CONFIGURATION (Remote Client vs Normal Mode)
   // ========================================================================
-  #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+  if (comfoair::clientMode()) {
     // In remote client mode: NTP only (no device time sync via CAN)
     Serial.println("⚠️  REMOTE CLIENT MODE: NTP time only (no CAN time sync)");
-  #else
+  } else {
     // In normal mode: NTP + device time sync via CAN
     // CRITICAL: Link TimeManager to ComfoAir for time sync
     timeMgr->setComfoAir(comfo);
     comfo->setTimeManager(timeMgr);
-  #endif
+  }
   
   // Link data managers to ComfoAir (for CAN → display routing in normal mode)
   comfo->setSensorDataManager(sensorData);
@@ -1087,24 +1083,24 @@ void setup() {
   controlMgr->setComfoAir(comfo);
 
   // Link MQTT to control manager for remote client mode
-  #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+  if (comfoair::clientMode()) {
     if (mqtt) {
       controlMgr->setMQTT(mqtt);
       Serial.println("ControlManager: MQTT linked for remote command sending");
     }
-  #endif
+  }
   
   // Initialize managers
   // Note: In headless bridge mode, we still need sensorData for MQTT data storage,
   // but it must not call any LVGL display functions
   
-  #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+  if (comfoair::clientMode()) {
     // Remote client mode: Needs sensorData/filterData for MQTT data, but no display
     Serial.println("📊 Initializing data managers for MQTT (no display updates)");
     // TODO: These managers need a hasDisplay() check in their code to skip LVGL calls
     // For now, skip them to prevent crashes - data will come via MQTT directly
     Serial.println("⚠️  Manager setup skipped - will receive data via MQTT subscriptions");
-  #else
+  } else {
     // Normal mode: Full manager initialization with display updates
     if (hasDisplay()) {
       sensorData->setup();
@@ -1114,7 +1110,7 @@ void setup() {
     } else {
       Serial.println("⚠️  Display-dependent managers skipped (headless mode)");
     }
-  #endif
+  }
   
   // Control manager works in both modes (sends commands, doesn't update display directly)
   controlMgr->setup();
@@ -1133,11 +1129,11 @@ void setup() {
   
   // Start WiFi connection (non-blocking, max 20 sec)
   Serial.println("\n📡 STARTING WIFI CONNECTION");
-  #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+  if (comfoair::clientMode()) {
     Serial.println("   Mode: REMOTE_CLIENT_MODE (Bridge)");
-  #else
+  } else {
     Serial.println("   Mode: NORMAL_MODE");
-  #endif
+  }
   
   // Small delay to let peripherals settle after I2C init
   // Critical for reliability - I2C and WiFi share system resources
@@ -1158,7 +1154,7 @@ void setup() {
       // ========================================================================
       // MQTT DATA SUBSCRIPTIONS (Remote Client Mode)
       // ========================================================================
-      #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+      if (comfoair::clientMode()) {
         Serial.println("Setting up MQTT subscriptions for sensor data...");
         // Topic of each subscription; subscribeTo() copies it
         char t[comfoair::topic::SIZE];
@@ -1283,16 +1279,16 @@ void setup() {
         });
         
         Serial.println("MQTT sensor data subscriptions complete");
-      #endif
+      }
       // ========================================================================
     }
     
     // ============================================================================
     // CAN BUS INITIALIZATION (only in non-remote client mode)
     // ============================================================================
-    #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+    if (comfoair::clientMode()) {
       Serial.println("CAN bus initialization SKIPPED (Remote Client Mode)");
-    #else
+    } else {
       // Initialize CAN bus with MQTT subscriptions if available
       if (mqtt) {
         Serial.println("MQTT ready - initializing CAN bus with MQTT subscriptions");
@@ -1300,7 +1296,7 @@ void setup() {
         Serial.println("MQTT disabled - initializing CAN bus without MQTT subscriptions");
       }
       comfo->setup();
-    #endif
+    }
     
     ota->setup();
     
@@ -1314,13 +1310,13 @@ void setup() {
   } else {
     Serial.println("No WiFi connection");
     
-    #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+    if (comfoair::clientMode()) {
       Serial.println("CRITICAL: Remote Client Mode requires WiFi connection!");
       Serial.println("Device will not function without MQTT connectivity");
-    #else
+    } else {
       Serial.println("Initializing CAN bus without MQTT subscriptions");
       comfo->setup();
-    #endif
+    }
   }
 
   Serial.println("\n=== System Ready ===");
@@ -1388,12 +1384,12 @@ void loop() {
   // ============================================================================
   // CAN PROCESSING (only in non-remote client mode)
   // ============================================================================
-  #if !defined(REMOTE_CLIENT_MODE) || !REMOTE_CLIENT_MODE
+  if (!comfoair::clientMode()) {
     // No throttle — comfo->loop() drains all queued RX frames in a while loop.
     // The old 10ms throttle let the 32-frame TWAI RX queue overflow during
     // LVGL redraws (10-50ms), dropping CAN frames from the MVHR.
     if (comfo) comfo->loop();
-  #endif
+  }
   
   // ✅ PRIORITY 5: Manager loops (these handle batched updates)
   // Display-dependent managers only run if display exists
@@ -1413,10 +1409,10 @@ void loop() {
     // MQTT loop (critical in remote client mode)
     if (mqtt) mqtt->loop();
 
-    #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+    if (comfoair::clientMode()) {
       runFeedGuard();   // re-read the main screen's retained values every 60 s
       requestPerformanceValues();   // PERFORMANCE page opened, or reconnected while shown
-    #endif
+    }
     
     if (ota) ota->loop();
     

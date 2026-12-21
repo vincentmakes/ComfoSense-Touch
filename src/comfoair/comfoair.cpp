@@ -9,14 +9,13 @@
 #include "../mqtt/mqtt.h"
 #include "../mqtt/topic.h"
 #include "../config/build_defaults.h"
+#include "../config/config_store.h"
 
 #include "../serial_logger.h"
 #define Serial LogSerial 
 
-// Only include TWAI wrapper in non-remote client mode
-#if !defined(REMOTE_CLIENT_MODE) || !REMOTE_CLIENT_MODE
-  #include "twai_wrapper.h"
-#endif
+// CAN driver: started by setup() in bridge mode only (never in client mode)
+#include "twai_wrapper.h"
 
 
 void printFrame2(CAN_FRAME *message)
@@ -121,10 +120,10 @@ namespace comfoair {
   // ============================================================================
 
   bool ComfoAir::sendCommand(const char* command) {
-    #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+    if (clientMode()) {
       Serial.println("ComfoAir: sendCommand() called in Remote Client Mode - command ignored");
       return false;
-    #else
+    }
       // Speed commands go through the verified path (also tracks the command
       // time for echo detection - prevents HA echoes)
       if (strncmp(command, "ventilation_level_", 18) == 0) {
@@ -134,7 +133,6 @@ namespace comfoair {
         }
       }
       return dispatchCommand(command);
-    #endif
   }
 
   // ============================================================================
@@ -149,9 +147,9 @@ namespace comfoair {
 
   // Every non-speed command (MQTT and touch) goes through here.
   bool ComfoAir::dispatchCommand(const char* command) {
-    #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+    if (clientMode()) {
       return false;
-    #else
+    }
       if (isModeCommand(command)) return sendModeCommand(command);
       bool ok = comfoMessage.sendCommand(command);
       if (strncmp(command, "temp_profile_", 13) == 0) {
@@ -162,7 +160,6 @@ namespace comfoair {
         profile_poll_due_at = profile_command_at + PROFILE_POLL_AFTER_MS;
       }
       return ok;
-    #endif
   }
 
   // auto / manual: ModeCommand sends the frames, asks the unit for its mode and
@@ -171,9 +168,9 @@ namespace comfoair {
   // a speed command still waiting for its confirmation is dropped first, so a
   // re-send of that older command cannot undo them.
   bool ComfoAir::sendModeCommand(const char* command) {
-    #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+    if (clientMode()) {
       return false;
-    #else
+    }
       bool to_auto = strcmp(command, "auto") == 0;
       bool to_manual = strcmp(command, "manual") == 0;
 
@@ -199,7 +196,6 @@ namespace comfoair {
       bool ok = comfoMessage.sendCommand(command);
       scheduleModePoll(true);
       return ok;
-    #endif
   }
 
   static const char* modeLabel(uint8_t mode, char* buf, size_t len) {
@@ -211,7 +207,7 @@ namespace comfoair {
 
   // Called from loop(): run the auto / manual command (see mode_command.h).
   void ComfoAir::processModeCommand() {
-    #if !defined(REMOTE_CLIENT_MODE) || !REMOTE_CLIENT_MODE
+    if (clientMode()) return;
       const char* wanted = modeCommand.target() == ModeCommand::TARGET_AUTO ? "auto" : "manual";
       const char* ventilationModeLabel = lastVentilationMode[0] ? lastVentilationMode : "unknown";
       char buf[12];
@@ -262,7 +258,6 @@ namespace comfoair {
                         modeLabel(lastUnitMode, buf, sizeof(buf)), wanted);
           break;
       }
-    #endif
   }
 
   // The unit reported its operating mode (PDO 49 data frame): the active
@@ -358,7 +353,7 @@ namespace comfoair {
 
   // Called from loop()
   void ComfoAir::processModePoll() {
-    #if !defined(REMOTE_CLIENT_MODE) || !REMOTE_CLIENT_MODE
+    if (clientMode()) return;
       if (!mode_poll_pending) return;
       if ((long)(millis() - mode_poll_due_at) < 0) return;
 
@@ -370,7 +365,6 @@ namespace comfoair {
         publishFanSpeed();   // an unchanged speed would not be published again
         requestFanSpeed();   // a changed one arrives as a normal fan_speed frame
       }
-    #endif
   }
 
   // ============================================================================
@@ -381,7 +375,7 @@ namespace comfoair {
 
   // MQTT entry point for a requested speed (0-3).
   void ComfoAir::handleFanSpeedRequest(uint8_t requested_speed) {
-    #if !defined(REMOTE_CLIENT_MODE) || !REMOTE_CLIENT_MODE
+    if (clientMode()) return;
       if (requested_speed > 3) return;
 
       unsigned long now = millis();
@@ -402,16 +396,15 @@ namespace comfoair {
           issueFanSpeedCommand(requested_speed);
           break;
       }
-    #endif
   }
 
   // Sends ventilation_level_<speed> and tells the arbiter, which records the
   // time for echo detection and arms verification. Every speed command must
   // go through here.
   bool ComfoAir::issueFanSpeedCommand(uint8_t speed, bool is_resend) {
-    #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+    if (clientMode()) {
       return false;
-    #else
+    }
       if (speed > 3) return false;
 
       // A speed set after "auto" is the newer command: stop checking for auto,
@@ -428,12 +421,11 @@ namespace comfoair {
       speedArbiter.onCommandSent(speed, millis(), is_resend);
       scheduleModePoll(false);  // a speed command puts the unit in manual
       return ok;
-    #endif
   }
 
   // Called from loop(): confirm the unit reached the requested speed.
   void ComfoAir::processFanSpeedVerification() {
-    #if !defined(REMOTE_CLIENT_MODE) || !REMOTE_CLIENT_MODE
+    if (clientMode()) return;
       switch (speedArbiter.tick(millis())) {
         case FanSpeedArbiter::NONE:
           break;
@@ -463,7 +455,6 @@ namespace comfoair {
           publishFanSpeed();
           break;
       }
-    #endif
   }
 
   // The unit reported its fan speed (PDO 65 data frame).
@@ -560,134 +551,133 @@ namespace comfoair {
 
   // Called from loop(): PDO 67 asked for after a temp_profile_* command
   void ComfoAir::processProfilePoll() {
-    #if !defined(REMOTE_CLIENT_MODE) || !REMOTE_CLIENT_MODE
+    if (clientMode()) return;
       if (!profile_poll_pending) return;
       if ((long)(millis() - profile_poll_due_at) < 0) return;
       profile_poll_pending = false;
       requestTempProfile();
-    #endif
   }
 
   void ComfoAir::requestDeviceTime() {
-    #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+    if (clientMode()) {
       Serial.println("ComfoAir: requestDeviceTime() not supported in Remote Client Mode");
-    #else
+      return;
+    }
       Serial.println("ComfoAir: Requesting device time via CAN...");
       comfoMessage.requestTime();
-    #endif
   }
 
   void ComfoAir::setDeviceTime(uint32_t device_seconds) {
-    #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+    if (clientMode()) {
       Serial.println("ComfoAir: setDeviceTime() not supported in Remote Client Mode");
-    #else
+      return;
+    }
       Serial.printf("ComfoAir: Setting device time to %u seconds since 2000-01-01\n", 
                     device_seconds);
       comfoMessage.setTime(device_seconds);
-    #endif
   }
 
   void ComfoAir::handleDeviceTimeResponse(uint32_t device_seconds) {
-    #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+    if (clientMode()) {
       Serial.println("ComfoAir: handleDeviceTimeResponse() not used in Remote Client Mode");
-    #else
+      return;
+    }
       if (timeManager) {
         timeManager->onDeviceTimeReceived(device_seconds);
       } else {
         Serial.println("ComfoAir: Received device time but TimeManager not linked!");
       }
-    #endif
   }
 
   // ============================================================================
   // ✅ NEW: Request filter days remaining
   // ============================================================================
   void ComfoAir::requestFilterDays() {
-    #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+    if (clientMode()) {
       Serial.println("ComfoAir: requestFilterDays() not supported in Remote Client Mode");
-    #else
+      return;
+    }
       Serial.println("ComfoAir: Requesting filter days via CAN...");
       // Send RTR - uses local variable, won't pollute global message state
       // MVHR will respond when ready, we don't wait for response here
       comfoMessage.requestFilterDays();
-    #endif
   }
 
   // ============================================================================
   // ✅ NEW: Request target temperature
   // ============================================================================
   void ComfoAir::requestTargetTemp() {
-    #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+    if (clientMode()) {
       Serial.println("ComfoAir: requestTargetTemp() not supported in Remote Client Mode");
-    #else
+      return;
+    }
       Serial.println("ComfoAir: Requesting target temp via CAN...");
       comfoMessage.requestTargetTemp();
-    #endif
   }
 
   // ============================================================================
   // ✅ NEW: Request bypass status
   // ============================================================================
   void ComfoAir::requestBypassStatus() {
-    #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+    if (clientMode()) {
       Serial.println("ComfoAir: requestBypassStatus() not supported in Remote Client Mode");
-    #else
+      return;
+    }
       Serial.println("ComfoAir: Requesting bypass status via CAN...");
       comfoMessage.requestBypassStatus();
-    #endif
   }
 
   // ============================================================================
   // ✅ NEW: Request operating mode
   // ============================================================================
   void ComfoAir::requestOperatingMode() {
-    #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+    if (clientMode()) {
       Serial.println("ComfoAir: requestOperatingMode() not supported in Remote Client Mode");
-    #else
+      return;
+    }
       Serial.println("ComfoAir: Requesting operating mode via CAN...");
       comfoMessage.requestOperatingMode();  // PDO 49: active preset timer
       comfoMessage.requestManualMode();     // PDO 56: auto / manual mode
-    #endif
   }
 
   void ComfoAir::requestTempProfile() {
-    #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+    if (clientMode()) {
       Serial.println("ComfoAir: requestTempProfile() not supported in Remote Client Mode");
-    #else
+      return;
+    }
       Serial.println("ComfoAir: Requesting temp profile via CAN...");
       comfoMessage.requestTempProfile();
-    #endif
   }
 
   void ComfoAir::requestFanSpeed() {
-    #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+    if (clientMode()) {
       Serial.println("ComfoAir: requestFanSpeed() not supported in Remote Client Mode");
-    #else
+      return;
+    }
       comfoMessage.requestFanSpeed();
-    #endif
   }
 
   void ComfoAir::requestBypassState() {
-    #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+    if (clientMode()) {
       Serial.println("ComfoAir: requestBypassState() not supported in Remote Client Mode");
-    #else
+      return;
+    }
       comfoMessage.requestBypassState();
-    #endif
   }
 
   void ComfoAir::requestEnergyYtd(bool avoided_heating) {
-    #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+    if (clientMode()) {
       Serial.println("ComfoAir: requestEnergyYtd() not supported in Remote Client Mode");
-    #else
+      return;
+    }
       if (avoided_heating) comfoMessage.requestAvoidedHeatingYtd();
       else comfoMessage.requestPowerConsumptionYtd();
-    #endif
   }
 
   void ComfoAir::setup() {
 
     
-    #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+    if (clientMode()) {
       // ========================================================================
       // REMOTE CLIENT MODE - NO CAN INITIALIZATION
       // ========================================================================
@@ -696,7 +686,8 @@ namespace comfoair {
       Serial.println("Waiting for MQTT data from bridge device...");
       Serial.println("=== Remote Client Ready ===\n");
       
-    #else
+      return;
+    }
       // ========================================================================
       // NORMAL MODE - INITIALIZE CAN BUS
       // ========================================================================
@@ -781,15 +772,14 @@ namespace comfoair {
       // (handled by state machine in loop())
       Serial.println("ComfoAir: Slow-changing data will be requested ~8s after boot (non-blocking)");
 
-    #endif
   }
   
   void ComfoAir::loop() {
-    #if defined(REMOTE_CLIENT_MODE) && REMOTE_CLIENT_MODE
+    if (clientMode()) {
       // In remote client mode, do nothing - all data comes from MQTT
       return;
       
-    #else
+    }
       // ========================================================================
       // NORMAL MODE - PROCESS CAN BUS MESSAGES
       // ========================================================================
@@ -1101,6 +1091,5 @@ namespace comfoair {
           // ============================================================================
         }
       }
-    #endif
   }
 }
