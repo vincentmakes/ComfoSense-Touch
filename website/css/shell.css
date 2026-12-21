@@ -303,10 +303,46 @@ html.js .fade-in[data-stagger].visible > * {
 /* ------------------------------------------------------------
    4. Top bar (always dark, both themes)
    ------------------------------------------------------------ */
-.nav {
+/* The sticky element is the <header> around the bar: sticky on .nav itself
+   did nothing, its parent is only as tall as the bar. Without JavaScript the
+   bar wraps below the collapse breakpoint (up to 232 px high): it sticks
+   there only with JavaScript (collapsed menu) or above 1080 px. */
+html.js .site-header {
   position: sticky;
   top: 0;
   z-index: 100;
+}
+
+@media (min-width: 1081px) {
+  .site-header {
+    position: sticky;
+    top: 0;
+    z-index: 100;
+  }
+}
+
+/* Printed, the bar stays at the top of the first page (sticky would put
+   it where the page was scrolled to, over the text). */
+@media print {
+  html.js .site-header,
+  .site-header {
+    position: static;
+  }
+}
+
+/* A link or button of the bar that gets the keyboard focus must not scroll
+   the page: the bar sits inside the 80px scroll-padding-top of html, so
+   without this Chrome scrolls the page up at every Tab in the bar. The
+   value is minus that padding. Not in the open phone menu (it scrolls
+   itself, see the media query below). */
+.site-header a,
+.site-header button {
+  scroll-margin-top: -80px;
+}
+
+/* positioned: the collapsed menu (html.js .nav-links) hangs from it */
+.nav {
+  position: relative;
   background: var(--dark-surface);
   border-bottom: 1px solid var(--dark-border);
   transition: box-shadow var(--transition-base);
@@ -514,6 +550,11 @@ html.light .theme-toggle .theme-icon-sun { display: none; }
 
   html.js .nav-links.open {
     display: flex;
+  }
+
+  html.js .nav-links a,
+  html.js .nav-links button {
+    scroll-margin-top: 0;
   }
 
   html.js .nav-link {

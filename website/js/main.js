@@ -47,6 +47,9 @@
       navToggle.classList.toggle('open', open);
       navToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
       root.style.overflow = open ? 'hidden' : '';
+      // The menu hangs under the sticky bar: focusing one of its items must
+      // not scroll the page behind it (scroll-padding-top would ask for 80px).
+      root.style.scrollPaddingTop = open ? '0' : '';
     };
 
     navToggle.addEventListener('click', function () {
