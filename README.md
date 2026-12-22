@@ -1,3 +1,12 @@
+<p align="center">
+  <a href="https://comfosense-touch.verdet.me">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo/logo-dark.svg">
+      <img src="docs/images/logo/logo-light.svg" alt="ComfoSense Touch" width="420">
+    </picture>
+  </a>
+</p>
+
 # Zehnder Comfoair Q350 MQTT bridge + Touch Screen
 
 A touch screen and MQTT bridge for the Zehnder ComfoAir Q ventilation unit, on the Waveshare ESP32-S3 boards.

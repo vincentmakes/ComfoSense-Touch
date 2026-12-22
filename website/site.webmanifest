@@ -1,0 +1,12 @@
+{
+  "name": "ComfoSense Touch",
+  "short_name": "ComfoSense Touch",
+  "display": "browser",
+  "background_color": "#000d17",
+  "theme_color": "#000d17",
+  "icons": [
+    { "src": "assets/brand/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "assets/brand/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "assets/brand/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

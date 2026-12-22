@@ -1,12 +1,55 @@
-/* Dark header */
+/* Colours of the logo (design/logo/README.md). Header and tabs: its navy in
+   both schemes. Links: its cyan on the dark scheme; on white that is too
+   light for text, so the light scheme has the same hue darker (#00719f,
+   5.4:1 on white), as on the marketing site. */
+[data-md-color-scheme="default"],
+[data-md-color-scheme="slate"] {
+  --md-primary-fg-color: #000d17;
+  --md-primary-fg-color--light: #002138;
+  --md-primary-fg-color--dark: #000d17;
+  --md-primary-bg-color: #ffffff;
+  --md-primary-bg-color--light: rgba(255, 255, 255, 0.7);
+}
+
 [data-md-color-scheme="default"] {
-  --md-primary-fg-color: #1a1a2e;
-  --md-primary-fg-color--light: #2d2d44;
-  --md-primary-fg-color--dark: #12121f;
+  --md-typeset-a-color: #00719f;
+  --md-accent-fg-color: #00719f;
+  --md-accent-fg-color--transparent: rgba(0, 113, 159, 0.1);
+  --md-accent-bg-color: #ffffff;
+  --cs-link-hover: #00527a;
 }
 
 [data-md-color-scheme="slate"] {
-  --md-primary-fg-color: #1a1a2e;
-  --md-primary-fg-color--light: #2d2d44;
-  --md-primary-fg-color--dark: #12121f;
+  --md-typeset-a-color: #00c8ff;
+  --md-accent-fg-color: #00c8ff;
+  --md-accent-fg-color--transparent: rgba(0, 200, 255, 0.1);
+  --md-accent-bg-color: #000d17; /* text on a cyan button */
+  --cs-link-hover: #7fe0ff;
+}
+
+/* Links and accent share a colour: a link under the pointer needs its own. */
+.md-typeset a:hover,
+.md-typeset a:focus {
+  color: var(--cs-link-hover);
+}
+
+/* The mark in the header at 32 px instead of 24 (the thin drawing of the
+   logo needs it); the padding keeps the header's height. */
+.md-header__button.md-logo {
+  padding: 0.2rem;
+}
+
+.md-header__button.md-logo img {
+  height: 1.6rem;
+}
+
+/* Material darkens the header for the search field: not seen on this navy. */
+@media screen and (min-width: 60em) {
+  .md-search__form {
+    background-color: rgba(255, 255, 255, 0.1);
+  }
+
+  .md-search__form:hover {
+    background-color: rgba(255, 255, 255, 0.16);
+  }
 }

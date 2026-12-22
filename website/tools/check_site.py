@@ -106,6 +106,14 @@ cv.verdet.me and ko-fi.com/vincentmakes, and its JSON-LD SoftwareApplication
 has a Person named Vincent Verdet as author; the footer of every page names
 Vincent Verdet and links to the About section (#about of the main page).
 These checks must never be loosened or removed.
+Logo and icons (every page): one <symbol id="i-logo">, used
+(<use href="#i-logo">) in the top bar's .nav-logo and in the footer's
+.footer-brand, both with aria-label "ComfoSense Touch" (the name is drawn,
+not text); the icon links favicon.ico, assets/brand/favicon.svg and
+apple-touch-icon.png and the manifest link site.webmanifest, each leading
+to that file of the site, which must exist. site.webmanifest parses, has
+name and short_name "ComfoSense Touch" and names at least one icon, one of
+them maskable; every icon exists and is a PNG of the size it says.
 Passes with a one-line summary. Python 3, standard library only.
 """
 
@@ -196,7 +204,7 @@ class RefParser(HTMLParser):
             a = dict(attrs)
             rel = (a.get('rel') or '').lower()
             if tag != 'link' or rel in ('stylesheet', 'preload', 'preconnect', 'dns-prefetch',
-                                        'modulepreload', 'prefetch', 'icon', 'manifest'):
+                                        'modulepreload', 'prefetch', 'icon', 'apple-touch-icon', 'manifest'):
                 for key in ('src', 'href', 'srcset'):
                     value = (a.get(key) or '').strip()
                     if value and not is_local(value.split()[0]) and not value.startswith(('#', 'data:')):
@@ -965,6 +973,115 @@ def check_credit(site, pages, problems):
                             f'"{AUTHOR}": {CREDIT_RULE}')
 
 
+LOGO_NAME = 'ComfoSense Touch'
+# rel of a <link> -> the files of the site it must lead to, one link each
+ICON_LINKS = {
+    'icon': ['favicon.ico', 'assets/brand/favicon.svg'],
+    'apple-touch-icon': ['assets/brand/apple-touch-icon.png'],
+    'manifest': ['site.webmanifest'],
+}
+
+
+class BrandParser(NavParser):
+    """The logo symbol, the places that use it and the icon links."""
+
+    PLACES = {'nav-logo': '#nav', 'footer-brand': 'footer'}
+
+    def __init__(self):
+        super().__init__()
+        self.symbols = 0
+        self.names = {k: [] for k in self.PLACES}    # aria-label of every such element
+        self.uses = {k: 0 for k in self.PLACES}      # <use href="#i-logo"> inside one
+        self.icons = []                              # (line, rel, href)
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        around = [t for t, _, _ in self.stack] + ['#' + i for _, _, i in self.stack if i]
+        inside = {c for _, classes, _ in self.stack for c in classes}
+        if tag == 'symbol' and a.get('id') == 'i-logo':
+            self.symbols += 1
+        for cls, place in self.PLACES.items():
+            if place not in around:
+                continue
+            if cls in (a.get('class') or '').split():
+                self.names[cls].append(a.get('aria-label'))
+            if tag == 'use' and cls in inside and a.get('href') == '#i-logo':
+                self.uses[cls] += 1
+        rel = (a.get('rel') or '').lower()
+        if tag == 'link' and rel in ICON_LINKS:
+            self.icons.append((self.getpos()[0], rel, (a.get('href') or '').strip()))
+        super().handle_starttag(tag, attrs)
+
+
+def check_brand(site, pages, problems):
+    """The logo, the icon links and site.webmanifest (see the module text)."""
+    for page in pages:
+        source = os.path.relpath(page, site).replace(os.sep, '/')
+        p = BrandParser()
+        with open(page, encoding='utf-8') as fh:
+            p.feed(fh.read())
+        if p.symbols != 1:
+            problems.append(f'{source}: {p.symbols} <symbol id="i-logo"> (the logo), expected one')
+        for cls, where in (('nav-logo', 'top bar'), ('footer-brand', 'footer')):
+            if p.uses[cls] != 1:
+                problems.append(f'{source}: the {where} uses the logo {p.uses[cls]} times '
+                                f'(<use href="#i-logo"> in .{cls}), expected once')
+            if p.names[cls] != [LOGO_NAME]:
+                problems.append(f'{source}: the {where}\'s .{cls} has aria-label {p.names[cls]}, '
+                                f'expected one with "{LOGO_NAME}"')
+        for rel, wanted in ICON_LINKS.items():
+            found = []
+            for line, r, href in p.icons:
+                if r != rel:
+                    continue
+                target = resolve(site, os.path.dirname(page), href) if is_local(href) else None
+                name = os.path.relpath(target, site).replace(os.sep, '/') if target else href
+                found.append(name)
+                if name not in wanted:
+                    problems.append(f'{source}:{line}: <link rel="{rel}"> leads to {name or "nothing"}, '
+                                    f'expected {" and ".join(wanted)}')
+            for name in wanted:
+                if found.count(name) != 1:
+                    problems.append(f'{source}: {found.count(name)} <link rel="{rel}"> to {name}, expected one')
+
+    for names in ICON_LINKS.values():
+        for name in names:
+            if not os.path.isfile(os.path.join(site, name)):
+                problems.append(f'{name}: missing (every page links to it)')
+    rel = 'site.webmanifest'
+    path = os.path.join(site, rel)
+    if not os.path.isfile(path):
+        return
+    try:
+        with open(path, encoding='utf-8') as fh:
+            manifest = json.load(fh)
+    except (ValueError, UnicodeDecodeError) as exc:
+        problems.append(f'{rel}: not valid JSON ({exc})')
+        return
+    if not isinstance(manifest, dict):
+        problems.append(f'{rel}: not a JSON object')
+        return
+    for key in ('name', 'short_name'):
+        if manifest.get(key) != LOGO_NAME:
+            problems.append(f'{rel}: {key} is {manifest.get(key)!r}, expected "{LOGO_NAME}"')
+    icons = manifest.get('icons')
+    if not isinstance(icons, list) or not icons or not all(isinstance(i, dict) for i in icons):
+        problems.append(f'{rel}: "icons" missing, empty or not a list of objects')
+        return
+    if not any('maskable' in str(i.get('purpose', '')).split() for i in icons):
+        problems.append(f'{rel}: no icon with purpose "maskable"')
+    for icon in icons:
+        src = icon.get('src')
+        target = resolve(site, site, src) if isinstance(src, str) and is_local(src) else None
+        if not target or not os.path.isfile(target):
+            problems.append(f'{rel}: icon {src!r} is not a file of the site')
+            continue
+        size = png_size(target)
+        if size is None or icon.get('sizes') != f'{size[0]}x{size[1]}':
+            problems.append(f'{rel}: icon {src} says sizes {icon.get("sizes")!r}, the file is '
+                            + (f'{size[0]}x{size[1]}' if size else 'not a PNG'))
+
+
 INSTALLER = re.compile(r"""['"]\./vendor/(esp-web-tools-[0-9]+(?:\.[0-9]+)*)/([A-Za-z0-9_.\-]+\.js)['"]""")
 
 
@@ -1409,6 +1526,7 @@ def main(argv):
     check_sitemap_alternates(site, built, problems)
     check_nav(site, pages, problems)
     check_credit(site, pages, problems)
+    check_brand(site, pages, problems)
 
     # Device demo (js/sim.js): manifest, atlases, piece rectangles, hit areas
     pieces = check_sim(site, arrays, problems)
@@ -1431,7 +1549,7 @@ def main(argv):
           f'{checked} local references found, {ld_blocks} JSON-LD block(s) and sitemap.xml ok, '
           f'{models} model file(s) parse, '
           f'{pieces} demo piece(s) fit their atlas and the screen, installer {installer}, '
-          'author credit ok, _routes.json ok, '
+          'author credit ok, logo, icons and site.webmanifest ok, _routes.json ok, '
           + 'two install buttons, _headers ok, '
           + (f'firmware {firmware} (files match firmware.json, update manifest ok)' if has_firmware
              else 'no firmware'))

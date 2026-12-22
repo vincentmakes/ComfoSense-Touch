@@ -7,8 +7,10 @@
 # The pages and js/viewer.js ask for the files under assets/ with
 # ?v=<version> (tools/stamp_assets.py, at build time): a changed file gets
 # a new address, so a month in the cache never shows an old picture. The
-# fonts, the favicon and og.png are asked for without it: a change to one
-# of them can take up to a month to reach visitors.
+# fonts and the files of assets/brand/ (icons, og.png) are asked for
+# without it: a change to one of them can take up to a month to reach
+# visitors, a new file name reaches them at once. favicon.ico and
+# site.webmanifest are at the root, outside this rule.
 /assets/*
   Cache-Control: public, max-age=2592000
 

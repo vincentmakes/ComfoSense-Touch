@@ -51,6 +51,9 @@ cp -r css _site/
 cp -r js _site/
 cp -r assets _site/
 
+# Icon and web app manifest at the site root (the other icons: assets/brand/)
+cp favicon.ico site.webmanifest _site/
+
 # Cloudflare Pages config and crawler files
 [ -f _headers ] && cp _headers _site/
 cp _routes.json _site/
