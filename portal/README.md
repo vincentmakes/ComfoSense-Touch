@@ -18,7 +18,9 @@ press on Update, the update file next to it (see "Firmware card" below).
   `python3 scripts/portal/make_zones.py` from the machine's tzdata, run once
   and committed.
 - `tools/mock_device.mjs`: a stand-in for the device (plain node), `POST /update`
-  included.
+  included. At `/` it serves the firmware's web log page itself, read from
+  `src/ota/ota.cpp` (the pieces `R"HTML( ... )HTML"` of `serverIndex`), with
+  stand-ins for its `GET /logs` and `POST /restart`.
 - `tools/test_portal.mjs`: browser tests against the stand-in (Playwright). The
   marketing site is answered by `page.route()`: no test reaches the internet.
 

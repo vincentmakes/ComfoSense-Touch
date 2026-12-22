@@ -40,6 +40,19 @@ export function pageBytes() {
   return Buffer.from(body[1].match(/0x[0-9a-fA-F]{2}/g).map((x) => parseInt(x, 16)));
 }
 
+// The web log page of the firmware: the raw pieces R"HTML( ... )HTML" of
+// serverIndex in src/ota/ota.cpp, in their order
+export function logPage() {
+  const file = path.join(ROOT, "src", "ota", "ota.cpp");
+  const text = fs.readFileSync(file, "utf8");
+  const from = text.indexOf("serverIndex[] PROGMEM =");
+  const to = text.indexOf(')HTML";', from);
+  if (from < 0 || to < 0) throw new Error("cannot read the web log page in " + file);
+  const pieces = [...text.slice(from, to + 7).matchAll(/R"HTML\(([\s\S]*?)\)HTML"/g)].map((m) => m[1]);
+  if (!pieces.length) throw new Error("no page pieces in " + file);
+  return pieces.join("");
+}
+
 const NETS = [["MyHome", -52, true], ["MyHome-Guest", -58, true], ["Garage", -71, true], ["FRITZ!Box 7590", -80, true], ["Cafe open", -84, false]];
 
 function defaults(screen) {
@@ -220,6 +233,7 @@ export function startMock({ port = 0, name = "first", opts = {}, quiet = true } 
   const hanging = new Set();
   let listening = port;
   const port0 = () => listening;
+  const weblog = logPage();
 
   const send = (res, code, obj) => {
     const b = Buffer.from(JSON.stringify(obj));
@@ -291,9 +305,21 @@ export function startMock({ port = 0, name = "first", opts = {}, quiet = true } 
         if (s.ap && !url.searchParams.has("log")) {
           res.writeHead(302, { "Location": "/setup", "Cache-Control": "no-store" }); return res.end();
         }
-        // The device's existing web log / firmware update page
-        res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-        return res.end("<!DOCTYPE html><title>Web log</title><h1 id=\"weblog\">Web log</h1>");
+        // The device's web log / firmware update page, as the firmware has it
+        res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Connection": "close" });
+        return res.end(weblog);
+      }
+      // The web log page's own two routes: the log as text, and its restart
+      if (req.method === "GET" && p === "/logs") {
+        const lines = ["1042ms: ComfoSense Touch " + s.fw + " by Vincent Verdet (github.com/vincentmakes/ComfoSense-Touch)",
+                       "1911ms: WiFi: " + (s.wifi_joined ? "connected, " + s.ip : "not connected"), "2207ms: mDNS: " + hostOf(s),
+                       ...Array.from({ length: 60 }, (_, i) => (5000 + i * 1000) + "ms: MQTT rx comfoair/fan_speed = " + (i % 4))];
+        res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" });
+        return res.end(lines.join("\n") + "\n");
+      }
+      if (req.method === "POST" && p === "/restart") {
+        restartSoon();
+        res.writeHead(200, { "Content-Type": "text/plain" }); return res.end("Restarting...");
       }
       if (req.method === "GET" && p === "/api/state") return send(res, 200, publicState(s));
       // The others only while MQTT is connected (the device's rule)
