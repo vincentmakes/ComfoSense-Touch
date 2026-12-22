@@ -8,8 +8,8 @@
 //   - the top bar at BAR_WIDTHS (320 to 1440 px): every part the layout
 //     table (barLayout()) puts in the bar is visible there, nothing else
 //     is; with the menu open every part of the menu is visible under the
-//     bar, the bar's parts stay in the bar, no part shows in both, one
-//     "Get started" only; no visible part ends outside the window, the bar
+//     bar, the bar's parts stay in the bar, no part shows in both;
+//     no visible part ends outside the window, the bar
 //     is one row, the page has no horizontal scroll bar, the open menu and
 //     the open language list stay inside the window, opening one closes
 //     the other; pictures bar-<width>, menu-<width> and lang-<width> (open
@@ -128,9 +128,7 @@ const PARTS = {
   sections: '.nav-sections .nav-link',
   docs: '.nav-actions > a.nav-utility:nth-of-type(1)',
   github: '.nav-actions > a.nav-utility:nth-of-type(2)',
-  install: '.nav-actions > .nav-cta-outline',
-  start: '.nav-actions > .nav-cta:not(.nav-cta-outline)',
-  startMenu: '.nav-sections .nav-cta-menu',
+  install: '.nav-actions > .nav-cta',
   theme: '#theme-toggle',
   lang: '.lang-menu > summary',
   toggle: '#nav-toggle',
@@ -138,10 +136,9 @@ const PARTS = {
 function barLayout(width) {
   const at = (bar, menu) => Object.fromEntries(Object.keys(PARTS).map((k) =>
     [k, bar.includes(k) ? 'bar' : menu.includes(k) ? 'menu' : 'none']));
-  if (width >= 1200) return at(['logo', 'sections', 'docs', 'github', 'install', 'start', 'theme', 'lang'], []);
-  if (width >= 860) return at(['logo', 'docs', 'github', 'install', 'start', 'theme', 'lang', 'toggle'], ['sections']);
-  if (width >= 720) return at(['logo', 'docs', 'github', 'install', 'theme', 'lang', 'toggle'], ['sections', 'startMenu']);
-  return at(['logo', 'lang', 'toggle'], ['sections', 'docs', 'github', 'install', 'start', 'theme']);
+  if (width >= 1200) return at(['logo', 'sections', 'docs', 'github', 'install', 'theme', 'lang'], []);
+  if (width >= 720) return at(['logo', 'docs', 'github', 'install', 'theme', 'lang', 'toggle'], ['sections']);
+  return at(['logo', 'lang', 'toggle'], ['sections', 'docs', 'github', 'install', 'theme']);
 }
 
 // state of every part: visible or not, its box; and the window
@@ -183,7 +180,6 @@ async function barMatrix(browser, base, width) {
   if (!INSTALL && !hasLang) fail(`${label}: no language menu`);
   const expect = (k) => (k === 'lang' && !hasLang ? 'none' : want[k]);
   const name = (k, p) => `${k} "${p.name}"`;
-  const starts = (s) => [...s.parts.start, ...s.parts.startMenu].filter((p) => p.shown).length;
   // a click as a reader makes it; a button that cannot be clicked (outside
   // the window, covered) is a problem, then it is clicked from the page
   const press = async (sel) => {
@@ -208,7 +204,6 @@ async function barMatrix(browser, base, width) {
     }
   }
   if (mids.length && Math.max(...mids) - Math.min(...mids) > 6) fail(`${label}: the bar is not on one row`);
-  if (starts(s) !== (want.start === 'bar' ? 1 : 0)) fail(`${label}: ${starts(s)} "Get started" visible with the menu closed`);
   if (BAR_REPORT.includes(width) || width === BAR_WIDTHS[0]) {
     const shown = Object.keys(PARTS).flatMap((k) => s.parts[k].filter((p) => p.shown));
     const right = Math.max(...shown.map((p) => p.right));
@@ -243,7 +238,6 @@ async function barMatrix(browser, base, width) {
         if (p.shown && (p.left < -0.5 || p.right > s.vw + 0.5)) fail(`${label}, menu open: ${name(k, p)} spans ${Math.round(p.left)}..${Math.round(p.right)} px, the window is ${s.vw} px`);
       }
     }
-    if (starts(s) !== 1) fail(`${label}, menu open: ${starts(s)} "Get started" visible, expected 1`);
     if (!s.menuBox) fail(`${label}, menu open: no menu box`);
     else if (!inWindow(s.menuBox, s)) fail(`${label}, menu open: the menu (${Math.round(s.menuBox.left)}..${Math.round(s.menuBox.right)} x ${Math.round(s.menuBox.top)}..${Math.round(s.menuBox.bottom)}) leaves the window`);
     if (BAR_PICTURES.includes(width)) await page.screenshot({ path: path.join(OUT, `menu-${width}.png`) });

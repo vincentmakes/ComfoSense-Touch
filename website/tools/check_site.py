@@ -96,9 +96,8 @@ With English only: no language links. No page keeps a build attribute
 data-lang-current), and no page but the main page has language links.
 Top bar (every version of the main page and install/index.html): every
 section link (class nav-link) is inside .nav-sections, inside #nav-links;
-two "Get started" links with the same address, one in .nav-actions, one
-with class nav-cta-menu at the end of .nav-sections (css/shell.css shows
-one of them at any width); on the main page versions the language menu
+exactly one button link (class nav-cta), Install, in .nav-actions, leading
+to the install page; on the main page versions the language menu
 (details.lang-menu) is not inside #nav-links.
 Mounting animation: every version of the main page has a
 <section id="mounting"> with a [data-mounting] element and the seven steps
@@ -784,21 +783,16 @@ def check_nav(site, pages, problems):
         for line, _, _, _, around in links:
             if not (inside(around, 'nav-sections') and inside(around, ident='nav-links')):
                 problems.append(f'{source}:{line}: section link outside #nav-links .nav-sections')
-        starts = [x for x in p.items if x[1] == 'a' and 'nav-cta' in x[2] and 'nav-cta-outline' not in x[2]]
-        menu = [x for x in starts if 'nav-cta-menu' in x[2]]
-        bar = [x for x in starts if 'nav-cta-menu' not in x[2]]
-        if len(menu) != 1 or len(bar) != 1:
-            problems.append(f'{source}: {len(bar)} "Get started" link(s) without nav-cta-menu and {len(menu)} with '
-                            'nav-cta-menu, expected one of each')
+        ctas = [x for x in p.items if x[1] == 'a' and 'nav-cta' in x[2]]
+        if len(ctas) != 1:
+            problems.append(f'{source}: {len(ctas)} button links (nav-cta) in the top bar, expected one (Install)')
         else:
-            if not inside(bar[0][4], 'nav-actions'):
-                problems.append(f'{source}:{bar[0][0]}: the bar\'s "Get started" is not in .nav-actions')
-            if not inside(menu[0][4], 'nav-sections'):
-                problems.append(f'{source}:{menu[0][0]}: the menu\'s "Get started" (nav-cta-menu) is not in .nav-sections')
-            elif menu[0] is not [x for x in p.items if inside(x[4], 'nav-sections')][-1]:
-                problems.append(f'{source}:{menu[0][0]}: the menu\'s "Get started" is not the last link of .nav-sections')
-            if bar[0][3] != menu[0][3]:
-                problems.append(f'{source}: the two "Get started" links lead to {bar[0][3]!r} and {menu[0][3]!r}')
+            line, _, _, href, around = ctas[0]
+            if not inside(around, 'nav-actions'):
+                problems.append(f'{source}:{line}: the Install button is not in .nav-actions')
+            target = os.path.normpath(os.path.join(os.path.dirname(source), href or ''))
+            if target != 'install':
+                problems.append(f'{source}:{line}: the button of the top bar leads to {href!r}, not to the install page')
         if main_page:
             for line, tag, classes, _, around in p.items:
                 if tag == 'details' and 'lang-menu' in classes and inside(around, ident='nav-links'):
