@@ -281,7 +281,7 @@ LANG_MAIN = """<!DOCTYPE html>
 </head>
 <body>
   <nav>
-    <a href="#faq" data-i18n="nav.faq">FAQ</a>
+    <a href="#faq" data-i18n="footer.faq">FAQ</a>
     <a href="install/" data-i18n="nav.install">Install</a>
     <a href="https://github.com/x/y">GitHub</a>
     <details class="lang-menu" data-lang-menu>
@@ -319,7 +319,7 @@ export const EN = {
 LANG_DE = {
     'meta.title': 'Titel der Hauptseite',
     'meta.description': 'Eine deutsche Beschreibung, die lang genug f\u00fcr die Grenze hier ist.',
-    'nav.faq': 'FAQ',
+    'footer.faq': 'FAQ',
     'nav.install': 'Installieren',
     'hero.title': 'Steuern Sie <em>Ihr</em> Ger\u00e4t',
     'hero.code': 'Senden Sie jetzt <code>ventilation_level_2</code>.',

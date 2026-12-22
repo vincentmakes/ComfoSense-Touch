@@ -309,12 +309,12 @@ html.js .fade-in[data-stagger].visible > * {
    button) or from 1200 px.
    Breakpoints (here, below and in js/main.js), measured on the widest
    language, German:
-   - from 1200 px everything on one row (German needs about 1185 px);
-   - 860 to 1199 px: the five section links go into a sheet under the bar
+   - from 1200 px everything on one row (German needs about 1090 px);
+   - 860 to 1199 px: the three section links go into a sheet under the bar
      (menu button), Docs, GitHub, Install, Get started, theme and language
-     stay in the bar (German: about 750 px);
+     stay in the bar (German: about 785 px);
    - 720 to 859 px: Get started moves into the sheet too (German: about
-     640 px);
+     675 px);
    - below 720 px: only logo, language and menu button stay in the bar, the
      menu is the full height of the window. */
 html.js .site-header {
