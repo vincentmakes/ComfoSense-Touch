@@ -686,6 +686,215 @@ html:not(.js) .feature-list::before {
   font-weight: 600;
 }
 
+/* ---------- mounting on the wall (#mounting, js/mounting.js) ---------- */
+/* The animation left, its seven steps right, as in the Screens section. */
+.mount-split {
+  display: grid;
+  grid-template-columns: minmax(0, 560px) minmax(0, 1fr);
+  gap: 56px;
+  align-items: start;
+  margin-top: 40px;
+}
+
+.mount-media {
+  width: 100%;
+  max-width: 560px;
+  position: sticky;
+  top: calc(var(--nav-h) + 16px);
+}
+
+/* the piece of wall may reach past the box: it fades out there */
+.mount-viewer .viewer-canvas,
+.mount-viewer .viewer-still {
+  --fade: transparent, #000 5%, #000 95%, transparent;
+  -webkit-mask-image: linear-gradient(to right, var(--fade)), linear-gradient(to bottom, var(--fade));
+  mask-image: linear-gradient(to right, var(--fade)), linear-gradient(to bottom, var(--fade));
+  -webkit-mask-composite: source-in;
+  mask-composite: intersect;
+}
+/* the fade would take the focus ring of css/viewer.css with it: the ring is
+   drawn by the box around the canvas; without :has() the fade goes instead */
+.mount-viewer:has(.viewer-canvas:focus-visible)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 3px solid var(--viewer-focus);
+  border-radius: 12px;
+  pointer-events: none;
+}
+@supports not selector(:has(a)) {
+  .mount-viewer .viewer-canvas:focus-visible { -webkit-mask-image: none; mask-image: none; }
+}
+
+/* The controls are made by js/mounting.js. Their room is kept while the
+   model loads, so the steps do not jump; without the model there are none. */
+.mount-controls {
+  min-height: 86px;
+  visibility: hidden;
+}
+.mount-controls.is-on { visibility: visible; }
+html:not(.js) .mount-controls,
+.mount-viewer.is-fallback + .mount-controls { display: none; }
+
+.mount-now {
+  margin: 0 0 10px;
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--text-1);
+}
+
+.mount-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mount-btn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--border-ctrl);
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text-1);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color var(--transition-fast), filter var(--transition-fast);
+}
+.mount-btn:hover { border-color: var(--text-1); }
+.mount-btn[hidden] { display: none; }
+.mount-btn[aria-disabled='true'] {
+  border-color: var(--border-2);
+  color: var(--text-3);
+  cursor: default;
+}
+.mount-btn svg {
+  width: 18px;
+  height: 18px;
+}
+.mount-prev svg { transform: rotate(180deg); }
+
+/* wide enough for "Play" and "Pause" in every language: the row stays */
+.mount-play {
+  width: auto;
+  min-width: 124px;
+  padding: 0 14px;
+  border-color: var(--cyan);
+  background: var(--cyan);
+  color: var(--ink);
+}
+.mount-play:hover {
+  border-color: var(--cyan);
+  filter: brightness(1.05);
+}
+
+.mount-range {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  margin: 0 0 0 8px;
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+.mount-range::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(to right, var(--cyan-text) var(--done, 0%), var(--border-ctrl) var(--done, 0%));
+}
+.mount-range::-moz-range-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(to right, var(--cyan-text) var(--done, 0%), var(--border-ctrl) var(--done, 0%));
+}
+.mount-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  margin-top: -7px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--cyan-text);
+}
+.mount-range::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--cyan-text);
+}
+
+.mount-steps {
+  list-style: none;
+  counter-reset: mount;
+}
+
+.mount-steps li {
+  counter-increment: mount;
+  position: relative;
+  padding: 14px 14px 14px 56px;
+  border-bottom: 1px solid var(--border-1);
+  font-size: 15.5px;
+  line-height: 1.6;
+  transition: background var(--transition-fast);
+}
+.mount-steps li:last-child { border-bottom: 0; }
+
+.mount-steps li::before {
+  content: counter(mount);
+  position: absolute;
+  left: 12px;
+  top: 13px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--border-ctrl);
+  border-radius: 50%;
+  color: var(--text-1);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.mount-steps strong {
+  display: block;
+  color: var(--text-1);
+  font-weight: 600;
+}
+
+.mount-steps strong button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.mount-steps li.is-link { cursor: pointer; }
+.mount-steps li.is-link:hover { background: var(--bg-1); }
+.mount-steps li[aria-current='step'] { background: var(--bg-1); }
+.mount-steps li[aria-current='step']::before {
+  border-color: var(--cyan);
+  background: var(--cyan);
+  color: var(--ink);
+}
+
+@media print {
+  .mount-controls { display: none; }
+}
+
 /* ---------- compatibility and questions (native <details>, no JS) ---------- */
 .faq-head {
   margin-top: 56px;
@@ -1016,7 +1225,8 @@ ewt-no-port-picked-dialog {
 
   .hero-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 480px); gap: 32px; }
 
-  .screens-split { gap: 48px; }
+  .screens-split,
+  .mount-split { gap: 48px; }
   .about-split { grid-template-columns: 220px minmax(0, 1fr); gap: 40px; }
 
   .hairline { grid-template-columns: repeat(2, 1fr); }
@@ -1026,12 +1236,14 @@ ewt-no-port-picked-dialog {
 @media (max-width: 900px) {
   .hero-grid,
   .screens-split,
+  .mount-split,
   .split-2 {
     grid-template-columns: minmax(0, 1fr);
   }
 
   .hero-media,
-  .screens-media {
+  .screens-media,
+  .mount-media {
     justify-self: center;
     position: static;
   }
@@ -1103,6 +1315,13 @@ ewt-no-port-picked-dialog {
   .feature-list li { padding-left: 50px; padding-right: 8px; }
   .feature-list li::before { left: 8px; }
   .feature-note { padding-left: 50px; }
+  .mount-steps li { padding-left: 50px; padding-right: 8px; }
+  .mount-steps li::before { left: 8px; }
+  /* the slider gets a row of its own */
+  .mount-controls { min-height: 130px; }
+  .mount-row { flex-wrap: wrap; }
+  .mount-play { flex: 1; }
+  .mount-range { flex: 1 0 100%; margin-left: 0; }
   .device-body { padding: 4px 22px 24px; }
   .feature-list-compact { margin-inline: 14px; }
   .feature-list-compact li { padding-left: 40px; }

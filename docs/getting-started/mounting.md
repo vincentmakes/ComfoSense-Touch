@@ -33,6 +33,18 @@ Use screws whose head stands at most 2.5 mm above the plate: the display turns j
 
 This plate has not been tried on a real box yet.
 
+### Mounting steps
+
+1. **The parts.** Printed: the wall plate, the display half of the mount, four spacers and the frame. And the Waveshare board with its screen.
+2. **Display half onto the board.** Put the four spacers on the corner holes on the back of the board and screw the display half of the mount on top.
+3. **Wall plate onto the wall box.** Screw the wall plate onto the wall box, cup towards the wall. It fits the Swiss box (81 mm diameter, 57 mm between the screws); a second plate fits boxes with screws 60 mm apart.
+4. **Connect the cable.** Connect the ComfoNet wires that went to the ComfoSense C (12 V, GND, CAN H, CAN L) to the green terminal block of the board.
+5. **Turn the display in.** Put the round boss of the display half into the cup of the wall plate and give it a quarter turn.
+6. **Push the frame on.** Push the frame over the display from the front until the two side tabs of the wall plate sit in its notches. Go gently: the edges of the screen crack easily.
+7. **First start.** The display is powered by the ComfoNet and starts on the NETWORK page. Set it up from a phone; then it shows the main page.
+
+The same steps as an animation: <https://comfosense-touch.verdet.me/#mounting>
+
 ## Other option : as a remote client
 Remote Client mode doesn't require direct connection to the ComfoAir CAN bus and can be set anywhere as long as there's a MQTT bridge. The display can be powered directly via a USB-C to USB-A cable. I have created a Desktop mount for that purpose.
 

@@ -266,6 +266,7 @@ SAME_AS_ENGLISH = {
     'screens.page_label', 'sim.page',   # Page (fr)
     'video.meta',                    # 2 min · YouTube (nl)
     'nav.docs',                      # Docs (nl)
+    'mount.controls', 'mount.pause',   # Animation (de, fr), Pause (de, fr)
 }
 # Attributes that hold a local address (rewritten with ../ on a language page)
 ADDRESS_ATTRS = ('href', 'src', 'poster', 'manifest', 'action', 'data')

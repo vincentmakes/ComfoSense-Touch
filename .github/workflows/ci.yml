@@ -107,6 +107,8 @@ jobs:
         run: python3 website/tools/check_site.py website/_site
       - name: Rules of the device demo
         run: node website/tools/test_sim.mjs
+      - name: Steps of the mounting animation
+        run: node website/tools/test_mounting.mjs
       - name: Script texts of the language pages (tests)
         run: node website/tools/test_i18n.mjs
       - name: Install counter (Pages Function, tests)

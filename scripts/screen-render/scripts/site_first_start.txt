@@ -1,0 +1,20 @@
+# The NETWORK page at the first start, for the last step of the site's mounting
+# animation: website/assets/screens/network-first-<lang>.png. Run once per
+# language with RUNFLAGS="--lang=XX"; the picture is written as
+# network-first.png, rename it. Not set up yet: the setup Wi-Fi is open with no
+# time limit (no STOP, no "Closes in"), bridge, time from the ventilation unit;
+# setup Wi-Fi, password and address of the design (design/network-setup/screen/).
+1000 call sample_state
+1000 call wifi 0
+1000 call fan_data
+1000 call device_info
+1000 call net zero on=1 state=1 ssid= portal=1 stop=0 min=0 ap=ComfoSense-A1B2 pass=7KQ4-MXWP addr=192.168.4.1 time=2
+1000 call goto network
+1010 page network
+1020 netshown qr 1
+1020 netshown setupbtn 0
+1020 holds 1
+1020 fitcheck
+1020 glyphcheck
+1020 shot network-first.ppm
+1020 end

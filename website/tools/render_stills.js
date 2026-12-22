@@ -3,7 +3,8 @@
 // 3D model is loaded): each device at the viewer's start camera, 1040 x 1040,
 // transparent background, to assets/stills/<name>.png.
 // Usage: node tools/render_stills.js [LANG ...]   (needs Playwright with Chromium)
-//   no argument or en: the six English stills (<name>.png)
+//   no argument or en: the six English stills and the one of the mounting
+//   animation, the same for every language (<name>.png)
 //   de, fr, ...: the stills that show a screen, with the screen in that
 //   language (<name>-<lang>.png), for the main page in that language
 //   (tools/build_pages.py puts them on /<lang>/ and fails while one is missing)
@@ -24,6 +25,7 @@ const STILLS = [
   ['wall-network', 'wall', 'network', true],
   ['desktop-main', 'desktop', 'main', true],
   ['bridge', 'bridge', 'main', false],
+  ['mounting', 'mounting', 'main', false],   // the mounting animation at its start, screen dark
 ];
 // the languages of the screen: LANGS of js/devices.js
 const LANGS = (fs.readFileSync(path.join(ROOT, 'js', 'devices.js'), 'utf8')
@@ -78,10 +80,12 @@ for f in sys.argv[1:]:
   const files = [];
   for (const [name, device, p, lang] of JOBS) {
     await page.goto(`http://127.0.0.1:${port}/tools/still.html?device=${device}&page=${p}&lang=${lang}`);
-    await page.waitForFunction(() => window.__viewers.still && window.__viewers.still.state().ready, null, { timeout: 120000 });
-    const live = await page.evaluate(() => window.__viewers.still.state().live);
+    // the test API of js/viewer.js, or the one of js/mounting.js
+    const api = device === 'mounting' ? 'window.__mounting' : 'window.__viewers.still';
+    await page.waitForFunction(`${api} && ${api}.state().ready`, null, { timeout: 120000 });
+    const live = await page.evaluate(`${api}.state().live`);
     if (!live) throw new Error('no WebGL for ' + name);
-    await page.evaluate(() => window.__viewers.still.frame());
+    await page.evaluate(`${api}.frame()`);
     const file = path.join(OUT, name + '.png');
     await page.locator('#still canvas').screenshot({ path: file, omitBackground: true });
     files.push(file);

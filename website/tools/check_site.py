@@ -16,7 +16,9 @@ Fails (exit 1) when a local file is referenced but missing:
 and when a JSON file under assets/models/ does not parse.
 The screen pictures are loaded by a computed path ('screens/' + page + '-'
 + lang + '.png'): the PAGES and LANGS arrays are read from js/devices.js
-and every assets/screens/<page>-<lang>.png must exist. An og:image or
+and every assets/screens/<page>-<lang>.png must exist, and
+assets/screens/network-first-<lang>.png (the first start, js/mounting.js)
+for every language. An og:image or
 twitter:image address on the page's own canonical host must point to a
 file in the site (every page). index.html and install/index.html must exist.
 The install page: js/install.js names the vendored ESP Web Tools folder
@@ -98,6 +100,9 @@ two "Get started" links with the same address, one in .nav-actions, one
 with class nav-cta-menu at the end of .nav-sections (css/shell.css shows
 one of them at any width); on the main page versions the language menu
 (details.lang-menu) is not inside #nav-links.
+Mounting animation: every version of the main page has a
+<section id="mounting"> with a [data-mounting] element and the seven steps
+of js/mounting_steps.js (LIST), in its order, as [data-mount-step] items.
 Author credit (CLAUDE.md, "Author and credit (never remove)"): every
 version of the main page has a <section id="about"> that names Vincent
 Verdet, holds an <img> of assets/about/vincent-verdet.jpeg (the file must
@@ -894,6 +899,35 @@ class CreditParser(HTMLParser):
                 self.link[2].append(data)
 
 
+MOUNT_STEP = re.compile(r'<li\b[^>]*\bdata-mount-step="([a-z]+)"')
+
+
+def check_mounting(site, pages, problems):
+    """Every version of the main page has the section #mounting with the
+    animation's element and its seven steps, in the order of
+    js/mounting_steps.js (LIST)."""
+    try:
+        with open(os.path.join(site, 'js', 'mounting_steps.js'), encoding='utf-8') as fh:
+            m = re.search(r'const LIST = \[(.*?)\n\];', fh.read(), re.S)
+    except OSError:
+        m = None
+    wanted = re.findall(r"\['([a-z]+)'", m.group(1)) if m else []
+    if len(wanted) != 7:
+        problems.append(f'js/mounting_steps.js: {len(wanted)} step(s) in LIST, expected 7')
+        return
+    for page in pages:
+        source = os.path.relpath(page, site).replace(os.sep, '/')
+        if not is_main_page(source):
+            continue
+        with open(page, encoding='utf-8') as fh:
+            m = re.search(r'<section\b[^>]*\bid="mounting"[^>]*>(.*?)</section>', fh.read(), re.S)
+        body = m.group(1) if m else ''
+        if 'data-mounting' not in body:
+            problems.append(f'{source}: no <section id="mounting"> with a [data-mounting] element')
+        elif MOUNT_STEP.findall(body) != wanted:
+            problems.append(f'{source}: steps {MOUNT_STEP.findall(body)} in #mounting, expected {wanted} (js/mounting_steps.js)')
+
+
 def ld_author_names(text):
     """Names of the Person authors of the page's SoftwareApplication blocks."""
     names = []
@@ -1505,6 +1539,12 @@ def main(argv):
             rel = f'assets/screens/{page}-{lang}.png'
             if not os.path.isfile(os.path.join(site, rel)):
                 problems.append(f'js/devices.js: missing {rel} (page {page}, language {lang})')
+    # and the NETWORK page at the first start, for the mounting animation
+    for lang in arrays.get('LANGS', []):
+        checked += 1
+        rel = f'assets/screens/network-first-{lang}.png'
+        if not os.path.isfile(os.path.join(site, rel)):
+            problems.append(f'js/mounting.js: missing {rel} (first start, language {lang})')
 
     # Model files must parse
     models = 0
@@ -1525,6 +1565,7 @@ def main(argv):
     built = check_languages(site, pages, arrays.get('LANGS', []), problems)
     check_sitemap_alternates(site, built, problems)
     check_nav(site, pages, problems)
+    check_mounting(site, pages, problems)
     check_credit(site, pages, problems)
     check_brand(site, pages, problems)
 

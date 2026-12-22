@@ -146,11 +146,11 @@ function basis(ex, ey, ez, t = [0, 0, 0]) {
     ex[2], ey[2], ez[2], t[2],
     0, 0, 0, 1);
 }
-const ROT_X_180 = (t) => basis([1, 0, 0], [0, -1, 0], [0, 0, -1], t);   // (x, -y, -z)
+export const ROT_X_180 = (t) => basis([1, 0, 0], [0, -1, 0], [0, 0, -1], t);   // (x, -y, -z)
 const ROT_Y_180 = (t) => basis([-1, 0, 0], [0, 1, 0], [0, 0, -1], t);   // (-x, y, -z)
-const SHIFT = (t) => basis([1, 0, 0], [0, 1, 0], [0, 0, 1], t);
+export const SHIFT = (t) => basis([1, 0, 0], [0, 1, 0], [0, 0, 1], t);
 
-function box(w, h, d, mat, x, y, z, parent, round = 0) {
+export function box(w, h, d, mat, x, y, z, parent, round = 0) {
   let geo;
   if (round > 0) {
     const s = new THREE.Shape();
@@ -179,7 +179,7 @@ function box(w, h, d, mat, x, y, z, parent, round = 0) {
 //   male half: ears flat on the spacers, boss in the female cup;
 //   spacers 3.4 mm between the board and the male half.
 // ---------------------------------------------------------------------------
-const Z = {
+export const Z = {
   frameFront: 0.3,
   glassBack: -1.2,
   lcdBack: -5.5,
@@ -189,11 +189,18 @@ const Z = {
   maleZ0: -20.32,            // male local z = 0
   femaleZ0: -23.47,          // female local z = 0 (plate back flush with frame back)
 };
-const SPACER_XY = [[33.3, 34.25], [-33.3, 34.25], [33.3, -34.25], [-33.3, -34.25]];
+export const SPACER_XY = [[33.3, 34.25], [-33.3, 34.25], [33.3, -34.25], [-33.3, -34.25]];
 
-function buildDisplayStack(group, parts, mats, frameName) {
+// The stack is put together from sub-assemblies, each a group of its own at the
+// identity (the parts inside are at their assembled places): the frame, the
+// board with glass, picture and components, one group per spacer (order of
+// SPACER_XY) and the display half. js/mounting_scene.js moves these groups.
+export function buildDisplayStack(root, parts, mats, frameName) {
+  const sub = () => { const g = new THREE.Group(); root.add(g); return g; };
   // printed frame: rotated 180 deg about x (notches and openings to the back / left)
-  group.add(partMesh(parts[frameName], mats.white, ROT_X_180([0, 0, -11.0])));
+  const frame = sub();
+  frame.add(partMesh(parts[frameName], mats.white, ROT_X_180([0, 0, -11.0])));
+  const group = sub();   // the board and what sits on it
   // cover glass and LCD
   box(GLASS, GLASS, 1.2, mats.glass, 0, 0, -0.6, group, GLASS_R);
   box(84.4, 84.4, 4.3, mats.lcd, 0, 0, (Z.glassBack + Z.lcdBack) / 2, group, GLASS_R);
@@ -235,15 +242,17 @@ function buildDisplayStack(group, parts, mats, frameName) {
   box(7.4, 9, 3.2, mats.shield, -38.6, 10.9, Z.pcbFront + 1.6, group, 1.2);
   box(4, 4, 2, mats.chip, -40.5, -29, Z.pcbFront + 1, group);
   // spacers and the male half
-  const sp = parts.Spacer;
-  for (const [x, y] of SPACER_XY) {
-    group.add(partMesh(sp, mats.white, SHIFT([x, y, Z.pcbBack - 1.7])));
-  }
-  group.add(partMesh(parts.GarminMale, mats.white, ROT_X_180([0, 0, Z.maleZ0])));
-  return display;
+  const spacers = SPACER_XY.map(([x, y]) => {
+    const g = sub();
+    g.add(partMesh(parts.Spacer, mats.white, SHIFT([x, y, Z.pcbBack - 1.7])));
+    return g;
+  });
+  const half = sub();
+  half.add(partMesh(parts.GarminMale, mats.white, ROT_X_180([0, 0, Z.maleZ0])));
+  return { display, frame, board: group, spacers, half };
 }
 
-function partMesh(part, mat, matrix) {
+export function partMesh(part, mat, matrix) {
   if (!part) throw new Error('missing part');
   if (!part._geo) part._geo = creasedGeometry(part.positions, part.indices);
   const m = new THREE.Mesh(part._geo, mat);
@@ -275,7 +284,7 @@ export const DEVICES = {
     stills: { main: 'wall-main.png', performance: 'wall-performance.png', settings: 'wall-settings.png', network: 'wall-network.png' },
     build(parts, mats) {
       const g = new THREE.Group();
-      const display = buildDisplayStack(g, parts, mats, 'Frame');
+      const { display } = buildDisplayStack(g, parts, mats, 'Frame');
       // wall plate (female half): plate in the frame notches, cup towards the wall
       g.add(partMesh(parts.GarminFemale, mats.white, SHIFT([0, 0, Z.femaleZ0])));
       return { group: g, display, displayMatrix: new THREE.Matrix4() };
@@ -299,7 +308,7 @@ export const DEVICES = {
       const g = new THREE.Group();
       // display group tilted back as the stand holds it
       const dg = new THREE.Group();
-      const display = buildDisplayStack(dg, parts, mats, 'Frame Mounr');
+      const { display } = buildDisplayStack(dg, parts, mats, 'Frame Mounr');
       dg.rotation.x = -TILT;
       dg.updateMatrix();
       g.add(dg);
