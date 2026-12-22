@@ -255,7 +255,7 @@ DESCRIPTION_MIN, DESCRIPTION_MAX = 50, 160
 # build: it is most likely a text that was not translated.
 SAME_AS_ENGLISH = {
     'nav.ha', 'ha.eyebrow',          # Home Assistant
-    'nav.faq', 'footer.faq',         # FAQ
+    'footer.faq',                    # FAQ
     'video.eyebrow',                 # Demo
     'nav.menu',                      # Menu (fr, it, nl)
     'marker.bypass',                 # Bypass
