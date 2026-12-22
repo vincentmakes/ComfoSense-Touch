@@ -538,7 +538,7 @@ test("restart announced, device never answers again: the message stays", async (
 test("link to the web log page", async () => {
   const page = await open("home");
   await page.click("#log-link");
-  await page.waitForSelector("#weblog");
+  await page.waitForSelector("#logs");
   const u = new URL(page.url());
   eq(u.pathname + u.search, "/?log=1", "same tab, path /?log=1");
 });
@@ -551,7 +551,99 @@ test("on the setup Wi-Fi: / is the setup page, /?log=1 the web log", async () =>
   eq(r.status, 200, "/?log=1 served");
   const page = await open("first");
   await page.click("#log-link");
-  await page.waitForSelector("#weblog");
+  await page.waitForSelector("#logs");
+});
+
+// The web log page (src/ota/ota.cpp), served by the stand-in as the firmware has it
+const waitText = (page, sel, text, ms) => page.waitForFunction(([s, t]) => document.querySelector(s).textContent === t, [sel, text], { timeout: ms || 5000 })
+  .catch(async () => { throw new Fail(`${sel}: got ${JSON.stringify(await page.textContent(sel))}, expected ${JSON.stringify(text)}`); });
+
+test("web log page: log, device line, look of the setup page", async () => {
+  const page = await open("home", { viewport: { width: 1280, height: 900 }, opts: { dev_name: "Living room" } });
+  const setup = await page.evaluate(() => ({ bg: getComputedStyle(document.body).backgroundColor, font: getComputedStyle(document.body).fontFamily,
+    card: getComputedStyle(document.getElementById("sec-device")).backgroundColor, radius: getComputedStyle(document.getElementById("sec-device")).borderRadius,
+    btn: getComputedStyle(document.getElementById("restart")).backgroundColor, btnRadius: getComputedStyle(document.getElementById("restart")).borderRadius }));
+  await page.goto(BASE + "/");
+  await page.waitForFunction(() => document.getElementById("logs").textContent.includes("MQTT rx"));
+  await waitText(page, "#who", "Bridge \u00b7 Living room \u00b7 comfosense-bridge.local");
+  eq(await page.title(), "Living room - ComfoSense Touch web log", "tab title");
+  eq(await page.textContent("h1"), "ComfoSense Touch web log", "title");
+  const log = await page.evaluate(() => {
+    const cs = (el) => getComputedStyle(el), l = document.getElementById("logs"), card = l.closest("section"), r = l.getBoundingClientRect();
+    return { bg: cs(document.body).backgroundColor, font: cs(document.body).fontFamily, card: cs(card).backgroundColor, radius: cs(card).borderRadius,
+      btn: cs(document.getElementById("refresh")).backgroundColor, btnRadius: cs(document.getElementById("refresh")).borderRadius,
+      logBg: cs(l).backgroundColor, logColor: cs(l).color, w: r.width, h: r.height, page: document.documentElement.clientWidth,
+      wide: document.documentElement.scrollWidth, atEnd: l.scrollTop + l.clientHeight >= l.scrollHeight - 1,
+      markup: l.children.length, credit: document.querySelector(".credit").textContent };
+  });
+  for (const k of ["bg", "font", "card", "radius", "btn", "btnRadius"]) eq(log[k], setup[k], "same " + k + " as the setup page");
+  eq(log.logBg, "rgb(0, 0, 0)", "log on black"); eq(log.logColor, "rgb(0, 255, 0)", "log in green");
+  eq(log.h, 400, "log 400 px high");
+  ok(log.w >= log.page - 60, "log across the page (" + log.w + " of " + log.page + " px)");
+  eq(log.wide, log.page, "no sideways scroll");
+  ok(log.atEnd, "log scrolled to its end"); eq(log.markup, 0, "log shown as text");
+  ok(log.credit.includes("Vincent Verdet") && log.credit.includes("comfosense-touch.verdet.me"), "credit line");
+  eq(await page.getAttribute(".credit a", "href"), "https://comfosense-touch.verdet.me", "credit link");
+  // Narrow window: still usable, nothing cut
+  await page.setViewportSize({ width: 390, height: 844 });
+  eq(await page.evaluate(() => document.documentElement.scrollWidth), 390, "no sideways scroll at 390 px");
+  // The buttons
+  await page.click("#clear");
+  eq(await page.textContent("#logs"), "", "Clear Display");
+  await page.click("#refresh");
+  await page.waitForFunction(() => document.getElementById("logs").textContent.includes("MQTT rx"));
+  const before = (await deviceLog()).requests.filter((r) => r.path === "/logs").length;
+  await page.click("#autoBtn");
+  eq(await page.textContent("#autoBtn"), "Auto-Refresh: ON", "auto refresh on"); eq(await page.getAttribute("#autoBtn", "aria-pressed"), "true", "pressed");
+  await page.waitForTimeout(2300);
+  ok((await deviceLog()).requests.filter((r) => r.path === "/logs").length >= before + 2, "log asked for every second");
+  await page.click("#autoBtn");
+  eq(await page.textContent("#autoBtn"), "Auto-Refresh: OFF", "auto refresh off");
+  await page.click("a[href='/setup']");
+  await ready(page);
+});
+
+test("web log page: restart question, upload answers", async () => {
+  const page = await open("home", { viewport: { width: 1280, height: 900 } });
+  await page.goto(BASE + "/");
+  await page.waitForSelector("#logs");
+  ok(!(await visible(page, "#dlg")), "no dialog at the start");
+  await page.focus("#restart");
+  await page.keyboard.press("Enter");
+  ok(await visible(page, "#dlg"), "dialog open");
+  eq(await page.textContent("#dlg-t"), "Are you sure you want to restart the device?", "question");
+  eq(await page.evaluate(() => document.activeElement.id), "dlg-no", "focus on Cancel");
+  for (let i = 0; i < 5; i++) {
+    await page.keyboard.press(i % 2 ? "Shift+Tab" : "Tab");
+    ok(await page.evaluate(() => document.getElementById("dlg").contains(document.activeElement)), "focus stays in the dialog");
+  }
+  await page.keyboard.press("Escape");
+  ok(!(await visible(page, "#dlg")), "Escape closes");
+  eq(await page.evaluate(() => document.activeElement.id), "restart", "focus back on Restart Device");
+  await page.click("#restart");
+  await page.click("#dlg-no");
+  eq((await deviceLog()).requests.filter((r) => r.path === "/restart").length, 0, "Cancel sends nothing");
+  // Upload: a file that is not an update file, then a good one
+  await page.setInputFiles("input[type=file]", { name: "comfosense-touch-factory.bin", mimeType: "application/octet-stream", buffer: appImage("9.9.9", 200000, false) });
+  await page.click("#upload_form button");
+  await waitText(page, "#prg", "This is not an update file. Use the file ending in -update.bin.");
+  eq((await deviceLog()).restarts, 0, "no restart after a refused file");
+  await page.setInputFiles("input[type=file]", { name: UPDATE, mimeType: "application/octet-stream", buffer: appImage("9.9.9") });
+  await page.click("#upload_form button");
+  await waitText(page, "#prg", "progress: 100% - OK, restarting");
+  const up = (await deviceLog()).requests.filter((r) => r.path === "/update");
+  eq(up.length, 2, "two uploads"); ok(up.every((r) => r.headers["x-requested-with"] === "ComfoSense"), "uploads carry the header");
+  await page.waitForFunction(async () => { try { return (await (await fetch("/api/state", { cache: "no-store" })).json()).fw === "9.9.9"; } catch (e) { return false; } }, null, { timeout: 10000, polling: 500 });
+  // Restart
+  await page.click("#restart");
+  await page.click("#dlg-yes");
+  await waitText(page, "#st", "Device is restarting... Page will reload in 10 seconds.");
+  eq((await deviceLog()).requests.filter((r) => r.path === "/restart" && r.headers["x-requested-with"] === "ComfoSense").length, 1, "restart sent");
+  // Until the stand-in restarted: its restart timer must not run into the next test
+  for (const t0 = Date.now(); (await deviceLog()).restarts < 2;) {
+    ok(Date.now() - t0 < 6000, "the device restarted");
+    await new Promise((r) => setTimeout(r, 200));
+  }
 });
 
 test("mock contract: POST without the header is refused, JSON is no-store", async () => {

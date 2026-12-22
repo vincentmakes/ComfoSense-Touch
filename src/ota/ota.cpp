@@ -44,100 +44,198 @@ void OTA::addLog(const char* message) {
  * Web log and firmware update page. Plain script, nothing loaded from
  * another host (it is also used on the setup Wi-Fi, without internet). Its
  * POSTs carry the header the device asks for (portal.h).
+ *
+ * Look of the setup page: the style values below are copies of the ones in
+ * portal/web/index.html, change both. Unlike the setup page it is not a
+ * narrow column: the cards, and with them the log, are as wide as the page
+ * (owner's decision; the log stays green on black, 400 px high).
+ *
+ * The page is the raw pieces R"HTML( ... )HTML" below, in their order;
+ * portal/tools/mock_device.mjs reads them from this file. Keep the page in
+ * such pieces only.
  */
 
 static const char serverIndex[] PROGMEM =
-"<!DOCTYPE html><html><head><meta charset='utf-8'>"
-"<meta name='viewport' content='width=device-width,initial-scale=1'>"
-"<title>ComfoSense - web log and firmware update</title>"
-"<style>"
-"body { font-family: Arial; margin: 20px; }"
-"#logs { background: #000; color: #0f0; padding: 10px; height: 400px; overflow-y: scroll; font-family: monospace; font-size: 12px; white-space: pre-wrap; word-break: break-all; }"
-"button { margin: 10px 5px; padding: 10px 20px; font-size: 14px; }"
-".restart-btn { background-color: #ff6b6b; color: white; border: none; cursor: pointer; }"
-".restart-btn:hover { background-color: #ff5252; }"
-"</style></head><body>"
-"<h1>ComfoAir ESP32 - OTA Update & Debug</h1>"
-"<p id='who' style='color:#555'></p>"
-"<p><a href='/setup'>Settings (setup page)</a></p>"
-"<h2>Serial Logs (Last 300 messages)</h2>"
-"<div id='logs'>Loading logs...</div>"
-"<button onclick='refreshLogs()'>Refresh Logs</button>"
-"<button onclick='clearLogs()'>Clear Display</button>"
-"<button onclick='autoRefresh()' id='autoBtn'>Auto-Refresh: OFF</button>"
-"<button class='restart-btn' onclick='restartDevice()'>Restart Device</button>"
-"<h2>Firmware Update</h2>"
-"<p><a href='/setup#sec-fw'>Update with one press (setup page)</a></p>"
-"<form method='POST' action='#' enctype='multipart/form-data' id='upload_form'>"
-"<input type='file' name='update'>"
-"<input type='submit' value='Update Firmware'>"
-"</form>"
-"<div id='prg'>progress: 0%</div>"
-"<script>"
-"var autoRefreshInterval = null;"
-"var logs = document.getElementById('logs');"
-"var HDR = {'X-Requested-With': 'ComfoSense'};"
-"function refreshLogs() {"
-"  fetch('/logs', {cache: 'no-store'}).then(function(r) { return r.text(); }).then(function(t) {"
-"    logs.textContent = t;"
-"    logs.scrollTop = logs.scrollHeight;"
-"  }).catch(function() {});"
-"}"
-"function clearLogs() { logs.textContent = ''; }"
-"function autoRefresh() {"
-"  var b = document.getElementById('autoBtn');"
-"  if (autoRefreshInterval) {"
-"    clearInterval(autoRefreshInterval);"
-"    autoRefreshInterval = null;"
-"    b.textContent = 'Auto-Refresh: OFF';"
-"  } else {"
-"    autoRefreshInterval = setInterval(refreshLogs, 1000);"
-"    b.textContent = 'Auto-Refresh: ON';"
-"    refreshLogs();"
-"  }"
-"}"
-"function restartDevice() {"
-"  if (confirm('Are you sure you want to restart the device?')) {"
-"    fetch('/restart', {method: 'POST', headers: HDR}).then(function(r) {"
-"      if (!r.ok) { alert('The device refused the restart (' + r.status + ').'); return; }"
-"      alert('Device is restarting... Page will reload in 10 seconds.');"
-"      setTimeout(function() { location.reload(); }, 10000);"
-"    }).catch(function() { alert('No answer from the device.'); });"
-"  }"
-"}"
-"refreshLogs();"
-// Which device this is (several on one network: bridge, remote clients)
-"fetch('/api/state', {cache: 'no-store'}).then(function(r) { return r.json(); }).then(function(s) {"
-"  var c = s.c || {}, parts = [c.mode === 'client' ? 'Remote client' : 'Bridge'];"
-"  if (c.name) parts.push(c.name);"
-"  if (s.host) parts.push(s.host);"
-"  document.getElementById('who').textContent = parts.join(' \u00b7 ');"
-"  if (c.name) document.title = c.name + ' - ' + document.title;"
-"}).catch(function() {});"
-"document.getElementById('upload_form').addEventListener('submit', function(e) {"
-"  e.preventDefault();"
-"  var prg = document.getElementById('prg');"
-"  var xhr = new XMLHttpRequest();"
-"  xhr.open('POST', '/update');"
-"  xhr.setRequestHeader('X-Requested-With', 'ComfoSense');"
-"  xhr.upload.addEventListener('progress', function(evt) {"
-"    if (evt.lengthComputable) prg.textContent = 'progress: ' + Math.round(evt.loaded / evt.total * 100) + '%';"
-"  });"
-"  xhr.onload = function() {"
-"    var t = xhr.responseText;"
-"    if (xhr.status !== 200) prg.textContent = 'refused (' + xhr.status + ')';"
-"    else if (t === 'OK') prg.textContent = 'progress: 100% - OK, restarting';"
-"    else if (t === 'FAIL: not an update file') prg.textContent = 'This is not an update file. Use the file ending in -update.bin.';"
-"    else prg.textContent = 'update failed (the device keeps the firmware it has)';"
-"  };"
-"  xhr.onerror = function() { prg.textContent = 'upload failed'; };"
-"  xhr.send(new FormData(this));"
-"});"
-"</script>"
+R"HTML(<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ComfoSense Touch web log</title>
+<link rel="icon" href="data:,">
+<style>
+:root {
+  --bg: #000; --panel: #002138; --track: #0a3a5c; --line: #124a72;
+  --cyan: #00c7ff; --text: #fff; --soft: #a3e0ff; --bad: #ff8a7a;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--text);
+  font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+main { padding: 16px 12px 24px; }
+header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 4px 8px 0; }
+h1 { font-size: 20px; margin: 0; font-weight: 700; letter-spacing: .01em; }
+h1 span { color: var(--soft); font-weight: 400; }
+.sub { color: var(--soft); font-size: 14px; margin: 2px 8px 0; }
+.sub:empty { display: none; }
+section { background: var(--panel); border-radius: 20px; padding: 14px 16px 16px; margin-top: 12px; }
+h2 { font-size: 15px; font-weight: 400; text-transform: uppercase; letter-spacing: .03em; margin: 0 0 10px; }
+button, .btn { min-height: 44px; padding: 8px 18px; border-radius: 22px; border: 2px solid transparent; font: inherit;
+  background: var(--track); color: var(--text); cursor: pointer; text-decoration: none; display: inline-flex;
+  align-items: center; justify-content: center; }
+button.primary { background: var(--cyan); color: #00213a; font-weight: 700; }
+button.danger { background: transparent; border-color: var(--line); color: var(--bad); }
+button[aria-pressed=true] { border-color: var(--cyan); }
+.small { min-height: 36px; padding: 4px 14px; font-size: 14px; }
+button:focus-visible, a:focus-visible, #logs:focus-visible {
+  outline: none; border-color: var(--cyan); box-shadow: 0 0 0 2px var(--cyan); }
+.links { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+#logs { background: #000; color: #0f0; border: 1px solid var(--line); border-radius: 12px; padding: 10px; height: 400px;
+  overflow-y: scroll; font-family: monospace; font-size: 12px; line-height: normal; white-space: pre-wrap; word-break: break-all; }
+#st, #prg { margin: 10px 0 0; font-size: 14px; }
+#st:empty { display: none; }
+#st.bad { color: var(--bad); }
+input[type=file] { width: 100%; margin-top: 14px; font-size: 14px; color: var(--soft); }
+input[type=file]::file-selector-button { min-height: 36px; margin-right: 10px; padding: 4px 14px; border: 0; border-radius: 18px;
+  background: var(--track); color: var(--text); font: inherit; cursor: pointer; }
+#dlg { position: fixed; inset: 0; background: rgba(0,0,0,.7); display: flex; align-items: center; justify-content: center; padding: 16px; }
+#dlg > div { background: var(--panel); border: 2px solid var(--track); border-radius: 20px; padding: 18px; max-width: 420px; width: 100%; }
+#dlg h3 { margin: 0 0 16px; font-size: 18px; }
+#dlg .links { justify-content: flex-end; margin-top: 0; }
+.credit { margin: 24px 8px 0; font-size: 12px; color: var(--soft); text-align: center; }
+.credit a { color: inherit; white-space: nowrap; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>ComfoSense Touch <span>web log</span></h1>
+    <a class="btn small" href="/setup">Settings (setup page)</a>
+  </header>
+  <p class="sub" id="who"></p>
+
+  <section>
+    <h2 id="logs-h">Serial Logs (Last 300 messages)</h2>
+    <div id="logs" tabindex="0" role="region" aria-labelledby="logs-h">Loading logs...</div>
+    <div class="links">
+      <button type="button" id="refresh">Refresh Logs</button>
+      <button type="button" id="clear">Clear Display</button>
+      <button type="button" id="autoBtn" aria-pressed="false">Auto-Refresh: OFF</button>
+      <button type="button" class="danger" id="restart">Restart Device</button>
+    </div>
+    <p id="st" role="status" aria-live="polite"></p>
+  </section>
+
+  <section>
+    <h2 id="fw-h">Firmware Update</h2>
+    <a class="btn" href="/setup#sec-fw">Update with one press (setup page)</a>
+    <form method="POST" action="#" enctype="multipart/form-data" id="upload_form">
+      <input type="file" name="update" aria-labelledby="fw-h">
+      <div class="links"><button type="submit">Update Firmware</button></div>
+    </form>
+    <p id="prg" role="status" aria-live="polite">progress: 0%</p>
+  </section>
+)HTML"
 // Owner's rule: this credit line is never removed (CLAUDE.md, scripts/ci/repo_checks.sh)
-"<p style='font-size:12px;color:#666'>ComfoSense Touch &middot; Vincent Verdet &middot; "
-"<a href='https://comfosense-touch.verdet.me' target='_blank' rel='noopener'>comfosense-touch.verdet.me</a></p>"
-"</body></html>";
+R"HTML(
+  <p class="credit">ComfoSense Touch &middot; Vincent Verdet &middot; <a href="https://comfosense-touch.verdet.me" target="_blank" rel="noopener">comfosense-touch.verdet.me</a></p>
+</main>
+<div id="dlg" hidden role="dialog" aria-modal="true" aria-labelledby="dlg-t"><div><h3 id="dlg-t">Are you sure you want to restart the device?</h3><div class="links"><button type="button" id="dlg-no">Cancel</button><button type="button" class="primary" id="dlg-yes">Restart Device</button></div></div></div>
+)HTML"
+R"HTML(<script>
+var $ = function (id) { return document.getElementById(id); };
+var autoRefreshInterval = null;
+var logs = $('logs');
+var HDR = {'X-Requested-With': 'ComfoSense'};
+function refreshLogs() {
+  fetch('/logs', {cache: 'no-store'}).then(function (r) { return r.text(); }).then(function (t) {
+    logs.textContent = t;
+    logs.scrollTop = logs.scrollHeight;
+  }).catch(function () {});
+}
+function say(text, bad) {
+  $('st').textContent = text;
+  $('st').className = bad ? 'bad' : '';
+}
+$('refresh').addEventListener('click', refreshLogs);
+$('clear').addEventListener('click', function () { logs.textContent = ''; });
+$('autoBtn').addEventListener('click', function () {
+  var b = $('autoBtn');
+  if (autoRefreshInterval) {
+    clearInterval(autoRefreshInterval);
+    autoRefreshInterval = null;
+    b.textContent = 'Auto-Refresh: OFF';
+  } else {
+    autoRefreshInterval = setInterval(refreshLogs, 1000);
+    b.textContent = 'Auto-Refresh: ON';
+    refreshLogs();
+  }
+  b.setAttribute('aria-pressed', autoRefreshInterval ? 'true' : 'false');
+});
+// The question before a restart, as on the setup page: Cancel has the focus,
+// Tab stays on the two buttons, Escape is Cancel, the focus goes back
+function askRestart(yes) {
+  var d = $('dlg'), from = document.activeElement;
+  function close(go) {
+    d.hidden = true;
+    d.onkeydown = null;
+    if (from && from.focus) from.focus();
+    if (go) yes();
+  }
+  $('dlg-yes').onclick = function () { close(true); };
+  $('dlg-no').onclick = function () { close(false); };
+  d.onkeydown = function (e) {
+    if (e.key === 'Escape') { e.preventDefault(); close(false); }
+    else if (e.key === 'Tab') {
+      e.preventDefault();
+      (document.activeElement === $('dlg-no') ? $('dlg-yes') : $('dlg-no')).focus();
+    }
+  };
+  d.hidden = false;
+  $('dlg-no').focus();
+}
+$('restart').addEventListener('click', function () {
+  askRestart(function () {
+    fetch('/restart', {method: 'POST', headers: HDR}).then(function (r) {
+      if (!r.ok) { say('The device refused the restart (' + r.status + ').', true); return; }
+      say('Device is restarting... Page will reload in 10 seconds.');
+      setTimeout(function () { location.reload(); }, 10000);
+    }).catch(function () { say('No answer from the device.', true); });
+  });
+});
+refreshLogs();
+// Which device this is (several on one network: bridge, remote clients)
+fetch('/api/state', {cache: 'no-store'}).then(function (r) { return r.json(); }).then(function (s) {
+  var c = s.c || {}, parts = [c.mode === 'client' ? 'Remote client' : 'Bridge'];
+  if (c.name) parts.push(c.name);
+  if (s.host) parts.push(s.host);
+  $('who').textContent = parts.join(' \u00b7 ');
+  if (c.name) document.title = c.name + ' - ' + document.title;
+}).catch(function () {});
+$('upload_form').addEventListener('submit', function (e) {
+  e.preventDefault();
+  var prg = $('prg');
+  var xhr = new XMLHttpRequest();
+  xhr.open('POST', '/update');
+  xhr.setRequestHeader('X-Requested-With', 'ComfoSense');
+  xhr.upload.addEventListener('progress', function (evt) {
+    if (evt.lengthComputable) prg.textContent = 'progress: ' + Math.round(evt.loaded / evt.total * 100) + '%';
+  });
+  xhr.onload = function () {
+    var t = xhr.responseText;
+    if (xhr.status !== 200) prg.textContent = 'refused (' + xhr.status + ')';
+    else if (t === 'OK') prg.textContent = 'progress: 100% - OK, restarting';
+    else if (t === 'FAIL: not an update file') prg.textContent = 'This is not an update file. Use the file ending in -update.bin.';
+    else prg.textContent = 'update failed (the device keeps the firmware it has)';
+  };
+  xhr.onerror = function () { prg.textContent = 'upload failed'; };
+  xhr.send(new FormData(this));
+});
+</script>
+</body>
+</html>
+)HTML";
 
   WebServer server(80);
   static Portal* g_portal = nullptr;

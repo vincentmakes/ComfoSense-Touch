@@ -8,6 +8,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Sections named "in the README" in older entries are now in the documentation
 ([docs-comfosense.verdet.me](https://docs-comfosense.verdet.me)).
 
+## [2.1.1] - 2026-12-22
+
+### Changed
+- **The web log page has the look of the setup page:** black page, dark blue
+  cards, the same buttons and font, and the title "ComfoSense Touch web log".
+  The log itself is as before: across the full page, green on black. The
+  question before a restart and its answer are shown in the page, not in
+  browser pop-ups. Nothing else changes: same address, same buttons, same
+  upload.
+
 ## [2.1.0] - 2026-12-21
 
 Updating a device is one press: the setup page shows the installed and the
