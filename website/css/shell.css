@@ -375,20 +375,30 @@ html.js .site-header {
   padding-inline: var(--pad);
 }
 
-.nav-logo {
+/* The logo (symbol i-logo, 550 x 120), top bar and footer: both are dark in
+   both themes, so always the pack's colours for dark backgrounds. On a light
+   background they would be #00121f and #0099d6 (design/logo/README.md). */
+.nav-logo,
+.footer-brand {
   display: inline-flex;
-  align-items: center;
-  gap: 10px;
   flex: none;
-  color: var(--dark-text-1);
-  font-size: 1rem;
-  font-weight: 700;
-  letter-spacing: -0.01em;
+  color: #ffffff;
+  --logo-flow: #00c8ff;
 }
 
 .nav-logo svg {
-  width: 26px;
-  height: 26px;
+  width: 183px;
+  height: 40px;
+}
+
+/* Browsers leave out backgrounds in print: white on white without this. */
+@media print {
+  .nav-logo svg,
+  .footer-brand svg {
+    background: var(--dark-surface);
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
 }
 
 .nav-links {
@@ -811,18 +821,9 @@ html.light .theme-toggle .theme-icon-sun { display: none; }
   gap: var(--sp-2) var(--sp-4);
 }
 
-.footer-brand {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 1.0625rem;
-  font-weight: 700;
-  color: var(--dark-text-1);
-}
-
 .footer-brand svg {
-  width: 24px;
-  height: 24px;
+  width: 192px;
+  height: 42px;
 }
 
 .footer-links {
@@ -901,13 +902,8 @@ html.light .theme-toggle .theme-icon-sun { display: none; }
     padding-inline: 12px;
   }
 
-  .nav-logo {
-    gap: 7px;
-    font-size: 0.9375rem;
-  }
-
   .nav-logo svg {
-    width: 22px;
-    height: 22px;
+    width: 165px;
+    height: 36px;
   }
 }

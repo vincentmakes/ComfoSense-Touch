@@ -12,8 +12,8 @@ the firmware). A file for any other language fails the build. English has
 no file: its texts are `index.html` and `EN` in `js/i18n.js`.
 
 The install page (`/install/`) stays English and has no language menu.
-There is no redirect by browser language. `assets/og.png` is one picture
-for every language.
+There is no redirect by browser language. `assets/brand/og.png` is one
+picture for every language.
 
 ## What a language file holds
 

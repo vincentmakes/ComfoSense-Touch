@@ -1,3 +1,6 @@
+![ComfoSense Touch](images/logo/logo-light.svg#only-light){ width="320" }
+![ComfoSense Touch](images/logo/logo-dark.svg#only-dark){ width="320" }
+
 # ComfoSense Touch
 
 ComfoSense Touch is a firmware for the Waveshare ESP32-S3 4 inch touch display. It replaces the ComfoSense controller display and the ComfoConnect LAN C of a Zehnder ComfoAir Q ventilation unit. It talks to the unit over the CAN bus (ComfoNet) and to Home Assistant over MQTT. The same firmware also runs as a remote client (a second screen anywhere in the house, over MQTT) and as a pure MQTT bridge without a screen.
