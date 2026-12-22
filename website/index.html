@@ -94,6 +94,7 @@
     <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
     <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
     <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15l12.5-7.5z"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8.5 5v14M15.5 5v14"/></symbol>
     <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l7.5 3v5.5c0 4.6-3.2 8.2-7.5 9.5-4.3-1.3-7.5-4.9-7.5-9.5V6z"/><path d="M8.8 12.2l2.2 2.2 4.3-4.4"/></symbol>
     <symbol id="i-toggle" viewBox="0 0 24 24"><rect x="2.5" y="7" width="19" height="10" rx="5"/><circle cx="16.5" cy="12" r="2.6"/></symbol>
     <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4M8.5 14.5h2M13.5 14.5h2"/></symbol>
@@ -505,6 +506,57 @@ pio device monitor -b 115200</code></span></li>
       </div>
     </section>
 
+    <!-- Mounting on the wall: the animation (js/mounting.js) and its seven steps.
+         The steps are js/mounting_steps.js, in the same order; the docs page
+         getting-started/mounting.md has the same words. -->
+    <section class="section" id="mounting" aria-labelledby="mounting-title">
+      <div class="shell">
+        <div class="measure">
+          <span data-i18n="mount.eyebrow" class="eyebrow">Step by step</span>
+          <h2 data-i18n="mount.title" class="h2" id="mounting-title">Mounting it on the wall</h2>
+          <p data-i18n="mount.lead" class="lead">The firmware goes on the board first, over USB: see <a href="install/">Install</a>. Then seven steps.</p>
+        </div>
+        <div class="mount-split">
+          <div class="mount-media">
+            <div class="viewer mount-viewer" data-mounting>
+              <img data-i18n-attr="alt:mount.alt" class="viewer-still" src="assets/stills/mounting.png" alt="The parts of the wall display in a row in front of the wall box: wall plate, display half, spacers, board with screen, frame" width="1040" height="1040" loading="lazy">
+            </div>
+            <div class="mount-controls" data-mount-controls></div>
+          </div>
+          <ol class="mount-steps">
+            <li data-mount-step="parts">
+              <strong data-i18n="mount.parts.title">The parts</strong>
+              <span data-i18n="mount.parts.text">Printed: the wall plate, the display half of the mount, four spacers and the frame. And the Waveshare board with its screen.</span>
+            </li>
+            <li data-mount-step="half">
+              <strong data-i18n="mount.half.title">Display half onto the board</strong>
+              <span data-i18n="mount.half.text">Put the four spacers on the corner holes on the back of the board and screw the display half of the mount on top.</span>
+            </li>
+            <li data-mount-step="plate">
+              <strong data-i18n="mount.plate.title">Wall plate onto the wall box</strong>
+              <span data-i18n="mount.plate.text">Screw the wall plate onto the wall box, cup towards the wall. It fits the Swiss box (81 mm diameter, 57 mm between the screws); a second plate fits boxes with screws 60 mm apart.</span>
+            </li>
+            <li data-mount-step="cable">
+              <strong data-i18n="mount.cable.title">Connect the cable</strong>
+              <span data-i18n="mount.cable.text">Connect the ComfoNet wires that went to the ComfoSense C (12 V, GND, CAN H, CAN L) to the green terminal block of the board.</span>
+            </li>
+            <li data-mount-step="turn">
+              <strong data-i18n="mount.turn.title">Turn the display in</strong>
+              <span data-i18n="mount.turn.text">Put the round boss of the display half into the cup of the wall plate and give it a quarter turn.</span>
+            </li>
+            <li data-mount-step="frame">
+              <strong data-i18n="mount.frame.title">Push the frame on</strong>
+              <span data-i18n="mount.frame.text">Push the frame over the display from the front until the two side tabs of the wall plate sit in its notches. Go gently: the edges of the screen crack easily.</span>
+            </li>
+            <li data-mount-step="start">
+              <strong data-i18n="mount.start.title">First start</strong>
+              <span data-i18n="mount.start.text">The display is powered by the ComfoNet and starts on the NETWORK page. Set it up from a phone; then it shows the main page.</span>
+            </li>
+          </ol>
+        </div>
+      </div>
+    </section>
+
     <!-- Compatibility and questions -->
     <section class="section section-tint" id="alternative" aria-labelledby="alternative-title">
       <div class="shell">
@@ -632,5 +684,6 @@ pio device monitor -b 115200</code></span></li>
 
   <script src="js/main.js" defer></script>
   <script type="module" src="js/viewer.js"></script>
+  <script type="module" src="js/mounting.js"></script>
 </body>
 </html>

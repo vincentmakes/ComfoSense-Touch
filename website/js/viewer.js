@@ -2,6 +2,8 @@
 // Mounted when near the viewport; a still picture stays without WebGL.
 // data-interactive="true": the screen of the model can be pressed (device
 // demo, js/sim.js and assets/sim/, loaded on the first hover, touch or focus).
+// The exports are what the mounting animation (js/mounting.js) shares with the
+// viewers: addresses, model and picture loading, renderer, light, environment.
 import * as THREE from './vendor/three.module.min.js';
 import { RoomEnvironment } from './vendor/RoomEnvironment.js';
 import { DEVICES, PAGES, LANGS, markerSet, displayMatrixOf, makeMaterials } from './devices.js';
@@ -11,14 +13,14 @@ import { t, texts } from './i18n.js';
 // puts the site's asset version on <html data-asset-version>: ?v=<version> is
 // added, so a changed file gets a new address. The unbuilt sources have none.
 const ASSET_VERSION = document.documentElement.dataset.assetVersion || '';
-const asset = (p) => new URL('../assets/' + p, import.meta.url).href
+export const asset = (p) => new URL('../assets/' + p, import.meta.url).href
   + (ASSET_VERSION ? '?v=' + encodeURIComponent(ASSET_VERSION) : '');
-const DEG = Math.PI / 180;
+export const DEG = Math.PI / 180;
 const SWAY_DEG = 18, SWAY_PERIOD = 11000, SLIDE_MS = 200;
-const MAX_DPR = 2;
+export const MAX_DPR = 2;
 const ENV_INTENSITY = 0.9;
 
-const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
+export const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
 const params = new URLSearchParams(location.search);
 const FORCE_FALLBACK = params.get('viewer-fallback') === '1';
 // Language of the page (<html lang>): the stills of the devices with a screen
@@ -32,7 +34,7 @@ window.__viewers = window.__viewers || {};
 
 // ---------------------------------------------------------------- caches
 const modelCache = new Map();
-function loadModel(file) {
+export function loadModel(file) {
   if (!modelCache.has(file)) {
     modelCache.set(file, fetch(asset('models/' + file)).then((r) => {
       if (!r.ok) throw new Error('model ' + file + ': ' + r.status);
@@ -51,7 +53,7 @@ function loadModel(file) {
   return modelCache.get(file);
 }
 const imageCache = new Map();
-function loadScreen(page, lang) {
+export function loadScreen(page, lang) {
   const key = page + '-' + lang;
   if (!imageCache.has(key)) {
     imageCache.set(key, new Promise((resolve, reject) => {
@@ -77,7 +79,7 @@ function webglAvailable() {
     return !!(c.getContext('webgl2') || c.getContext('webgl'));
   } catch (e) { return false; }
 }
-const HAS_WEBGL = webglAvailable();
+export const HAS_WEBGL = webglAvailable();
 
 // ---------------------------------------------------------------- attributes
 function readAttrs(v) {
@@ -172,52 +174,83 @@ function shadowTexture() {
   return t;
 }
 
-async function buildLive(v) {
+// Canvas and renderer of a viewer; null when the browser gives no context
+export function makeRenderer() {
   const canvas = document.createElement('canvas');
   canvas.className = 'viewer-canvas';
   let renderer;
   try {
     renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'low-power' });
   } catch (e) {
-    return false;
+    return null;
   }
-  v.renderer = renderer;
   renderer.setClearColor(0x000000, 0);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.NeutralToneMapping;
   renderer.toneMappingExposure = 1.0;
-  v.canvas = canvas;
-  v.el.insertBefore(canvas, v.markerLayer);
-  v.makeEnv = () => {
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    const room = new RoomEnvironment();
-    const tex = pmrem.fromScene(room, 0.04).texture;
-    room.dispose?.();
-    pmrem.dispose();
-    return tex;
-  };
-
-  v.envTex = v.makeEnv();
-  v.scene.environment = v.envTex;
-  v.scene.environmentIntensity = ENV_INTENSITY;
+  return renderer;
+}
+function makeEnv(renderer) {
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const room = new RoomEnvironment();
+  const tex = pmrem.fromScene(room, 0.04).texture;
+  room.dispose?.();
+  pmrem.dispose();
+  return tex;
+}
+// Environment map and the two lights of a scene. Returns the map and the key light.
+export function lightScene(scene, renderer) {
+  const envTex = makeEnv(renderer);
+  scene.environment = envTex;
+  scene.environmentIntensity = ENV_INTENSITY;
   const key = new THREE.DirectionalLight(0xffffff, 1.1);
   key.position.set(-120, 220, 260);
-  v.scene.add(key);
+  scene.add(key);
   const fill = new THREE.HemisphereLight(0xffffff, 0x8a8f96, 0.35);
-  v.scene.add(fill);
+  scene.add(fill);
+  return { envTex, key };
+}
+// explicit envMap so each material's envMapIntensity applies (scene.environment
+// would use scene.environmentIntensity for all of them)
+export function applyEnv(group, envTex) {
+  group.traverse((o) => {
+    const m = o.material;
+    if (!m || !('envMapIntensity' in m)) return;
+    if (m.envMapIntensity === 1) m.envMapIntensity = ENV_INTENSITY;
+    m.envMap = envTex;
+  });
+}
+// After a restored context: render targets lost their content, so the
+// environment map is made again, and every texture is uploaded again.
+// Returns the new map.
+export function renewEnv(scene, renderer, envTex) {
+  const env = makeEnv(renderer);
+  scene.environment = env;
+  scene.traverse((o) => {
+    const m = o.material;
+    if (!m) return;
+    if (m.envMap === envTex) m.envMap = env;
+    for (const k of ['map', 'emissiveMap', 'normalMap', 'roughnessMap']) if (m[k] && m[k] !== env) m[k].needsUpdate = true;
+    m.needsUpdate = true;
+  });
+  envTex.dispose();
+  return env;
+}
+
+async function buildLive(v) {
+  const renderer = makeRenderer();
+  if (!renderer) return false;
+  const canvas = renderer.domElement;
+  v.renderer = renderer;
+  v.canvas = canvas;
+  v.el.insertBefore(canvas, v.markerLayer);
+  v.envTex = lightScene(v.scene, renderer).envTex;
 
   const parts = await loadModel(v.dev.model);
   const mats = makeMaterials();
   const built = v.dev.build(parts, mats);
   v.content.add(built.group);
-  // explicit envMap so each material's envMapIntensity applies (scene.environment
-  // would use scene.environmentIntensity for all of them)
-  built.group.traverse((o) => {
-    const m = o.material;
-    if (!m || !('envMapIntensity' in m)) return;
-    if (m.envMapIntensity === 1) m.envMapIntensity = ENV_INTENSITY;
-    m.envMap = v.envTex;
-  });
+  applyEnv(built.group, v.envTex);
   v.displayMatrix = built.displayMatrix;
   if (built.display) {
     v.displayMesh = built.display;
@@ -261,19 +294,7 @@ async function buildLive(v) {
   });
   canvas.addEventListener('webglcontextrestored', () => {
     v.contextLost = false;
-    // render targets lose their content: make the environment map again,
-    // and upload every texture again
-    const env = v.makeEnv();
-    v.scene.environment = env;
-    v.scene.traverse((o) => {
-      const m = o.material;
-      if (!m) return;
-      if (m.envMap === v.envTex) m.envMap = env;
-      for (const k of ['map', 'emissiveMap', 'normalMap', 'roughnessMap']) if (m[k] && m[k] !== env) m[k].needsUpdate = true;
-      m.needsUpdate = true;
-    });
-    v.envTex.dispose();
-    v.envTex = env;
+    v.envTex = renewEnv(v.scene, v.renderer, v.envTex);
     if (v.sim) demoRedraw(v);
     else if (v.screenImg) drawScreen(v, v.screenImg, null, 0, 0);
     if (v.screenTex) v.screenTex.needsUpdate = true;

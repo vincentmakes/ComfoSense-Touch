@@ -7,12 +7,15 @@
 <style>html, body { margin: 0; background: transparent; } .viewer { width: 1040px; }</style>
 </head>
 <body>
-<!-- Used by tools/render_stills.js: one viewer at the start pose, no markers, no sway. -->
+<!-- Used by tools/render_stills.js: one viewer at the start pose, no markers, no sway.
+     ?device=mounting: the mounting animation (js/mounting.js) at its start. -->
 <div class="viewer" id="still" data-viewer data-device="wall" data-page="main" data-lang="en" data-markers="none" data-sway="false" data-still="true"></div>
 <script>
   const q = new URLSearchParams(location.search), el = document.getElementById('still');
+  if (q.get('device') === 'mounting') { el.removeAttribute('data-viewer'); el.dataset.mounting = ''; }
   for (const k of ['device', 'page', 'lang']) if (q.get(k)) el.dataset[k] = q.get(k);
 </script>
 <script type="module" src="../js/viewer.js"></script>
+<script type="module" src="../js/mounting.js"></script>
 </body>
 </html>

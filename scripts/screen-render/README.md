@@ -2,7 +2,7 @@
 
 This tool runs the firmware's touch screen on a PC and saves pictures of it. It compiles every `.c` file under `src/ui` (the four pages, the fonts, the images, the word lists) together with LVGL 9.1.0 and the repository's own `include/lv_conf.h`, draws into a 480 × 480 frame buffer in memory, and writes screenshots. A small script says what to show and when to take a picture. Touches and swipes go through a copy of the firmware's touch handling, so a script can press buttons and change pages as a finger would.
 
-It made the 24 screen pictures of the website (`website/assets/screens/<page>-<lang>.png`), which are the same renders as `docs/images/screen-*.png`.
+It made the 24 screen pictures of the website (`website/assets/screens/<page>-<lang>.png`), which are the same renders as `docs/images/screen-*.png`, and the six first-start pictures of its mounting animation (`network-first-<lang>.png`).
 
 ## What it needs
 
@@ -45,6 +45,15 @@ done
 ```
 
 This writes `main-<lang>.png`, `performance-<lang>.png`, `settings-<lang>.png` and `network-<lang>.png` for the six languages. Each script sets the sample values (NETWORK: Wi-Fi on and connected to `MyHome`, portal closed, bridge, time from internet; setup Wi-Fi `ComfoSense-A1B2`, password `7KQ4-MXWP`, address `192.168.4.1`, as in the design `design/network-setup/screen/`), takes the main page, then swipes to the performance, settings and network pages as a finger would. The files are byte for byte the ones in `website/assets/screens/` (Pillow 13.0.0, `optimize=True`). To update the site and the documentation after a change of a screen, copy them to `website/assets/screens/` and the matching ones to `docs/images/` (`screen-network.png` is `network-en.png`). The two other NETWORK pictures of the documentation come from `scripts/docs_network.txt` (English): `network-portal.png` (START tapped, "Closes in 10 min", QR code) → `docs/images/screen-network-portal.png`, `network-wifi-off.png` (a tap on the switch: "Turn Wi-Fi off?") → `docs/images/screen-network-wifi-off.png`.
+
+The website's mounting animation ends with the first start of a new device: the NETWORK page with the setup Wi-Fi, its password and the QR code, not set up yet. These six pictures come from `scripts/site_first_start.txt`, one run per language. The picture is always written as `network-first.png`; copy it to `website/assets/screens/network-first-<lang>.png`:
+
+```bash
+for l in en de fr it nl es; do
+  make -C scripts/screen-render run SCRIPT=scripts/site_first_start.txt OUT=/tmp/first/$l RUNFLAGS="--lang=$l"
+  cp /tmp/first/$l/network-first.png website/assets/screens/network-first-$l.png
+done
+```
 
 ## The NETWORK page
 
