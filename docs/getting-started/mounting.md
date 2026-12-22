@@ -26,6 +26,13 @@ There are also 4 spacers which I couldn't print in one block with the rest.
 It will fit into the existing standard junction box (Swiss size, 81mm diam / 57mm in between mounting screws, 4 sides).
 Fusion files are included as well as ready to print 3mf files with a Bambulab profile ([`docs/3d models/WallMount`](https://github.com/vincentmakes/ComfoSense-Touch/tree/main/docs/3d%20models/WallMount))
 
+### Other wall boxes (Germany, Netherlands, France, UK)
+A second wall plate, `Wall plate universal 60mm.3mf` (also as `.stl`), has two more slots on its side tabs, with room behind them for the screw points of the box. They are for boxes with two screws on a horizontal line: 60 mm apart (Germany, Netherlands, France) or 60.3 mm (UK, M3.5 screws). The Swiss slots are still there, so it fits the Swiss box too.
+
+Use screws whose head stands at most 2.5 mm above the plate: the display turns just above them.
+
+This plate has not been tried on a real box yet.
+
 ## Other option : as a remote client
 Remote Client mode doesn't require direct connection to the ComfoAir CAN bus and can be set anywhere as long as there's a MQTT bridge. The display can be powered directly via a USB-C to USB-A cable. I have created a Desktop mount for that purpose.
 
