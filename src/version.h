@@ -3,6 +3,6 @@
 
 // ComfoSense-Touch firmware version (semantic versioning).
 // Keep this in sync with the top entry of CHANGELOG.md.
-#define FIRMWARE_VERSION "2.1.1"
+#define FIRMWARE_VERSION "2.1.2"
 
 #endif // VERSION_H
