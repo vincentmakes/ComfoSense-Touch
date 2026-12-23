@@ -68,7 +68,7 @@ int FanDataManager::fieldFor(const char* name) {
         { "post_heater_temp_after",    SUPPLY_TEMP },  // supply air, after the post heater
         { "extract_air_temp",          EXTRACT_TEMP },
         { "outdoor_air_temp",          OUTDOOR_TEMP },
-        { "ah_actual",                 HEAT_SAVED },      // PDO 213, W (decoded /100)
+        { "ah_actual",                 HEAT_SAVED },      // PDO 213, W
         { "power_consumption_ytd",     ENERGY_YTD },      // PDO 129, kWh
         { "ah_ytd",                    HEAT_SAVED_YTD },  // PDO 214, kWh
     };

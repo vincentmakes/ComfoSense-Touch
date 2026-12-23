@@ -80,8 +80,8 @@ namespace comfoair {
     this->test("001E804127F07", "supply_fan_speed", "1919");
     this->test("0020004123200", "power_consumption_current", "50");
     this->test("0020004123200", "power_consumption_current", "50");
-    this->test("0035404126E03", "ah_actual", "8.78");
-    this->test("0035404126F03", "ah_actual", "8.79");
+    this->test("0035404126E03", "ah_actual", "878");
+    this->test("0035404126F03", "ah_actual", "879");
     this->test("0035804125401", "ah_ytd", "340");
     this->test("0035804125301", "ah_ytd", "339");
     this->test("0035C04124415", "ah_total", "5444");
@@ -219,6 +219,13 @@ namespace comfoair {
                                                   message->name[39] = '\0'; \
                                                   return true;
 
+    // Filter days (192) and target temperature (212) are two bytes. A shorter
+    // frame is not a value: its second byte would be what the frame before
+    // left in the buffer.
+    if ((PDOID == 192 || PDOID == 212) && frame->length < 2) {
+      return false;
+    }
+
 // For documentation on PDOID's see: https://github.com/michaelarnauts/comfoconnect/blob/master/PROTOCOL-PDO.md
     switch (PDOID) {
       LAZYSWITCH(1, "device_time", "%u", uint32)  // Device time in seconds since 2000-01-01
@@ -256,8 +263,8 @@ namespace comfoair {
       LAZYSWITCH(65, "fan_speed", "%u", vals[0])
       LAZYSWITCH(66, "bypass_activation_mode", "%s", vals[0] == 0 ? "auto": (vals[0] == 1 ? "activated": "deactivated")) // 0 auto, 1 activated, 2 deactivated
       LAZYSWITCH(67, "temp_profile", "%s", vals[0] == 0 ? "auto": (vals[0] == 1 ? "cold": "warm")) // 0 auto, 1 cold, 2 warm
-      LAZYSWITCH(81, "next_fan_change", "%u", uint32)
-      LAZYSWITCH(82, "next_bypass_change", "%u", uint32)
+      LAZYSWITCH(81, "next_fan_change", "%d", uint32)  // FF FF FF FF (no timer) stays -1
+      LAZYSWITCH(82, "next_bypass_change", "%d", uint32)  // FF FF FF FF (no timer) stays -1
 
       // Fans
       LAZYSWITCH(117, "exhaust_fan_duty", "%u", vals[0]) // %
@@ -288,7 +295,7 @@ namespace comfoair {
       
       // temps
       LAZYSWITCH(209, "rmot", "%.1f", int16/ 10.0)  // C
-      LAZYSWITCH(212, "target_temp", "%.1f", vals[0]/ 10.0)  // C
+      LAZYSWITCH(212, "target_temp", "%.1f", uint16 / 10.0)  // C, the unit sends two bytes
 
       LAZYSWITCH(220, "pre_heater_temp_before", "%.1f", int16/10.0) // C
       LAZYSWITCH(221, "post_heater_temp_after", "%.1f", int16/10.0)  // C

@@ -8,6 +8,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Sections named "in the README" in older entries are now in the documentation
 ([docs-comfosense.verdet.me](https://docs-comfosense.verdet.me)).
 
+## [2.1.2] - 2026-12-23
+
+### Fixed
+- **Avoided heating and avoided cooling were 100 times too low:**
+  `comfoair/ah_actual` and `comfoair/ac_actual` (PDO 213, 216) are whole
+  watts. A value of 878 W was published as 8.78 and shown as 9 W on the
+  PERFORMANCE page. In Home Assistant the two sensors now show the real
+  value, so their history has a step at the update.
+
+### Removed
+- **`comfoair/current_rmot` is no longer published:** PDO 37 is not an
+  outdoor temperature. The running mean outdoor temperature is
+  `comfoair/rmot` (PDO 209), unchanged.
+
 ## [2.1.1] - 2026-12-22
 
 ### Changed
