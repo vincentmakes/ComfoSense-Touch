@@ -448,170 +448,24 @@ namespace comfoair {
   }
 
   // ============================================================================
-  // âœ… NEW: Request Filter Days Remaining (PDOID 192)
-  // ============================================================================
-  bool ComfoMessage::requestFilterDays() {
-    Serial.println("ComfoMessage: Requesting filter days (RTR for PDOID 192)");
-    
-    // PDOID 192 = remaining_days_filter_replacement
-    // Calculate CAN ID from PDOID: (PDOID << 14) | other_bits
-    // For PDOID 192: (192 << 14) = 0x00300000
-    // Full CAN ID: 0x00300041 (observed from protocol docs)
-    
-    CAN_FRAME rtr_message;
-    rtr_message.id = 0x00300041;  // PDOID 192 in extended format
-    rtr_message.extended = true;
-    rtr_message.rtr = true;  // Remote Transmission Request (no data)
-    rtr_message.length = 0;
-    memset(rtr_message.data.byte, 0, 8);
-    
-    bool success = CAN0.sendFrame(rtr_message);
-    
-    if (success) {
-      Serial.println("ComfoMessage: Filter days request sent (RTR to 0x00300041)");
-      Serial.println("ComfoMessage:    Response expected within 5s");
-    } else {
-      Serial.println("ComfoMessage: Filter days request failed (no CAN ACK)");
-    }
-    
-    return success;
-  }
-
-  // ============================================================================
-  // ✅ NEW: Request Target Temperature (PDOID 212)
-  // ============================================================================
-  bool ComfoMessage::requestTargetTemp() {
-    Serial.println("ComfoMessage: Requesting target temp (RTR for PDOID 212)");
-    
-    // PDOID 212 = target_temp
-    // Calculate CAN ID from PDOID: (PDOID << 14) | 0x41
-    // For PDOID 212: (212 << 14) = 0x00350000
-    // Full CAN ID: 0x00350041
-    
-    CAN_FRAME rtr_message;
-    rtr_message.id = 0x00350041;  // PDOID 212 in extended format
-    rtr_message.extended = true;
-    rtr_message.rtr = true;  // Remote Transmission Request (no data)
-    rtr_message.length = 0;
-    memset(rtr_message.data.byte, 0, 8);
-    
-    bool success = CAN0.sendFrame(rtr_message);
-    
-    if (success) {
-      Serial.println("ComfoMessage: Target temp request sent (RTR to 0x00350041)");
-      Serial.println("ComfoMessage:    Response expected within 5s");
-    } else {
-      Serial.println("ComfoMessage: Target temp request failed (no CAN ACK)");
-    }
-    
-    return success;
-  }
-
-  // ============================================================================
-  // ✅ NEW: Request Bypass Status (PDOID 66)
-  // ============================================================================
-  bool ComfoMessage::requestBypassStatus() {
-    Serial.println("ComfoMessage: Requesting bypass status (RTR for PDOID 66)");
-    
-    // PDOID 66 = bypass_activation_mode
-    // Calculate CAN ID from PDOID: (PDOID << 14) | 0x41
-    // For PDOID 66: (66 << 14) = 0x00108000
-    // Full CAN ID: 0x00108041
-    
-    CAN_FRAME rtr_message;
-    rtr_message.id = 0x00108041;  // PDOID 66 in extended format
-    rtr_message.extended = true;
-    rtr_message.rtr = true;  // Remote Transmission Request (no data)
-    rtr_message.length = 0;
-    memset(rtr_message.data.byte, 0, 8);
-    
-    bool success = CAN0.sendFrame(rtr_message);
-    
-    if (success) {
-      Serial.println("ComfoMessage: Bypass status request sent (RTR to 0x00108041)");
-      Serial.println("ComfoMessage:    Response expected within 5s");
-    } else {
-      Serial.println("ComfoMessage: Bypass status request failed (no CAN ACK)");
-    }
-    
-    return success;
-  }
-
-  // ============================================================================
   // ✅ NEW: Request Operating Mode (PDOID 49)
   // ============================================================================
   bool ComfoMessage::requestOperatingMode() {
-    Serial.println("ComfoMessage: Requesting operating mode (RTR for PDOID 49)");
-    
-    // PDOID 49 = operating_mode
-    // Calculate CAN ID from PDOID: (PDOID << 14) | 0x41
-    // For PDOID 49: (49 << 14) = 0x000C4000
-    // Full CAN ID: 0x000C4041
-    
-    CAN_FRAME rtr_message;
-    rtr_message.id = 0x000C4041;  // PDOID 49 in extended format
-    rtr_message.extended = true;
-    rtr_message.rtr = true;  // Remote Transmission Request (no data)
-    rtr_message.length = 0;
-    memset(rtr_message.data.byte, 0, 8);
-    
-    bool success = CAN0.sendFrame(rtr_message);
-    
-    if (success) {
-      Serial.println("ComfoMessage: Operating mode request sent (RTR to 0x000C4041)");
-      Serial.println("ComfoMessage:    Response expected within 5s");
-    } else {
-      Serial.println("ComfoMessage: Operating mode request failed (no CAN ACK)");
-    }
-
-    return success;
+    return requestPdo(49, "Operating mode");
   }
 
   // ============================================================================
   // Request Manual Mode (PDOID 56): the unit's auto / manual mode
   // ============================================================================
   bool ComfoMessage::requestManualMode() {
-    CAN_FRAME rtr_message;
-    rtr_message.id = 0x000E0041;  // (56 << 14) | 0x41
-    rtr_message.extended = true;
-    rtr_message.rtr = true;
-    rtr_message.length = 0;
-    memset(rtr_message.data.byte, 0, 8);
-
-    bool success = CAN0.sendFrame(rtr_message);
-    if (success) {
-      Serial.println("ComfoMessage: Ventilation mode request sent (RTR to 0x000E0041)");
-    } else {
-      Serial.println("ComfoMessage: Ventilation mode request failed (RTR to 0x000E0041 not queued)");
-    }
-    return success;
+    return requestPdo(56, "Ventilation mode");
   }
 
   // ============================================================================
   // Request Temp Profile (PDOID 67)
   // ============================================================================
   bool ComfoMessage::requestTempProfile() {
-    Serial.println("ComfoMessage: Requesting temp profile (RTR for PDOID 67)");
-
-    // PDOID 67 = temp_profile
-    // CAN ID: (67 << 14) | 0x41 = 0x0010C041
-
-    CAN_FRAME rtr_message;
-    rtr_message.id = 0x0010C041;
-    rtr_message.extended = true;
-    rtr_message.rtr = true;
-    rtr_message.length = 0;
-    memset(rtr_message.data.byte, 0, 8);
-
-    bool success = CAN0.sendFrame(rtr_message);
-
-    if (success) {
-      Serial.println("ComfoMessage: Temp profile request sent (RTR to 0x0010C041)");
-    } else {
-      Serial.println("ComfoMessage: Temp profile request failed (no CAN ACK)");
-    }
-
-    return success;
+    return requestPdo(67, "Temperature profile");
   }
 
 
@@ -621,51 +475,15 @@ namespace comfoair {
   // The unit only broadcasts PDO 65 when the speed changes, so this is how we
   // confirm a speed command and recover from a missed change frame.
   bool ComfoMessage::requestFanSpeed() {
-    // PDOID 65 = fan_speed
-    // CAN ID: (65 << 14) | 0x41 = 0x00104041
-
-    CAN_FRAME rtr_message;
-    rtr_message.id = 0x00104041;
-    rtr_message.extended = true;
-    rtr_message.rtr = true;
-    rtr_message.length = 0;
-    memset(rtr_message.data.byte, 0, 8);
-
-    bool success = CAN0.sendFrame(rtr_message);
-
-    if (!success) {
-      Serial.println("ComfoMessage: Fan speed request failed (RTR to 0x00104041 not queued)");
-    }
-
-    return success;
+    return requestPdo(65, "Fan speed");
   }
 
   // ============================================================================
-  // Request Bypass State (PDOID 227): how far the bypass is open (%)
+  // Request a standard PDO by number. Data frames use (PDO << 14) | 0x41;
+  // the RTR asks the unit to send its current value.
   // ============================================================================
-  bool ComfoMessage::requestBypassState() {
-    CAN_FRAME rtr_message;
-    rtr_message.id = 0x0038C041;  // (227 << 14) | 0x41
-    rtr_message.extended = true;
-    rtr_message.rtr = true;
-    rtr_message.length = 0;
-    memset(rtr_message.data.byte, 0, 8);
-
-    bool success = CAN0.sendFrame(rtr_message);
-    if (success) {
-      Serial.println("ComfoMessage: Bypass state request sent (RTR to 0x0038C041)");
-    } else {
-      Serial.println("ComfoMessage: Bypass state request failed (RTR to 0x0038C041 not queued)");
-    }
-    return success;
-  }
-
-
-  // ============================================================================
-  // Request the yearly energy counters for the performance screen. Both are
-  // only sent by the unit on change (a few times an hour at most).
-  // ============================================================================
-  static bool requestPdo(uint32_t id, const char* what) {
+  bool ComfoMessage::requestPdo(uint16_t pdo, const char* what) {
+    const uint32_t id = (static_cast<uint32_t>(pdo) << 14) | 0x41;
     CAN_FRAME rtr_message;
     rtr_message.id = id;
     rtr_message.extended = true;
@@ -674,19 +492,16 @@ namespace comfoair {
     memset(rtr_message.data.byte, 0, 8);
 
     bool success = CAN0.sendFrame(rtr_message);
-    Serial.printf("ComfoMessage: %s request %s (RTR to 0x%08X)\n", what,
-                  success ? "sent" : "failed, not queued", (unsigned int)id);
+    if (what) {
+      Serial.printf("ComfoMessage: %s (PDO %u) request %s (RTR to 0x%08X)\n", what, (unsigned int)pdo,
+                    success ? "sent" : "failed, not queued", (unsigned int)id);
+    } else {
+      Serial.printf("ComfoMessage: PDO %u request %s (RTR to 0x%08X)\n",
+                    (unsigned int)pdo, success ? "sent" : "failed, not queued",
+                    (unsigned int)id);
+    }
     return success;
   }
-
-  bool ComfoMessage::requestPowerConsumptionYtd() {
-    return requestPdo(0x00204041, "Power consumption YTD");  // (129 << 14) | 0x41
-  }
-
-  bool ComfoMessage::requestAvoidedHeatingYtd() {
-    return requestPdo(0x00358041, "Avoided heating YTD");    // (214 << 14) | 0x41
-  }
-
 
   bool ComfoMessage::setTime(uint32_t secondsSince2000) {
     Serial.printf("ComfoMessage: Setting device time to %u seconds since 2000-01-01\n", secondsSince2000);

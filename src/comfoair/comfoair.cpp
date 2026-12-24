@@ -590,44 +590,6 @@ namespace comfoair {
   }
 
   // ============================================================================
-  // ✅ NEW: Request filter days remaining
-  // ============================================================================
-  void ComfoAir::requestFilterDays() {
-    if (clientMode()) {
-      Serial.println("ComfoAir: requestFilterDays() not supported in Remote Client Mode");
-      return;
-    }
-      Serial.println("ComfoAir: Requesting filter days via CAN...");
-      // Send RTR - uses local variable, won't pollute global message state
-      // MVHR will respond when ready, we don't wait for response here
-      comfoMessage.requestFilterDays();
-  }
-
-  // ============================================================================
-  // ✅ NEW: Request target temperature
-  // ============================================================================
-  void ComfoAir::requestTargetTemp() {
-    if (clientMode()) {
-      Serial.println("ComfoAir: requestTargetTemp() not supported in Remote Client Mode");
-      return;
-    }
-      Serial.println("ComfoAir: Requesting target temp via CAN...");
-      comfoMessage.requestTargetTemp();
-  }
-
-  // ============================================================================
-  // ✅ NEW: Request bypass status
-  // ============================================================================
-  void ComfoAir::requestBypassStatus() {
-    if (clientMode()) {
-      Serial.println("ComfoAir: requestBypassStatus() not supported in Remote Client Mode");
-      return;
-    }
-      Serial.println("ComfoAir: Requesting bypass status via CAN...");
-      comfoMessage.requestBypassStatus();
-  }
-
-  // ============================================================================
   // ✅ NEW: Request operating mode
   // ============================================================================
   void ComfoAir::requestOperatingMode() {
@@ -657,21 +619,12 @@ namespace comfoair {
       comfoMessage.requestFanSpeed();
   }
 
-  void ComfoAir::requestBypassState() {
+  void ComfoAir::requestPdo(uint16_t pdo, const char* what) {
     if (clientMode()) {
-      Serial.println("ComfoAir: requestBypassState() not supported in Remote Client Mode");
+      Serial.println("ComfoAir: requestPdo() not supported in Remote Client Mode");
       return;
     }
-      comfoMessage.requestBypassState();
-  }
-
-  void ComfoAir::requestEnergyYtd(bool avoided_heating) {
-    if (clientMode()) {
-      Serial.println("ComfoAir: requestEnergyYtd() not supported in Remote Client Mode");
-      return;
-    }
-      if (avoided_heating) comfoMessage.requestAvoidedHeatingYtd();
-      else comfoMessage.requestPowerConsumptionYtd();
+    comfoMessage.requestPdo(pdo, what);
   }
 
   void ComfoAir::setup() {
@@ -774,6 +727,43 @@ namespace comfoair {
 
   }
   
+  struct SlowDataPdo {
+    uint16_t pdo;
+    const char* what;
+  };
+
+  // One PDO per 2 s slot in the slow-changing cycle. PDO 49 and PDO 56 are
+  // separate entries here; requestOperatingMode() sends both for mode checks.
+  static const SlowDataPdo slow_data_pdos[] = {
+    {192, "Filter days"},  // remaining days until filter replacement
+    {212, "Target temperature"},
+    {66, "Bypass status"},  // bypass activation mode
+    {49, "Operating mode"},
+    {56, "Ventilation mode"},  // auto / manual
+    {67, "Temperature profile"},
+    {65, "Fan speed"},
+    {227, "Bypass state"},  // opening (%)
+    {129, "Power consumption YTD"},
+    {130, "Power consumption total"},
+    {214, "Avoided heating YTD"},
+    {215, "Avoided heating total"},
+    {216, "Avoided cooling actual"},
+    {217, "Avoided cooling YTD"},
+    {218, "Avoided cooling total"},
+    {221, "Supply air temperature"},  // after the post heater
+    {274, "Extract air temperature"},
+    {275, "Exhaust air temperature"},
+    {276, "Outdoor air temperature"},
+    {277, "Pre-heater temperature after"},
+    {278, "Post-heater temperature before"},
+    {290, "Extract air humidity"},
+    {291, "Exhaust air humidity"},
+    {292, "Outdoor air humidity"},
+    {293, "Pre-heater humidity after"},
+    {294, "Supply air humidity"},
+  };
+  static const uint8_t slow_data_pdo_count = sizeof(slow_data_pdos) / sizeof(slow_data_pdos[0]);
+
   void ComfoAir::loop() {
     if (clientMode()) {
       // In remote client mode, do nothing - all data comes from MQTT
@@ -787,11 +777,9 @@ namespace comfoair {
       static unsigned long last_can_rx_report = 0;
       static int can_rx_count = 0;
       
-      // Request slow-changing data periodically (every 10 minutes)
-      // Filter days, target temp, bypass status, operating mode, temp profile, fan speed,
-      // bypass opening, power consumption and avoided heating this year (the
-      // last three are only sent by the unit on change). The first cycle starts
-      // ~8 s after boot, one request every 2 s.
+      // Request slow-changing data periodically (every 10 minutes): control and
+      // energy values, all temperature and humidity sensors, and total energy
+      // counters. The first cycle starts ~8 s after boot, one PDO every 2 s.
       static unsigned long last_slow_data_request = 0;
       static bool slow_data_request_initialized = false;
       
@@ -801,35 +789,30 @@ namespace comfoair {
         slow_data_request_initialized = true;
       }
 
-      // Non-blocking slow data requests: one request every 2s via state machine
+      // Non-blocking slow data requests: one PDO every 2 s via state machine.
+      // slow_data_step is the index of the next PDO; zero means idle.
       {
         unsigned long now_ms = millis();
         if (slow_data_step > 0) {
           // State machine in progress — send next request after 2s gap
           if (now_ms - last_slow_data_step_time >= 2000) {
-            switch (slow_data_step) {
-              case 1: requestTargetTemp(); break;
-              case 2: requestBypassStatus(); break;
-              case 3: requestOperatingMode(); break;
-              case 4: requestTempProfile(); break;
-              case 5: requestFanSpeed(); break;  // Self-heal: PDO 65 is only broadcast on change
-              case 6: requestBypassState(); break;
-              case 7: requestEnergyYtd(false); break;  // PDO 129
-              case 8: requestEnergyYtd(true); break;   // PDO 214
+            if (slow_data_step < slow_data_pdo_count) {
+              const SlowDataPdo& entry = slow_data_pdos[slow_data_step];
+              requestPdo(entry.pdo, entry.what);
+              slow_data_step++;
             }
             last_slow_data_step_time = now_ms;
-            if (slow_data_step >= 8) {
+            if (slow_data_step >= slow_data_pdo_count) {
               slow_data_step = 0;  // Cycle complete
               last_slow_data_request = now_ms;
               Serial.println("ComfoAir: Slow data request cycle complete");
-            } else {
-              slow_data_step++;
             }
           }
         } else if (slow_data_request_initialized && now_ms - last_slow_data_request >= 600000) {  // 10 min
           // Time to start a new cycle
           Serial.println("ComfoAir: Starting slow data request cycle (non-blocking)...");
-          requestFilterDays();
+          const SlowDataPdo& entry = slow_data_pdos[0];
+          requestPdo(entry.pdo, entry.what);
           last_slow_data_step_time = now_ms;
           slow_data_step = 1;
         }

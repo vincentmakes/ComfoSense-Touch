@@ -41,14 +41,10 @@ namespace comfoair {
       void setDeviceTime(uint32_t device_seconds);
       
       // Data request methods (RTR)
-      void requestFilterDays();        // PDOID 192 - Filter days remaining
-      void requestTargetTemp();        // PDOID 212 - Target temperature
-      void requestBypassStatus();      // PDOID 66  - Bypass activation mode
       void requestOperatingMode();     // PDOID 49 + 56 - Operating mode and ventilation mode
       void requestTempProfile();       // PDOID 67  - Temperature profile
       void requestFanSpeed();          // PDOID 65  - Fan speed (preset 0-3)
-      void requestBypassState();       // PDOID 227 - Bypass opening (%)
-      void requestEnergyYtd(bool avoided_heating);  // PDOID 214 (true) or 129 (false)
+      void requestPdo(uint16_t pdo, const char* what);  // RTR for any standard PDO
       
     private:
       CAN_FRAME canMessage;

@@ -34,16 +34,11 @@ namespace comfoair {
                                uint8_t hour, uint8_t minute, uint8_t second);
       
       // Data request methods (RTR)
-      bool requestFilterDays();        // PDOID 192 - Filter days remaining
-      bool requestTargetTemp();        // PDOID 212 - Target temperature
-      bool requestBypassStatus();      // PDOID 66  - Bypass activation mode
       bool requestOperatingMode();     // PDOID 49  - Operating mode (active preset timer)
       bool requestManualMode();        // PDOID 56  - Ventilation mode (auto / manual)
       bool requestTempProfile();       // PDOID 67  - Temperature profile
       bool requestFanSpeed();          // PDOID 65  - Fan speed (preset 0-3)
-      bool requestBypassState();       // PDOID 227 - Bypass opening (%)
-      bool requestPowerConsumptionYtd(); // PDOID 129 - Power consumption this year (kWh)
-      bool requestAvoidedHeatingYtd();   // PDOID 214 - Avoided heating this year (kWh)
+      bool requestPdo(uint16_t pdo, const char* what);  // RTR for any standard PDO
 
     private:
       uint8_t sequence;
