@@ -370,13 +370,16 @@
       </div>
     </section>
 
-    <!-- Web app: the bridge box and a phone. assets/webapp/main-<lang>.png are real screenshots of /app (tools/render_webapp.js) -->
+    <!-- Web app: the bridge box and a phone, one 3D model. The phone's screen: assets/webapp/main-<lang>.png, real screenshots of /app (tools/render_webapp.js) -->
     <section class="section section-dark webapp" id="web-app" aria-labelledby="webapp-title">
       <div class="shell webapp-split">
         <div class="webapp-stage fade-in">
-          <img class="webapp-box" data-i18n-attr="alt:viewer.bridge_alt" src="assets/stills/bridge.png" alt="The MQTT bridge in its white box with a red lid and an antenna, in a wall holder" width="1040" height="1040" loading="lazy">
-          <div class="webapp-phone">
-            <img data-i18n-attr="alt:webapp.phone_alt" src="assets/webapp/main-en.png" alt="The web app on a phone, on the MAIN page: time, Wi-Fi, days until the filter change, temperatures and humidity, the buttons AUTO, NORMAL, minus, plus and BOOST" width="390" height="700" loading="lazy">
+          <div class="viewer" id="webapp-viewer" data-viewer
+               data-device="webapp"
+               data-lang="en"
+               data-markers="none"
+               data-sway="false">
+            <img data-i18n-attr="alt:viewer.webapp_alt" class="viewer-still" src="assets/stills/webapp-main.png" alt="The bridge box with its red lid and antenna, next to a phone that shows the main page of the web app" width="1040" height="1560" loading="lazy">
           </div>
         </div>
         <div>

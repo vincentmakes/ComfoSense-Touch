@@ -72,10 +72,11 @@ From `website/`:
 3. Render the language stills (the pictures without WebGL; needs
    Playwright with Chromium):
    `node tools/render_stills.js <lang>`
-   This writes the five stills `assets/stills/*-<lang>.png`. Commit them.
-   The phone picture of the section `#web-app`,
-   `assets/webapp/main-<lang>.png`, is there for every language of `LANGS`
-   (`node tools/render_webapp.js`); the build fails while it is missing.
+   This writes the six stills `assets/stills/*-<lang>.png`. Commit them.
+   One of them, `webapp-main-<lang>.png`, shows the bridge box and a phone
+   with the picture `assets/webapp/main-<lang>.png`, which is there for
+   every language of `LANGS` (`node tools/render_webapp.js`);
+   `check_site.py` fails while one is missing.
 4. Build and check:
    `bash build.sh && python3 tools/check_site.py _site`
    The build names every problem of the file, one line each.

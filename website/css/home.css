@@ -502,54 +502,25 @@ html:not(.js) .feature-list::before {
   --border-1: var(--dark-border);
   --link: #00c6ff;
   --link-hover: #7fe0ff;
+  --focus: var(--cyan);
 }
 
 .webapp-split {
   display: grid;
-  grid-template-columns: minmax(0, 560px) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 460px) minmax(0, 1fr);
   gap: 56px;
   align-items: center;
 }
 
-/* a lighter panel: the antenna of the box is black */
+/* a lighter panel: the antenna of the box and the phone's glass are black */
 .webapp-stage {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  gap: 9%;
   width: 100%;
-  max-width: 560px;
-  padding: 32px 24px;
+  max-width: 460px;
   border: 1px solid var(--dark-border);
   border-radius: var(--r-lg);
-  background: linear-gradient(160deg, #6d8da0 0%, #2c4d61 100%);
+  background: linear-gradient(160deg, #7896a9 0%, #45697f 100%);
 }
-
-/* the still is a square with much room beside the box: its middle only */
-.webapp-box {
-  flex: none;
-  width: 25%;
-  height: auto;
-  aspect-ratio: 1 / 4;
-  object-fit: cover;
-}
-
-/* the phone: a frame around the screenshot, nothing drawn over it */
-.webapp-phone {
-  flex: none;
-  width: 50%;
-  padding: 2%;
-  border-radius: 11% / 6.4%;
-  background: #05080b;
-  box-shadow: 0 0 0 2px #4a5964, var(--shadow-card);
-}
-
-.webapp-phone img {
-  display: block;
-  width: 100%;
-  height: auto;
-  border-radius: 6% / 3.4%;   /* small: the page's top panel is not cut */
-}
+.webapp-stage .viewer { --viewer-focus: #fff; }   /* the ring on the panel */
 
 .webapp-points {
   list-style: none;

@@ -23,7 +23,7 @@
 //     screens-markers-1440 (Screens section with the numbered markers),
 //     hero-markers-<page>-1440 (hero viewer with the named markers, the
 //     picture as wide as the viewer and every label),
-//     devices-1440, webapp-1440 (the web app: bridge box and phone),
+//     devices-1440, webapp-1440 (the web app: the viewer with bridge box and phone),
 //     phone-webapp-390, features-1440 (every reveal-on-scroll card shown),
 //     faq-1440 (all questions open), about-1440 (the author), bar-1081,
 //     phone-hero-390, phone-menu-390 (phone menu open), phone-about-390,
@@ -38,9 +38,10 @@
 //     Screens viewers not showing the screen in the language (texture or
 //     still), the spoken hint of BOOST (device demo) not from the page's
 //     table, the author's photo in the About section not loaded (500 px),
-//     the web app's phone not showing assets/webapp/main-<lang>.png of the
-//     language, a picture of that section not loaded, or a part of it wider
-//     than its column (at every width of the layout check).
+//     the web app's viewer (bridge box and phone) not with the still of the
+//     language, that still not loaded, the phone of the drawn model not
+//     showing the language's picture, or a part of the section wider than
+//     its column (at every width of the layout check).
 // Without WebGL the viewers show their stills: the checks of the drawn
 // screen are then made on the still's address.
 const http = require('http');
@@ -348,30 +349,35 @@ async function layoutChecks(page, label) {
     await shot(page, name, { clip: await pageBox(page, '#about'), fullPage: true });
   };
 
-  // the web app section: both pictures loaded, the phone in the language,
-  // nothing sticks out of the stage or the window
+  // the web app section: the viewer ready, its still loaded, still and phone
+  // in the language, nothing sticks out of the stage or the window
   const webappCheck = async (page, label) => {
     await page.locator('#web-app').scrollIntoViewIfNeeded();
     const r = await page.evaluate(async () => {
-      const imgs = [...document.querySelectorAll('#web-app img')];
-      for (let i = 0; i < 100 && !imgs.every((x) => x.complete && x.naturalWidth); i++) {
-        imgs.forEach((x) => { x.loading = 'eager'; });
-        await new Promise((f) => setTimeout(f, 50));
-      }
+      const still = document.querySelector('#web-app .viewer-still'), v = window.__viewers['webapp-viewer'];
+      still.loading = 'eager';
+      for (let i = 0; i < 400 && !(still.complete && still.naturalWidth && v.state().ready); i++) await new Promise((f) => setTimeout(f, 50));
+      const st = v.state();
       const stage = document.querySelector('#web-app .webapp-stage').getBoundingClientRect();
       const out = [];
       for (const el of document.querySelectorAll('#web-app .webapp-stage *')) {
         const b = el.getBoundingClientRect();
+        if (!b.width) continue;   // the empty marker layer (hidden)
         if (b.left < stage.left || b.right > stage.right || b.top < stage.top || b.bottom > stage.bottom) out.push('.' + (el.className || el.tagName));
       }
       for (const el of document.querySelectorAll('#web-app *')) {
         const b = el.getBoundingClientRect();
         if (b.left < 0 || b.right > document.documentElement.clientWidth + 0.5) out.push(el.className || el.tagName);
       }
-      return { out, loaded: imgs.map((x) => x.naturalWidth), src: new URL(document.querySelector('#web-app .webapp-phone img').src).pathname };
+      const el = document.getElementById('webapp-viewer');
+      return { out, ready: st.ready, live: st.live, lang: st.lang, shown: v.demo().shownLang, device: el.dataset.device,
+        size: `${still.naturalWidth}x${still.naturalHeight}`, src: new URL(still.src).pathname };
     });
-    if (r.loaded.join() !== '1040,780') fail(`${label}: #web-app pictures ${r.loaded.join()} px wide, expected 1040,780`);
-    if (r.src !== `/assets/webapp/main-${lang}.png`) fail(`${label}: the phone in #web-app shows ${r.src}, expected the ${lang} picture`);
+    const want = `/assets/stills/webapp-main${lang === 'en' ? '' : '-' + lang}.png`;
+    if (!r.ready || r.device !== 'webapp') fail(`${label}: #webapp-viewer (device ${r.device}) is not ready`);
+    if (r.size !== '1040x1560') fail(`${label}: the still in #web-app is ${r.size}, expected 1040x1560`);
+    if (r.src !== want) fail(`${label}: the still in #web-app is ${r.src}, expected ${want}`);
+    if (r.lang !== lang || (r.live && r.shown !== lang)) fail(`${label}: the phone in #web-app is in ${r.live ? r.shown : r.lang}, expected ${lang}`);
     if (r.out.length) fail(`${label}: #web-app: outside the stage or the window: ${[...new Set(r.out)].join(', ')}`);
   };
 

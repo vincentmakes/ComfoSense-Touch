@@ -1,16 +1,19 @@
 #!/usr/bin/env node
-// Takes the pictures of the web app (the bridge's page /app) for the section
-// #web-app of the main page: the MAIN page on a phone, one per language of
+// Takes the pictures of the web app (the bridge's page /app) for the phone in
+// the section #web-app of the main page (the model "webapp" of js/devices.js):
+// the MAIN page, one per language of
 // LANGS (js/devices.js), to assets/webapp/main-<lang>.png.
 // Real screenshots, nothing retouched: the page itself (portal/app/, the bytes
 // of src/portal/app_page.h) from the stand-in device
 // (../portal/tools/mock_device.mjs, scenario "box": a bridge box without a
 // screen, the sample values of the docs pictures), in Chromium with the
-// browser's language, 390 x 700 at deviceScaleFactor 2 (780 x 1400 pixels).
+// browser's language, 390 x 844 at deviceScaleFactor 2 (780 x 1688 pixels: the
+// proportion of a current phone).
 // Usage: node tools/render_webapp.js [LANG ...]   (needs Playwright with
 // Chromium; no argument: every language)
 // Run it again after a change of portal/app/index.html, of the screen words
 // the page shows (src/ui/i18n/strings.c) or of the sample values.
+// Then render the stills of that model again: node tools/render_stills.js en de ...
 // The PNGs are then re-compressed losslessly with Pillow when python3 has it.
 const fs = require('fs');
 const path = require('path');
@@ -21,9 +24,9 @@ const { chromium } = require('playwright');
 const ROOT = path.resolve(__dirname, '..');
 const REPO = path.resolve(ROOT, '..');
 const OUT = path.join(ROOT, 'assets', 'webapp');
-// The size the page's <img> has as width / height (check_site.py too): the
-// square, the page switch and the footer, without a tall empty band.
-const WIDTH = 390, HEIGHT = 700, SCALE = 2;
+// The size of the phone's screen in js/devices.js (DEVICES.webapp.screen,
+// PHONE_SCREEN), and check_site.py: change them together.
+const WIDTH = 390, HEIGHT = 844, SCALE = 2;
 const LANGS = (fs.readFileSync(path.join(ROOT, 'js', 'devices.js'), 'utf8')
   .match(/export const LANGS = \[([^\]]*)\]/) || [, ''])[1].match(/[a-z]+/g) || [];
 const wanted = process.argv.slice(2).length ? process.argv.slice(2) : LANGS;
