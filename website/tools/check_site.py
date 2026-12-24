@@ -18,7 +18,9 @@ The screen pictures are loaded by a computed path ('screens/' + page + '-'
 + lang + '.png'): the PAGES and LANGS arrays are read from js/devices.js
 and every assets/screens/<page>-<lang>.png must exist, and
 assets/screens/network-first-<lang>.png (the first start, js/mounting.js)
-for every language. An og:image or
+for every language. The pictures of the web app (section #web-app) too:
+assets/webapp/main-<lang>.png, a PNG of 780 x 1400 pixels, for every
+language. An og:image or
 twitter:image address on the page's own canonical host must point to a
 file in the site (every page). index.html and install/index.html must exist.
 The install page: js/install.js names the vendored ESP Web Tools folder
@@ -102,6 +104,9 @@ to the install page; on the main page versions the language menu
 Mounting animation: every version of the main page has a
 <section id="mounting"> with a [data-mounting] element and the seven steps
 of js/mounting_steps.js (LIST), in its order, as [data-mount-step] items.
+Web app: every version of the main page has a <section id="web-app"> with
+the <img> assets/webapp/main-<lang>.png of its own language and the still of
+the bridge box, assets/stills/bridge.png.
 Author credit (CLAUDE.md, "Author and credit (never remove)"): every
 version of the main page has a <section id="about"> that names Vincent
 Verdet, holds an <img> of assets/about/vincent-verdet.jpeg (the file must
@@ -150,6 +155,7 @@ PAGE_PIECES = {
                + ['closes%02d' % m for m in range(1, 11)]
                + ['setup_start_p', 'setup_stop_p', 'msg', 'msgportalL', 'msgportalR', 'msg_cancel_p', 'msg_off_p'],
 }
+WEBAPP_SIZE = (780, 1400)  # assets/webapp/main-<lang>.png (tools/render_webapp.js)
 PAGE_HITS = {'network': ['netswitch', 'setup', 'msgCancel', 'msgOff']}
 
 
@@ -922,6 +928,32 @@ def check_mounting(site, pages, problems):
             problems.append(f'{source}: steps {MOUNT_STEP.findall(body)} in #mounting, expected {wanted} (js/mounting_steps.js)')
 
 
+def check_webapp(site, pages, langs, problems):
+    """The web app's pictures (tools/render_webapp.js), one per language, and
+    on every version of the main page the section #web-app with its own."""
+    for lang in langs:
+        rel = f'assets/webapp/main-{lang}.png'
+        path = os.path.join(site, rel)
+        if not os.path.isfile(path):
+            problems.append(f'missing {rel} (web app picture, language {lang}: node tools/render_webapp.js {lang})')
+        elif png_size(path) != WEBAPP_SIZE:
+            problems.append(f'{rel}: not a PNG of {WEBAPP_SIZE[0]} x {WEBAPP_SIZE[1]} pixels (tools/render_webapp.js)')
+    for page in pages:
+        source = os.path.relpath(page, site).replace(os.sep, '/')
+        if not is_main_page(source):
+            continue
+        lang = source.split('/')[0] if '/' in source else 'en'
+        with open(page, encoding='utf-8') as fh:
+            m = re.search(r'<section\b[^>]*\bid="web-app"[^>]*>(.*?)</section>', fh.read(), re.S)
+        if m is None:
+            problems.append(f'{source}: no <section id="web-app">')
+            continue
+        sources = re.findall(r'<img\b[^>]*?\ssrc="(?:\.\./)?([^"?]*)', m.group(1))
+        for want in (f'assets/webapp/main-{lang}.png', 'assets/stills/bridge.png'):
+            if want not in sources:
+                problems.append(f'{source}: no <img> of {want} in #web-app (found {sources})')
+
+
 def ld_author_names(text):
     """Names of the Person authors of the page's SoftwareApplication blocks."""
     names = []
@@ -1560,6 +1592,7 @@ def main(argv):
     check_sitemap_alternates(site, built, problems)
     check_nav(site, pages, problems)
     check_mounting(site, pages, problems)
+    check_webapp(site, pages, arrays.get('LANGS', []), problems)
     check_credit(site, pages, problems)
     check_brand(site, pages, problems)
 

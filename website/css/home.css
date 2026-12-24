@@ -493,6 +493,90 @@ html:not(.js) .feature-list::before {
   color: var(--cyan-text);
 }
 
+/* ---------- web app: the bridge box and a phone (#web-app) ---------- */
+/* Always dark, as the video band: the colour tokens of its texts and links
+   are the dark ones in both themes. */
+.webapp {
+  --text-1: var(--dark-text-1);
+  --text-2: var(--dark-text-2);
+  --border-1: var(--dark-border);
+  --link: #00c6ff;
+  --link-hover: #7fe0ff;
+}
+
+.webapp-split {
+  display: grid;
+  grid-template-columns: minmax(0, 560px) minmax(0, 1fr);
+  gap: 56px;
+  align-items: center;
+}
+
+/* a lighter panel: the antenna of the box is black */
+.webapp-stage {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 9%;
+  width: 100%;
+  max-width: 560px;
+  padding: 32px 24px;
+  border: 1px solid var(--dark-border);
+  border-radius: var(--r-lg);
+  background: linear-gradient(160deg, #6d8da0 0%, #2c4d61 100%);
+}
+
+/* the still is a square with much room beside the box: its middle only */
+.webapp-box {
+  flex: none;
+  width: 25%;
+  height: auto;
+  aspect-ratio: 1 / 4;
+  object-fit: cover;
+}
+
+/* the phone: a frame around the screenshot, nothing drawn over it */
+.webapp-phone {
+  flex: none;
+  width: 50%;
+  padding: 2%;
+  border-radius: 11% / 6.4%;
+  background: #05080b;
+  box-shadow: 0 0 0 2px #4a5964, var(--shadow-card);
+}
+
+.webapp-phone img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 6% / 3.4%;   /* small: the page's top panel is not cut */
+}
+
+.webapp-points {
+  list-style: none;
+  margin-top: 22px;
+}
+
+.webapp-points li {
+  padding: 12px 0;
+  border-top: 1px solid var(--border-1);
+  font-size: 15.5px;
+  line-height: 1.6;
+  color: var(--text-2);
+}
+
+.webapp-points strong {
+  color: var(--text-1);
+  font-weight: 600;
+}
+
+/* printed with its background, else light text on white paper */
+@media print {
+  .webapp {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}
+
 /* ---------- features ---------- */
 .hairline {
   display: grid;
@@ -1226,7 +1310,8 @@ ewt-no-port-picked-dialog {
   .hero-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 480px); gap: 32px; }
 
   .screens-split,
-  .mount-split { gap: 48px; }
+  .mount-split,
+  .webapp-split { gap: 48px; }
   .about-split { grid-template-columns: 220px minmax(0, 1fr); gap: 40px; }
 
   .hairline { grid-template-columns: repeat(2, 1fr); }
@@ -1237,6 +1322,7 @@ ewt-no-port-picked-dialog {
   .hero-grid,
   .screens-split,
   .mount-split,
+  .webapp-split,
   .split-2 {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1247,6 +1333,7 @@ ewt-no-port-picked-dialog {
     justify-self: center;
     position: static;
   }
+  .webapp-stage { justify-self: center; }
 
   .device-grid {
     grid-template-columns: minmax(0, 1fr);

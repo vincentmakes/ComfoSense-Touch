@@ -73,6 +73,9 @@ From `website/`:
    Playwright with Chromium):
    `node tools/render_stills.js <lang>`
    This writes the five stills `assets/stills/*-<lang>.png`. Commit them.
+   The phone picture of the section `#web-app`,
+   `assets/webapp/main-<lang>.png`, is there for every language of `LANGS`
+   (`node tools/render_webapp.js`); the build fails while it is missing.
 4. Build and check:
    `bash build.sh && python3 tools/check_site.py _site`
    The build names every problem of the file, one line each.

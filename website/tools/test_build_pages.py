@@ -24,7 +24,8 @@ The tests build made-up sites in a temporary folder:
     attributes removed, ../ before local addresses (srcset too; anchors and
     absolute addresses unchanged), <html lang>, canonical, og:url,
     og:locale and its alternates, hreflang alternates with x-default on
-    every version, the viewers' data-lang and still, the language buttons'
+    every version, the viewers' data-lang and still, a picture with one
+    file per language (assets/webapp/<name>-<lang>.png), the language buttons'
     aria-pressed, aria-current on the own language link, the links of a
     language not built left out, the JSON-LD inLanguage / url /
     description, the i18n block (English has none), the sitemap alternates,
@@ -33,7 +34,7 @@ The tests build made-up sites in a temporary folder:
     <code> text; a text equal to English; a "js" key missing, unknown or
     with other placeholders; a tag in an attribute text; a title too long;
     a title equal to another language's; a marker name that differs from
-    its list item; a missing still; a file of a language not in LANGS; an
+    its list item; a missing still or language picture; a file of a language not in LANGS; an
     i18n/en.json) gives exit 1, a line on stderr and nothing written.
 Exit 0 when all pass. Python 3, standard library only.
 """
@@ -297,6 +298,7 @@ LANG_MAIN = """<!DOCTYPE html>
   <div class="viewer" data-viewer data-device="wall" data-page="main" data-lang="en">
     <img class="viewer-still" src="assets/stills/wall-main.png" srcset="assets/a.png 1x, ./assets/b.png 2x" alt="A wall display" data-i18n-attr="alt:viewer.alt">
   </div>
+  <img src="assets/webapp/main-en.png" alt="A phone" width="390" height="700" data-i18n-attr="alt:webapp.alt">
   <button data-set-lang="en" aria-pressed="true">EN</button>
   <button data-set-lang="de" aria-pressed="false">DE</button>
   <ol><li data-feature="controls" data-i18n="kf.controls"><strong>Controls:</strong> speed and boost</li></ol>
@@ -324,6 +326,7 @@ LANG_DE = {
     'hero.title': 'Steuern Sie <em>Ihr</em> Ger\u00e4t',
     'hero.code': 'Senden Sie jetzt <code>ventilation_level_2</code>.',
     'viewer.alt': 'Ein Wanddisplay',
+    'webapp.alt': 'Ein Handy',
     'kf.controls': '<strong>Bedienung:</strong> Stufe und Boost',
     'faq.1.q': 'Welche Ger\u00e4te?',
     'faq.1.a': '<p>Das Q350.</p>',
@@ -338,6 +341,8 @@ def make_lang_site(root, main=LANG_MAIN, de=LANG_DE, js=LANG_JS, extra=None):
           "export const PAGES = ['main', 'performance'];\nexport const LANGS = ['en', 'de', 'fr'];\n")
     write(os.path.join(root, 'site', 'js', 'i18n.js'), js)
     write(os.path.join(root, 'site', 'assets', 'stills', 'wall-main-de.png'), 'png')
+    for lang in ('en', 'de'):
+        write(os.path.join(root, 'site', 'assets', 'webapp', f'main-{lang}.png'), 'png')
     os.makedirs(os.path.join(root, 'i18n'), exist_ok=True)
     if de is not None:
         write(os.path.join(root, 'i18n', 'de.json'), json.dumps(de, ensure_ascii=False))
@@ -392,6 +397,9 @@ def test_languages(tmp):
     check('de: srcset', 'srcset="../assets/a.png 1x, ../assets/b.png 2x"' in de, de)
     check('de: anchors and other hosts unchanged', 'href="#faq"' in de and 'href="https://github.com/x/y"' in de)
     check('de: still in German', 'src="../assets/stills/wall-main-de.png"' in de)
+    check('en: English picture', 'src="assets/webapp/main-en.png"' in en)
+    check('de: picture in German', '<img src="../assets/webapp/main-de.png" alt="Ein Handy"' in de
+          and 'main-en.png' not in de, de)
     check('de: viewer data-lang', 'data-lang="de"' in de and 'data-lang="en"' not in de)
     check('de: aria-pressed', '<button data-set-lang="en" aria-pressed="false">' in de
           and '<button data-set-lang="de" aria-pressed="true">' in de)
@@ -479,6 +487,8 @@ def test_language_failures(tmp):
                  extra={'fr.json': json.dumps(fr)})
     lang_failure(tmp, 'marker differs', '"js" marker.controls is \'Steuerung\'', changed(js__marker__controls='Steuerung'))
     lang_failure(tmp, 'missing still', 'missing assets/stills/wall-main-de.png', unlink=os.path.join('assets', 'stills', 'wall-main-de.png'))
+    lang_failure(tmp, 'missing picture', 'missing assets/webapp/main-de.png', unlink=os.path.join('assets', 'webapp', 'main-de.png'))
+    lang_failure(tmp, 'missing English picture', 'missing assets/webapp/main-en.png', unlink=os.path.join('assets', 'webapp', 'main-en.png'))
     lang_failure(tmp, 'language not in LANGS', 'i18n/pt.json: pt is not a language of LANGS', extra={'pt.json': '{}'})
     lang_failure(tmp, 'English file', 'i18n/en.json: English has no file', extra={'en.json': '{}'})
     lang_failure(tmp, 'not JSON', 'i18n/de.json: not valid JSON', de=None, extra={'de.json': '{'})

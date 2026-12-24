@@ -17,7 +17,10 @@ Run by build.sh after the copies and before tools/stamp_assets.py.
    addresses stay), its <html lang>, canonical, og:url and og:locale, the
    viewers' data-lang, the language buttons' aria-pressed, the stills
    assets/stills/<name>-<lang>.png of the viewers with screen pages (the
-   file must exist: node tools/render_stills.js <lang>), inLanguage, url
+   file must exist: node tools/render_stills.js <lang>), every other <img>
+   of a picture with one file per language (LANG_PICTURE:
+   assets/webapp/<name>-en.png in index.html) its own <name>-<lang>.png
+   (must exist too: node tools/render_webapp.js), inLanguage, url
    and description in the JSON-LD blocks, and the "js" table as
    <script type="application/json" id="i18n"> before </head>. With more than
    one language every version gets the hreflang alternates (each language,
@@ -276,6 +279,8 @@ ATTR_IN_TAG = re.compile(r'(\s)([^\s"\'>/=]+)(?:(\s*=\s*)(?:"([^"]*)"|\'([^\']*)
 PLACEHOLDER = re.compile(r'\{(\w+)\}')
 LD_BLOCK = re.compile(r'(<script type="application/ld\+json">\n)(.*?)(\n\s*</script>)', re.S)
 STILL = re.compile(r'^assets/stills/([a-z0-9]+)-([a-z0-9]+)\.png$')
+# An ordinary <img> with one file per language: the English one in index.html
+LANG_PICTURE = re.compile(r'^(assets/webapp/[a-z0-9]+)-en\.png$')
 
 
 def read_js_array(text, name):
@@ -677,6 +682,13 @@ def language_page(text, tags, lang, built, base, keys, page, js, pages, site, wh
                     problems.append(f'{where}:{el.line}: missing {still} (the still of this viewer in {lang}; '
                                     f'node tools/render_stills.js {lang})')
                 new = set_attr(new, 'src', still)
+        m = LANG_PICTURE.match(a.get('src') or '') if el.tag == 'img' else None
+        if m:
+            picture = f'{m.group(1)}-{lang}.png'
+            if not os.path.isfile(os.path.join(site, picture)):
+                problems.append(f'{where}:{el.line}: missing {picture} (the picture in {lang}; '
+                                f'node tools/render_webapp.js {lang})')
+            new = set_attr(new, 'src', picture)
         for attr in BUILD_ATTRS:
             while re.search(r'\s' + re.escape(attr) + r'(?=[\s=/>])', new):
                 new = del_attr(new, attr)
