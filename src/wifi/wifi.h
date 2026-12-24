@@ -20,6 +20,9 @@ namespace comfoair {
       void loop();
       bool isConnected();               // station has an IP address
       void updateWiFiIcon();
+      // Level of the Wi-Fi icon (wifiIconLevel(): -1 not connected, 0-3
+      // arcs), kept up to date without a display too
+      int iconLevel() const { return signal_level; }
       int8_t getSignalStrength();       // Returns RSSI in dBm
 
       // Wi-Fi switch of the settings (config().wifi_on)

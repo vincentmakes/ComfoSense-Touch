@@ -1,12 +1,16 @@
 // Stand-in for the device's web server, for looking at and testing the setup
 // page without a device. Plain node, no npm.
 //
-//   node portal/tools/mock_device.mjs [--port 8080] [--scenario first|home|box]
+//   node portal/tools/mock_device.mjs [--port 8080] [--scenario first|home|box|client]
 //
 // Serves the page of src/portal/portal_page.h (the bytes the firmware serves)
-// at /setup and the HTTP API of portal/README.md with state in memory.
+// at /setup, the web app of src/portal/app_page.h at /app with its files (a
+// bridge only) and the HTTP API of portal/README.md with state in memory.
 // Test-only routes (not on the device):
-//   POST /__test/scenario  {"name":"first|home|box", ...options}  start again
+//   POST /__test/scenario  {"name":"first|home|box|client", ...options}  start again
+//   POST /__test/live      {field: value, ...}  changes the app's state (LIVE below; null =
+//                          not known, "perf": null or {field: value}, "unit": false = nothing heard of
+//                          the ventilation unit), "lang" the device's language
 //   POST /__test/down      {"mode":"drop"|"hang"|false}            stop / start answering
 //   GET  /__test/log       requests seen, settings stored (passwords included)
 // Options: rev ("Rev 3" / "Rev 4", screen boards), restart_on_save (every save needs a restart), vanish_after_join
@@ -21,7 +25,9 @@
 // file holds the IDF text there), update_ms (delay before the answer to /update).
 // id (the device's code, default "a1b2"), others (the other devices GET /api/devices
 // lists: [{id, name, role, rev, fw, ip, host}], default none, shown while mqtt_ok),
-// dev_name (the stored device name), mode ("client": a remote client).
+// dev_name (the stored device name), mode ("client": a remote client; scenario
+// client = home as a remote client), live (as POST /__test/live, from the start),
+// press_ms (delay before the answer of a press).
 // A join fails when the Wi-Fi password starts with "wrong".
 import http from "node:http";
 import fs from "node:fs";
@@ -32,12 +38,91 @@ import { fileURLToPath } from "node:url";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const HEADER = path.join(ROOT, "src", "portal", "portal_page.h");
 
+const APP_HEADER = path.join(ROOT, "src", "portal", "app_page.h");
+
+// The bytes of an array of a generated header
+function arrayBytes(text, name, file) {
+  const body = text.match(new RegExp(name + "\\[\\] PROGMEM = \\{([^}]*)\\};"));
+  if (!body) throw new Error("cannot read " + name + " in " + file);
+  return Buffer.from(body[1].match(/0x[0-9a-fA-F]{2}/g).map((x) => parseInt(x, 16)));
+}
+
 // The gzip bytes of the firmware's header
 export function pageBytes() {
-  const text = fs.readFileSync(HEADER, "utf8");
-  const body = text.match(/PORTAL_PAGE_GZ\[\] PROGMEM = \{([^}]*)\};/);
-  if (!body) throw new Error("cannot read " + HEADER);
-  return Buffer.from(body[1].match(/0x[0-9a-fA-F]{2}/g).map((x) => parseInt(x, 16)));
+  return arrayBytes(fs.readFileSync(HEADER, "utf8"), "PORTAL_PAGE_GZ", HEADER);
+}
+
+// The web app: { gz, assets: Map(path -> { type, data }) }, the table APP_ASSETS
+export function appBytes() {
+  const text = fs.readFileSync(APP_HEADER, "utf8");
+  const assets = new Map();
+  for (const m of text.matchAll(/\{ "([^"]+)", "([^"]+)", (APP_ASSET_\d+), sizeof\(\3\) \}/g)) {
+    assets.set(m[1], { type: m[2], data: arrayBytes(text, m[3], APP_HEADER) });
+  }
+  if (!assets.size) throw new Error("no APP_ASSETS in " + APP_HEADER);
+  return { gz: arrayBytes(text, "APP_PAGE_GZ", APP_HEADER), assets };
+}
+
+// The app's sample values: those of the screen pictures (website/assets/screens/)
+const LANGS = ["en", "de", "fr", "it", "nl", "es"];
+const LIVE = {
+  speed: 2, mode: "auto", profile: 0, in_temp_x10: 215, in_hum: 45, out_temp_x10: 83, out_hum: 62, filter_days: 87,
+  error: false, time: "14:32", date: true, wifi: 3, unit: true,
+  perf: { supply_duty: 42, exhaust_duty: 39, supply_flow: 204, exhaust_flow: 198, supply_rpm: 1920, exhaust_rpm: 2030,
+          power: 38, specific_power_x100: 19, flow_balance: 3, bypass_open: 0, heat_recovery: 87, supply_air_temp_x10: 194,
+          heat_saved: 412, energy_used_ytd: 186, heat_saved_ytd: 2140 },
+};
+// GUI_format_date_lang() and GUI_format_filter_line_lang() of src/ui/i18n/strings.c
+const DATES = ["19 Dec. 2026", "19. Dez. 2026", "19 déc. 2026", "19 dic 2026", "19 dec. 2026", "19 dic 2026"];
+const FILTER = [["Filter change\nin", "day", "days"], ["Filterwechsel\nin", "Tag", "Tagen"], ["Changer filtres\ndans", "jour", "jours"],
+                ["Cambio filtri\ntra", "giorno", "giorni"], ["Filters vervangen\nover", "dag", "dagen"], ["Cambiar filtros\nen", "día", "días"]];
+const BOOST_MS = 20 * 60000;
+
+function changeLive(s, change) {
+  const { lang, perf, ...rest } = change;
+  if (lang) s.c.lang = lang;
+  Object.assign(s.live, rest);
+  if (perf === null) s.live.perf = {};
+  else if (perf) s.live.perf = Object.assign({}, s.live.perf, perf);
+}
+
+// GET /api/live: the keys in the firmware's order (writeLiveJson() of
+// src/portal/app_logic.h); a value that is not known (null) has no key
+function liveState(s, wanted) {
+  const v = s.live, lang = LANGS.includes(wanted) ? wanted : s.c.lang, l = LANGS.indexOf(lang);
+  if (v.boost && Date.now() >= v.boost.until) endBoost(v);
+  const known = (o) => Object.fromEntries(Object.entries(o).filter(([, x]) => x !== null && x !== undefined));
+  // No value of the ventilation unit for 15 minutes ("unit": false): none of them is known
+  const u = (x) => (v.unit ? x : null), days = u(v.filter_days);
+  return known({
+    fw: s.fw, name: s.c.name, lang, speed: v.speed, boost: !!v.boost,
+    boost_min: v.boost ? Math.ceil((v.boost.until - Date.now()) / 60000) : 0, mode: v.mode, profile: v.profile,
+    in_temp_x10: u(v.in_temp_x10), in_hum: u(v.in_hum), out_temp_x10: u(v.out_temp_x10), out_hum: u(v.out_hum), filter_days: days,
+    filter_line: days === null ? null : `${FILTER[l][0]} ${days} ${FILTER[l][days === 1 ? 1 : 2]}`,
+    filter_warn: days !== null && days <= s.c.filter_days, error: v.error, time: v.time || "",
+    date: v.time ? (v.date === true ? DATES[l] : v.date) : "", wifi: v.wifi, screen: s.screen, unit: v.unit,
+    perf: v.unit ? known(v.perf) : {},
+  });
+}
+
+// A press: the rules of ControlManager (control_manager.cpp) as far as the page
+// can see them, at a unit that accepts every command. false = 400
+const endBoost = (v) => { v.speed = v.boost.prev; v.boost = null; };
+function appPress(v, b, x) {
+  if (b === "minus" || b === "plus") {
+    if (v.boost) endBoost(v);      // a step only ends the boost
+    else v.speed = Math.max(0, Math.min(3, v.speed + (b === "plus" ? 1 : -1)));
+  } else if (b === "boost") {
+    if (v.boost) v.boost.until += BOOST_MS;
+    else { v.boost = { until: Date.now() + BOOST_MS, prev: v.speed }; v.speed = 3; }
+  } else if (b === "mode" && (x === "auto" || x === "manual")) {
+    if (v.mode !== x && x === "auto" && v.boost) endBoost(v);
+    v.mode = x;
+  } else if (b === "profile" && /^[012]$/.test(x || "")) {
+    if (v.boost) endBoost(v);
+    v.profile = Number(x);
+  } else return false;
+  return true;
 }
 
 // The web log page of the firmware: the raw pieces R"HTML( ... )HTML" of
@@ -70,17 +155,20 @@ function scenario(name, opts) {
     fw: (opts && opts.fw) || "2.0.0", id: (opts && opts.id) || "a1b2", screen: name !== "box", rev: name === "box" ? "" : "Rev 4", configured: false, ap: true,
     wifi_joined: false, ip: "", rssi: 0, mqtt_ok: false, time: "unit", c: defaults(name !== "box"),
     scanUntil: 0, scanned: false, join: null, downUntil: 0, down: false, restarts: 0, erased: 0, owed: false, updates: [],
+    live: Object.assign({}, LIVE, { boost: null }),
   };
   if (opts && opts.prefix) s.c.mqtt_prefix = opts.prefix;
   if (opts && opts.state) Object.assign(s, opts.state);
   if (opts && opts.rev && s.screen) s.rev = opts.rev;   // "Rev 3" or "Rev 4", as the device sends it
-  if (name === "home") {
+  if (name === "home" || name === "client") {
     Object.assign(s, { configured: true, ap: false, wifi_joined: true, ip: "192.168.1.42", rssi: -55, mqtt_ok: true, time: "net" });
     Object.assign(s.c, { ssid: "MyHome", wifi_pass: "home-secret-1", mqtt_host: "192.168.1.10", mqtt_user: "ha",
                          mqtt_pass: "mqtt-secret-1", lang: "de", night_on: true });
+    if (name === "client") s.c.mode = "client";
     if (opts && opts.prefix) s.c.mqtt_prefix = opts.prefix;
     if (opts && opts.state) Object.assign(s, opts.state);
   }
+  if (opts && opts.live) changeLive(s, opts.live);
   if (opts && typeof opts.dev_name === "string") s.c.name = opts.dev_name;   // the stored device name
   if (opts && opts.mode) s.c.mode = opts.mode;
   return s;
@@ -227,7 +315,7 @@ function publicState(s) {
 }
 
 export function startMock({ port = 0, name = "first", opts = {}, quiet = true } = {}) {
-  const gz = pageBytes();
+  const gz = pageBytes(), app = appBytes();
   let s = scenario(name, opts);
   const log = [];
   const hanging = new Set();
@@ -262,7 +350,7 @@ export function startMock({ port = 0, name = "first", opts = {}, quiet = true } 
       const url = new URL(req.url, "http://device");
       const p = url.pathname;
       const body = p === "/update" ? "" : raw.toString("utf8");
-      log.push({ method: req.method, path: p, headers: req.headers, body, size: raw.length, at: Date.now() });
+      log.push({ method: req.method, path: p, query: url.search, headers: req.headers, body, size: raw.length, at: Date.now() });
       if (!quiet) console.log(req.method, req.url);
 
       if (p.startsWith("/__test/")) {
@@ -272,6 +360,7 @@ export function startMock({ port = 0, name = "first", opts = {}, quiet = true } 
           s = scenario(n || "first", o); log.length = 0;
           return send(res, 200, { ok: true });
         }
+        if (p === "/__test/live" && req.method === "POST") { changeLive(s, j); return send(res, 200, { ok: true }); }
         if (p === "/__test/down" && req.method === "POST") {
           s.down = j.mode || false;
           if (!s.down) { for (const r of hanging) r.destroy(); hanging.clear(); }
@@ -286,10 +375,10 @@ export function startMock({ port = 0, name = "first", opts = {}, quiet = true } 
       if (down === "drop") return req.socket.destroy();
       if (down === "hang") { hanging.add(req.socket); req.socket.on("close", () => hanging.delete(req.socket)); return; }
 
-      // Host rule of the device (portalHostAllowed()), checked here for /update only:
+      // Host rule of the device (portalHostAllowed()), checked here for /update and the app's routes only:
       // its station address, its setup Wi-Fi address, its own mDNS name, comfoesp32.local, with or
       // without :80; for the stand-in also the address it listens on
-      if (p === "/update" && ![`127.0.0.1:${port0()}`, ...[s.ip, "192.168.4.1", "comfoesp32.local", hostOf(s)].filter(Boolean).flatMap((h) => [h, h + ":80"])]
+      if (["/update", "/api/live", "/api/app/press"].includes(p) && ![`127.0.0.1:${port0()}`, ...[s.ip, "192.168.4.1", "comfoesp32.local", hostOf(s)].filter(Boolean).flatMap((h) => [h, h + ":80"])]
             .includes(req.headers.host || "")) {
         res.writeHead(403, { "Content-Type": "text/plain" }); return res.end("Forbidden");
       }
@@ -320,6 +409,24 @@ export function startMock({ port = 0, name = "first", opts = {}, quiet = true } 
       if (req.method === "POST" && p === "/restart") {
         restartSoon();
         res.writeHead(200, { "Content-Type": "text/plain" }); return res.end("Restarting...");
+      }
+      // The web app: a bridge only, a remote client has none of it (404 below)
+      if (s.c.mode !== "client") {
+        if (req.method === "GET" && p === "/app") {
+          res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Content-Encoding": "gzip", "Cache-Control": "no-store", "Content-Length": app.gz.length });
+          return res.end(app.gz);
+        }
+        if (req.method === "GET" && app.assets.has(p)) {
+          const a = app.assets.get(p);
+          res.writeHead(200, { "Content-Type": a.type, "Cache-Control": "public, max-age=31536000, immutable", "Content-Length": a.data.length });
+          return res.end(a.data);
+        }
+        if (req.method === "GET" && p === "/api/live") return send(res, 200, liveState(s, url.searchParams.get("lang")));
+        if (req.method === "POST" && p === "/api/app/press") {
+          const f = new URLSearchParams(/^application\/x-www-form-urlencoded/.test(req.headers["content-type"] || "") ? body : "");
+          if (!appPress(s.live, f.get("b"), f.get("v"))) return send(res, 400, { ok: false });
+          return void setTimeout(() => send(res, 200, liveState(s, f.get("lang"))), s.opts.press_ms || 0);
+        }
       }
       if (req.method === "GET" && p === "/api/state") return send(res, 200, publicState(s));
       // The others only while MQTT is connected (the device's rule)
@@ -384,8 +491,8 @@ export function startMock({ port = 0, name = "first", opts = {}, quiet = true } 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
   const name = arg("--scenario", "first");
-  if (!["first", "home", "box"].includes(name)) { console.error("scenario: first, home or box"); process.exit(2); }
+  if (!["first", "home", "box", "client"].includes(name)) { console.error("scenario: first, home, box or client"); process.exit(2); }
   startMock({ port: Number(arg("--port", 8080)), name, quiet: false }).then(({ port }) => {
-    console.log(`mock device (${name}) at http://127.0.0.1:${port}/setup`);
+    console.log(`mock device (${name}) at http://127.0.0.1:${port}/setup` + (name === "client" ? "" : ` and http://127.0.0.1:${port}/app`));
   });
 }

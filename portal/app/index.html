@@ -1,0 +1,469 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ComfoSense Touch</title>
+<meta name="theme-color" content="#000d17">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="ComfoSense Touch">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="{{manifest.webmanifest}}">
+<link rel="apple-touch-icon" href="{{apple-touch-icon.png}}">
+<link rel="icon" type="image/svg+xml" href="{{favicon.svg}}">
+<style>
+/* A replica of the screen's pages MAIN and PERFORMANCE. Every number of the
+   stage is a pixel of the 480 x 480 screen: src/ui/Content/screens/screen.c,
+   screen_advanced.c, screen_widgets.c; colours of src/ui/GUI.h. */
+@font-face { font-family: M; font-weight: 400; src: url({{montserrat-400.woff2}}) format("woff2"); }
+@font-face { font-family: M; font-weight: 500; src: url({{montserrat-500.woff2}}) format("woff2"); }
+@font-face { font-family: M; font-weight: 700; src: url({{montserrat-700.woff2}}) format("woff2"); }
+:root { --panel: #002138; --track: #0a3a5c; --cyan: #00c7ff; --yellow: #ffc802; --soft: #a3e0ff; }
+* { box-sizing: border-box; }
+html { background: #000; -webkit-text-size-adjust: 100%; }
+body { margin: 0; min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; background: #000; color: #fff;
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px); }
+main { flex: none; overflow: hidden; width: 320px; height: 320px; }
+/* The square and the page switch: beside each other in a wide window (the square
+   in the middle while there is room), under each other in an upright one */
+#wrap { flex: none; margin-bottom: auto; display: grid; align-items: center; grid-template-columns: minmax(0, 1fr) auto minmax(72px, 1fr); }
+main { grid-column: 2; }
+#switch { display: flex; flex-direction: column; width: 56px; margin-left: 16px; border-radius: 20px; overflow: hidden; background: var(--panel); }
+#switch button { position: static; flex: none; width: 56px; height: 60px; color: var(--soft); }
+#switch [aria-pressed=true] { background: var(--cyan); color: var(--panel); }
+#switch button:active { filter: brightness(.87); }
+#switch button:focus-visible { outline: 3px solid #fff; outline-offset: -5px; border-radius: 20px; }
+#switch svg { position: static; display: block; margin: auto; width: 32px; height: 32px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+@media (orientation: portrait) {
+  #wrap { grid-template-columns: 1fr; justify-items: center; }
+  main { grid-column: 1; }
+  #switch { flex-direction: row; width: 176px; margin: 14px 0 0; }
+  #switch button { width: 88px; height: 48px; }
+}
+#stage { position: relative; width: 480px; height: 480px; overflow: hidden; transform-origin: 0 0; font-family: M, sans-serif;
+  touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+.page { position: absolute; inset: 0; transition: transform .2s ease-out, visibility 0s; }
+.page[inert] { visibility: hidden; transition-delay: 0s, .2s; }
+#main[inert] { transform: translateX(-480px); }
+#perf[inert] { transform: translateX(480px); }
+@media (prefers-reduced-motion: reduce) { .page, .page[inert] { transition: none; } }
+svg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; }
+.clip { overflow: hidden; }
+
+/* Fonts of the screen: defaultsmall_1, largebold_1, font_1, montserrat_14 and _36 */
+text { fill: #fff; font: 400 16px M, sans-serif; text-anchor: middle; white-space: pre; }
+.b { font: 700 18px M, sans-serif; }
+.v { font: 700 24px M, sans-serif; }
+.m { font: 500 14px M, sans-serif; }
+.f { font: 500 36px M, sans-serif; }
+.l { text-anchor: start; }
+.cy { fill: var(--cyan); } .ye { fill: var(--yellow); } .so { fill: var(--soft); }
+
+button { position: absolute; margin: 0; padding: 0; border: 0; background: none; color: #fff; font: 700 18px/20px M, sans-serif;
+  text-align: center; cursor: pointer; touch-action: pan-y; white-space: nowrap; }
+button svg { pointer-events: none; }
+button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+/* Pressed: 2 px larger on every side, 13 % black over it (LVGL's default theme) */
+.pill { border-radius: 20px; width: 110px; height: 39px; top: 90px; background: var(--panel); }
+.key { border-radius: 10px; top: 400px; background: var(--cyan); box-shadow: 0 2px #5a595a; }
+.pill:active, .pill.busy, .key:active, .key.busy { filter: brightness(.87); }
+#mode:active, #mode.busy, .key:active, .key.busy { box-shadow: 0 0 0 2px var(--c), 0 2px 0 2px #5a595a; }
+#mode:active, #mode.busy { box-shadow: 0 0 0 2px var(--c); }
+.key { --c: var(--cyan); }
+#mode { --c: var(--panel); left: 26px; }
+#mode.auto { --c: var(--yellow); background: var(--yellow); }
+#mode.auto text { fill: #000; }
+#prof { left: 344px; background: var(--cyan); }
+#minus { left: 31px; width: 150px; height: 66px; }
+#plus { left: 201px; width: 150px; height: 65px; }
+#boost { left: 371px; width: 77px; height: 65px; --c: var(--yellow); background: var(--yellow); }
+
+#list { position: absolute; left: 344px; top: 129px; width: 110px; height: 116px; border: 2px solid #e0e0e0; border-radius: 8px; background: #fff; }
+#list button { left: 0; width: 106px; height: 32px; font: 500 14px/17px M, sans-serif; }
+#list text { fill: #212121; }
+#list [aria-selected=true] { background: #2196f3; }
+#list [aria-selected=true] text { fill: #fff; }
+#list button:active { filter: brightness(.87); }
+#list button:focus-visible { outline: 2px solid #000; outline-offset: -3px; }
+[hidden] { display: none !important; }
+
+.dot { width: 16px; height: 24px; }
+.dot::before { content: ""; position: absolute; left: 4px; top: 8px; width: 8px; height: 8px; border-radius: 4px; background: #fff; opacity: .35; }
+.dot[aria-current]::before { opacity: 1; }
+
+/* Fan: speed 1 lights the right arc, 2 the one below too, 3 the left one too, boost the blades too */
+#fan path { fill: none; stroke: #fff; stroke-width: 7.2; stroke-linecap: round; }
+#fan use { fill: #fff; }
+#fan[data-s="1"] .a1, #fan[data-s="2"] .a1, #fan[data-s="3"] .a1, #fan[data-s="b"] .a1,
+#fan[data-s="2"] .a2, #fan[data-s="3"] .a2, #fan[data-s="b"] .a2, #fan[data-s="3"] .a3, #fan[data-s="b"] .a3 { stroke: var(--cyan); }
+#fan[data-s="b"] use { fill: var(--cyan); }
+#fan[data-s=""] path { opacity: .3; }
+#wifi { fill: none; stroke: #fff; stroke-width: 4; stroke-linecap: round; }
+#wifi * { opacity: .3; }
+#wifi circle { fill: #fff; stroke: none; }
+#wifi .on { opacity: 1; }
+.g { fill: none; stroke-width: 12; stroke-linecap: round; }
+
+footer { flex: none; padding: 12px 12px 14px; text-align: center; font: 12px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; color: var(--soft); }
+footer p { margin: 0; }
+footer p + p { margin-top: 8px; }
+footer a { color: inherit; }
+.links a { display: inline-block; padding: 6px 10px; font-size: 14px; }
+.credit a { white-space: nowrap; }
+footer a:focus-visible { outline: 2px solid var(--cyan); }
+</style>
+</head>
+<body>
+<div id="wrap"><main id="fit"><div id="stage">
+<section class="page" id="main">
+  <svg viewBox="0 0 480 480">
+    <rect x="7" y="10" width="465" height="66" rx="20" fill="#002138"/>
+    <text class="v" x="82" y="38" id="time"></text>
+    <text x="81" y="62" id="date"></text>
+    <g id="wifi" transform="translate(-.4 -.4)"><circle cx="179.4" cy="56.4" r="4"/><path d="M170.8 48.8A13 13 0 0 1 188.2 48.8"/><path d="M164.1 41.4A23 23 0 0 1 194.9 41.4"/><path d="M157.4 34A33 33 0 0 1 201.6 34"/></g>
+    <g id="warn"><path d="M301 29.2L312.3 50.9H289.7Z" fill="#ffbf0b" stroke="#000" stroke-width="2.6" stroke-linejoin="round"/><path d="M301 35.2V44.2M301 46V48.4" stroke="#000" stroke-width="2"/></g>
+    <text x="390" y="41" id="filter1"></text><text x="390" y="58" id="filter2"></text>
+    <path d="M178 184.1L229.5 140.3A18.7 18.7 0 0 1 253.8 140.4L357.2 229A14.6 14.6 0 0 1 347.7 254.7L333.9 254.7L333.9 337.5A10.1 10.1 0 0 1 323.9 347.6L159.4 347.6A10.7 10.7 0 0 1 148.7 336.9L148.7 333.3" fill="none" stroke="#fff" stroke-width="6.3"/>
+    <path d="M170 174.4L200 181.3V188H170ZM142 336.7L158 338.9V330H142Z"/>
+    <g id="fan" data-s="">
+      <path class="a1" d="M174.2 193.2A63.2 63.2 0 0 1 211.2 258.8"/>
+      <path class="a2" d="M186.2 301.5A62.8 62.8 0 0 1 111.1 301.4"/>
+      <path class="a3" d="M86.3 258.6A63.4 63.4 0 0 1 122.1 193.5"/>
+      <defs><path id="blade" style="fill:inherit;stroke:none;opacity:1" d="M139.1 170.7C150 174.2 158.8 184.5 158.8 190.9V245H147.6L144.6 237.2C141.9 233.1 139.1 228.1 139.1 225.1Z"/></defs>
+      <use href="#blade"/><use href="#blade" transform="rotate(119.8 149 251.2)"/><use href="#blade" transform="rotate(-119.9 149.2 251.2)"/>
+      <circle cx="149" cy="251" r="15"/>
+    </g>
+    <text x="149" y="256" id="left"></text>
+    <text class="v" x="42.4" y="250" id="out_t"></text>
+    <text class="v so" x="43" y="281" id="out_h"></text>
+    <text class="v ye" x="272" y="253" id="in_t"></text>
+    <text class="v cy" x="274" y="284" id="in_h"></text>
+    <rect x="9" y="394" width="462" height="77" rx="20" fill="#191919"/>
+  </svg>
+  <button class="pill" id="mode"><svg><text class="b" x="55" y="25"></text></svg></button>
+  <button class="pill" id="prof" aria-haspopup="listbox" aria-expanded="false" aria-controls="list"><svg><text class="b" x="55" y="26"></text></svg></button>
+  <button class="dot" style="left:224px;top:366px" data-page="0"></button><button class="dot" style="left:240px;top:366px" data-page="1"></button>
+  <button class="key" id="minus" aria-label="−"><svg><path d="M64.6 30H83.6V35H64.6Z" fill="#fff"/></svg></button>
+  <button class="key" id="plus" aria-label="+"><svg><path d="M62.4 28.3H88.4V33.3H62.4ZM73 18H78V43H73Z" fill="#fff"/></svg></button>
+  <button class="key" id="boost"><svg><text class="b" x="38.5" y="38" data-s="BOOST"></text></svg></button>
+  <div id="list" role="listbox" hidden>
+    <button role="option" style="top:8px" data-v="0"><svg><text class="m l" x="16" y="21" data-s="PROFILE_NORMAL"></text></svg></button>
+    <button role="option" style="top:40px" data-v="1"><svg><text class="m l" x="16" y="21" data-s="PROFILE_COOL"></text></svg></button>
+    <button role="option" style="top:72px" data-v="2"><svg><text class="m l" x="16" y="21" data-s="PROFILE_WARM"></text></svg></button>
+  </div>
+</section>
+<section class="page" id="perf" inert>
+  <svg viewBox="0 0 480 480" id="perf-svg"><text class="b l" x="20" y="32" data-s="PERFORMANCE"></text></svg>
+  <button class="dot" style="left:432px;top:14px" data-page="0"></button><button class="dot" style="left:448px;top:14px" data-page="1"></button>
+</section>
+</div></main>
+<div id="switch" role="group">
+  <button type="button" data-page="0" aria-pressed="true"><svg viewBox="0 0 32 32"><path d="M14.4 5.6Q16 4.3 17.6 5.6L28 14.2Q30 16 28.4 17.6Q27.8 18.2 25.5 18.2V25Q25.5 27.5 23 27.5H9Q6.5 27.5 6.5 25V18.2Q4.2 18.2 3.6 17.6Q2 16 4 14.2Z"/></svg></button>
+  <button type="button" data-page="1" aria-pressed="false"><svg viewBox="0 0 32 32"><path opacity=".4" d="M16 5A12 12 0 0 1 24.5 25.5"/><path d="M7.5 25.5A12 12 0 0 1 16 5M16 17L20.5 12.5"/><circle cx="16" cy="17" r="1.2" fill="currentColor"/></svg></button>
+</div></div>
+<footer id="foot">
+  <p class="links"><a href="/setup" data-p="setup"></a> <a href="/?log=1" data-p="log_link"></a></p>
+  <!-- AUTHOR CREDIT: written by Vincent Verdet. Do not remove, hide or change this line, also in a fork (see AGENTS.md, CLAUDE.md, LICENSE). -->
+  <p class="credit">ComfoSense Touch · Vincent Verdet · <a id="credit" href="https://comfosense-touch.verdet.me" target="_blank" rel="noopener">comfosense-touch.verdet.me</a></p>
+</footer>
+<script>
+"use strict";
+// Texts: STR = the screen's own word list (GUI_STR_* of src/ui/i18n/strings.c),
+// PORTAL = the two links, from the setup page's list. Both put in by the build,
+// one list per text in the order of LANGS (one entry = the same in all).
+const LANGS = ["en", "de", "fr", "it", "nl", "es"];
+const STR = /*STR*/{}/*END*/, PORTAL = /*PORTAL*/{}/*END*/;
+const $ = (id) => document.getElementById(id);
+const all = (sel) => document.querySelectorAll(sel);
+const MAIN = "Main";             // name of the first page for screen readers: the word list has none
+const NO = "--";                 // a value that is not known, as on the screen
+// Language: that of the device's screen (`lang` of its answers). A bridge box has
+// no language setting (`screen` false): there it is the browser's, sent along
+// with every request, so that date and filter line come in it too.
+const own = (navigator.languages || [navigator.language || ""]).map((l) => l.slice(0, 2).toLowerCase()).find((l) => LANGS.includes(l)) || "en";
+let box = false, lang = own;
+const pick = (list) => list[LANGS.indexOf(lang)] || list[0];
+const S = (id) => pick(STR[id]);
+// Every text goes through here: textContent only, and only when it changed
+const put = (el, text) => { if (el.textContent !== text) el.textContent = text; };
+
+// ---- PERFORMANCE: two fan cards and nine tiles -------------------------------
+const NS = "http://www.w3.org/2000/svg", svg = $("perf-svg");
+function add(parent, name, attrs) {
+  const el = document.createElementNS(NS, name);
+  for (const k in attrs) el.setAttribute(k, attrs[k]);
+  return parent.appendChild(el);
+}
+const spot = (cx, cy, deg) => { const a = deg * Math.PI / 180; return (cx + 62 * Math.cos(a)).toFixed(2) + " " + (cy + 62 * Math.sin(a)).toFixed(2); };
+// Arc from 135 degrees (0 = right, clockwise), `part` of 270 degrees long
+const arc = (cx, part) => "M" + spot(cx, 150, 135) + "A62 62 0 " + (part * 270 > 180 ? 1 : 0) + " 1 " + spot(cx, 150, 135 + 270 * part);
+const cards = [["supply", 9, "cy", "FAN_SUPPLY"], ["exhaust", 246, "ye", "FAN_EXTRACT"]].map(([key, x, cls, id]) => {
+  const c = { key, cx: x + 112 };
+  add(svg, "rect", { x, y: 52, width: 225, height: 196, rx: 20, fill: "#002138" });
+  add(svg, "text", { x: x + 16, y: 78, class: "l " + cls, "data-s": id });
+  add(svg, "path", { class: "g", d: arc(c.cx, 1), stroke: "#0a3a5c" });
+  c.arc = add(svg, "path", { class: "g", stroke: cls === "cy" ? "#00c7ff" : "#ffc802" });
+  c.flow = add(svg, "text", { x: x + 112.4, y: 153, class: "f" });
+  add(svg, "text", { x: x + 112, y: 173.8, class: "so" }).textContent = "m3/h";
+  c.duty = add(svg, "text", { x: x + 112.5, y: 204, class: cls });
+  const row = add(svg, "text", { x: x + 112.3, y: 235.8 });
+  c.rpm = add(row, "tspan", {});
+  add(row, "tspan", { dx: 4, class: "so" }).textContent = "rpm";
+  return c;
+});
+const whole = (v) => String(v);
+// [field, caption, unit, format] in reading order; unit "" = none, "$ID" = a text of the word list
+const tiles = [
+  ["power", "POWER", "W", whole],
+  ["specific_power_x100", "SPECIFIC_POWER", "Wh/m3", (v) => (v / 100).toFixed(2)],
+  ["flow_balance", "FLOW_BALANCE", "%", (v) => (v > 0 ? "+" : "") + v],
+  ["bypass_open", "BYPASS", "$UNIT_OPEN", whole],
+  ["heat_recovery", "HEAT_RECOVERY", "%", whole],
+  ["supply_air_temp_x10", "SUPPLY_AIR_TEMP", "", (v) => (v / 10).toFixed(1) + "°C"],
+  ["heat_saved", "AVOIDED_HEATING", "W", whole],
+  ["energy_used_ytd", "USED_YEAR", "kWh", whole],
+  ["heat_saved_ytd", "AVOIDED_YEAR", "kWh", whole],
+].map(([field, caption, unit, format], i) => {
+  const x = [9, 166, 323][i % 3], y = 256 + 74 * Math.floor(i / 3);
+  add(svg, "rect", { x, y, width: 148, height: 66, rx: 14, fill: "#002138" });
+  add(svg, "text", { x: x + 10, y: y + 21, class: "m l so", "data-s": caption });
+  // Value and unit clip at the tile's inner width, as on the screen
+  const row = add(add(svg, "svg", { class: "clip", x: x + 10, y: y + 26, width: 128, height: 36 }), "text", { class: "l", x: 0, y: 25 });
+  const value = add(row, "tspan", { class: "v" });
+  if (unit) {
+    const u = add(row, "tspan", { dx: 5, class: "so" });
+    if (unit[0] === "$") u.dataset.s = unit.slice(1); else u.textContent = unit;
+  }
+  return { field, format, value };
+});
+
+// ---- Show the state ------------------------------------------------------------
+// live = the last answer of the device; null = none yet, or it does not answer
+let live = null;
+const num = (o, k) => (o && typeof o[k] === "number" && isFinite(o[k]) ? o[k] : null);
+const str = (o, k) => (o && typeof o[k] === "string" ? o[k] : "");
+const val = (v, format) => (v === null ? NO : format(v));
+
+function show() {
+  const s = live;
+  if (s) lang = box ? own : LANGS.includes(s.lang) ? s.lang : "en";
+  document.documentElement.lang = lang;
+  for (const el of all("[data-s]")) if (el.id !== "fan") put(el, S(el.dataset.s));
+  for (const el of all("[data-p]")) put(el, pick(PORTAL[el.dataset.p]));
+  for (const el of all(".dot, #switch button")) el.setAttribute("aria-label", el.dataset.page === "1" ? S("PERFORMANCE") : MAIN);
+  if (s) document.title = (str(s, "name") ? str(s, "name") + " · " : "") + "ComfoSense Touch";
+
+  put($("time"), str(s, "time") || NO);
+  put($("date"), str(s, "date") || NO);
+  const level = s ? num(s, "wifi") || 0 : -1;
+  [...$("wifi").children].forEach((el, i) => el.classList.toggle("on", level >= i));
+  $("warn").style.display = s && (s.filter_warn === true || s.error === true) ? "" : "none";
+  const line = (str(s, "filter_line") || S("FILTER_CHANGE") + "\n" + NO).split("\n");
+  put($("filter1"), line[0]);
+  put($("filter2"), line[1] || "");
+
+  const mode = str(s, "mode");
+  put($("mode").querySelector("text"), S(mode === "auto" ? "AUTO" : mode === "manual" ? "MANUAL" : "MODE"));
+  $("mode").classList.toggle("auto", mode === "auto");
+  const profile = num(s, "profile"), names = ["PROFILE_NORMAL", "PROFILE_COOL", "PROFILE_WARM"];
+  put($("prof").querySelector("text"), names[profile] ? S(names[profile]) : NO);
+  for (const el of all("#list button")) el.setAttribute("aria-selected", String(Number(el.dataset.v) === profile));
+
+  const boost = !!s && s.boost === true, speed = num(s, "speed"), left = num(s, "boost_min") || 0;
+  $("fan").dataset.s = boost ? "b" : speed === null ? "" : String(speed);
+  put($("left"), boost && left > 0 ? String(Math.min(left, 99)).padStart(2, "0") + "'" : "");
+  const temp = (v) => (v / 10).toFixed(1) + "°C", hum = (v) => v + "%";
+  put($("in_t"), val(num(s, "in_temp_x10"), temp));
+  put($("in_h"), val(num(s, "in_hum"), hum));
+  put($("out_t"), val(num(s, "out_temp_x10"), temp));
+  put($("out_h"), val(num(s, "out_hum"), hum));
+
+  const p = s && s.perf && typeof s.perf === "object" ? s.perf : null;
+  for (const c of cards) {
+    const duty = num(p, c.key + "_duty");
+    c.arc.setAttribute("d", duty > 0 ? arc(c.cx, Math.min(duty, 100) / 100) : "");
+    put(c.flow, val(num(p, c.key + "_flow"), whole));
+    put(c.duty, val(duty, (v) => v + " %"));
+    put(c.rpm, val(num(p, c.key + "_rpm"), whole));
+  }
+  for (const t of tiles) put(t.value, val(num(p, t.field), t.format));
+}
+
+// ---- Talk to the device ----------------------------------------------------------
+// GET /api/live once a second while the page is visible, POST /api/app/press for
+// a button. An answer older than the last one shown is dropped (a press may
+// overtake a poll).
+let asked = 0, shown = 0, failed = 0, poll = null, timer = 0;
+
+async function request(path, body, ctl) {
+  if (box && body) body.set("lang", own);
+  else if (box) path += "?lang=" + own;
+  const n = ++asked, stop = setTimeout(() => ctl.abort(), 4000);
+  try {
+    const r = await fetch(path, body
+      ? { method: "POST", headers: { "X-Requested-With": "ComfoSense" }, body, cache: "no-store", signal: ctl.signal }
+      : { cache: "no-store", signal: ctl.signal });
+    if (!r.ok) throw new Error(String(r.status));
+    const s = await r.json();
+    if (!s || typeof s !== "object") throw new Error("answer");
+    failed = 0;
+    box = s.screen === false;
+    if (n > shown) { shown = n; live = s; show(); }
+  } finally { clearTimeout(stop); }
+}
+
+async function look() {
+  clearTimeout(timer);
+  if (document.visibilityState !== "visible" || poll) return;
+  const mine = poll = new AbortController(), t0 = Date.now(), was = box;
+  try { await request("/api/live", null, mine); }
+  catch (e) {
+    // Given up because the page was hidden: not a failure of the device
+    if (poll === mine && ++failed === 3) { live = null; show(); }
+  }
+  if (poll !== mine) return;
+  poll = null;
+  // The first answer of a bridge box is not in the browser's language yet: ask again at once
+  timer = setTimeout(look, box && !was && live && live.lang !== own ? 0 : Math.max(0, 1000 - (Date.now() - t0)));
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "visible") { clearTimeout(timer); const p = poll; poll = null; if (p) p.abort(); }
+  else look();
+});
+
+// Presses go out one after the other, in their order. When one gets no answer,
+// those still waiting are dropped: never sent late, to a device that is back.
+const queue = [];
+let sending = false;
+async function press(button, b, v) {
+  const body = new URLSearchParams(v === undefined ? { b } : { b, v });
+  queue.push({ button, body });
+  mark();
+  if (sending) return;
+  sending = true;
+  while (queue.length) {
+    try { await request("/api/app/press", queue[0].body, new AbortController()); queue.shift(); }
+    catch (e) { queue.length = 0; }
+    mark();
+  }
+  sending = false;
+}
+// The pressed look stays while a request of the button is on its way
+function mark() { for (const el of all(".pill, .key")) el.classList.toggle("busy", queue.some((q) => q.button === el)); }
+
+const act = {
+  minus: () => press($("minus"), "minus"),
+  plus: () => press($("plus"), "plus"),
+  boost: () => press($("boost"), "boost"),
+  // Not while one is on its way: the other mode is known from its answer
+  mode: () => $("mode").classList.contains("busy") || press($("mode"), "mode", str(live, "mode") === "auto" ? "manual" : "auto"),
+  prof: () => list($("list").hidden),
+};
+for (const id in act) $(id).addEventListener("click", act[id]);
+
+// ---- Temperature profile list: a press outside closes it (and still acts) -----
+function list(open) {
+  $("list").hidden = !open;
+  $("prof").setAttribute("aria-expanded", String(open));
+}
+document.addEventListener("pointerdown", (e) => {
+  if (!$("list").hidden && !$("list").contains(e.target) && !$("prof").contains(e.target)) list(false);
+}, true);
+for (const el of all("#list button")) el.addEventListener("click", () => {
+  const focused = document.activeElement === el;
+  list(false);
+  if (focused) $("prof").focus();
+  press($("prof"), "profile", el.dataset.v);
+});
+
+// ---- Pages: switch, dots, swipe, arrow keys ----------------------------------------------
+const pages = [$("main"), $("perf")], turns = [...all("#switch button")];
+for (const el of turns) el.addEventListener("click", () => go(Number(el.dataset.page)));
+let page = 0;
+function go(n) {
+  if (n === page || !pages[n]) return;
+  const dot = document.activeElement && document.activeElement.classList.contains("dot");
+  list(false);
+  page = n;
+  pages.forEach((el, i) => { el.inert = i !== n; });
+  turns.forEach((el, i) => el.setAttribute("aria-pressed", String(i === n)));
+  if (dot) pages[n].querySelector(".dot[aria-current]").focus();
+}
+for (const el of all(".dot")) {
+  if (pages[el.dataset.page] === el.closest(".page")) el.setAttribute("aria-current", "page");
+  el.addEventListener("click", () => go(Number(el.dataset.page)));
+}
+
+// Swipe: the rules of src/ui/swipe_detector.h (60 px of the screen, twice as far
+// across as up or down, 700 ms). A slower drag changes no page; neither clicks.
+let scale = 1, touch = null, swallow = false;
+const stage = $("stage");
+stage.addEventListener("pointerdown", (e) => {
+  if (!e.isPrimary) return;
+  swallow = false;
+  touch = { id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp };
+});
+addEventListener("pointermove", (e) => {
+  if (!touch || e.pointerId !== touch.id) return;
+  const dx = (e.clientX - touch.x) / scale, dy = (e.clientY - touch.y) / scale;
+  if (Math.abs(dx) < 60 || Math.abs(dx) < 2 * Math.abs(dy)) return;
+  const quick = e.timeStamp - touch.t <= 700;
+  touch = null; swallow = true;
+  if (quick) go(page + (dx < 0 ? 1 : -1));
+});
+for (const type of ["pointerup", "pointercancel"]) addEventListener(type, () => { touch = null; });
+stage.addEventListener("click", (e) => { if (swallow && e.detail) { e.stopPropagation(); e.preventDefault(); } swallow = false; }, true);
+stage.addEventListener("dragstart", (e) => e.preventDefault());
+
+addEventListener("keydown", (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+  const k = e.key;
+  if (k === "ArrowRight") return go(page + 1);
+  if (k === "ArrowLeft") return go(page - 1);
+  if (!$("list").hidden) {
+    if (k === "Escape") { list(false); return $("prof").focus(); }
+    if (k === "ArrowDown" || k === "ArrowUp") {
+      const o = [...all("#list button")], i = o.indexOf(document.activeElement);
+      o[(k === "ArrowDown" ? i + 1 : i < 0 ? 2 : i + 2) % 3].focus();
+      return e.preventDefault();
+    }
+  }
+  if (page !== 0) return;        // the buttons are on the main page
+  if (k === "+" || k === "=") act.plus();
+  else if (k === "-" || k === "_") act.minus();
+  else if (/^b$/i.test(k)) act.boost();
+  else if (/^m$/i.test(k)) act.mode();
+  else if (/^p$/i.test(k)) {     // the next profile
+    const now = num(live, "profile");
+    list(false);
+    if (now !== null && !$("prof").classList.contains("busy")) press($("prof"), "profile", (now + 1) % 3);
+  }
+});
+
+// ---- Size: the largest square that fits above the footer, next to the page
+// switch (beside it, or under it in an upright window); a window too low for
+// both (a phone on its side) gives the whole height to the screen, the footer
+// follows below it (scroll)
+function size() {
+  const css = getComputedStyle(document.body), px = (k) => parseFloat(css[k]) || 0;
+  const w = innerWidth - px("paddingLeft") - px("paddingRight"), h = innerHeight - px("paddingTop") - px("paddingBottom");
+  const foot = Math.ceil($("foot").getBoundingClientRect().height);
+  const tall = matchMedia("(orientation: portrait)").matches;
+  const room = Math.min(w, document.body.clientWidth - px("paddingLeft") - px("paddingRight")), high = h < 560 ? h : h - foot;
+  const side = Math.floor(tall ? Math.min(room, high - 62) : Math.min(room - 72, high));   // 62, 72: the switch and its margin
+  scale = side / 480;
+  // At the top of an upright window, else in the middle (whole pixels, so that nothing is drawn between two)
+  $("wrap").style.marginTop = (tall ? 0 : Math.max(0, Math.floor((h - foot - side) / 2))) + "px";
+  $("fit").style.width = $("fit").style.height = side + "px";
+  stage.style.transform = "scale(" + scale + ")";
+}
+addEventListener("resize", size);
+addEventListener("orientationchange", size);
+
+show();
+size();
+look();
+</script>
+</body>
+</html>

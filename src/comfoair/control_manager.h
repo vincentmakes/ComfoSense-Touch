@@ -24,6 +24,7 @@ public:
     void decreaseFanSpeed();
     void activateBoost();  // Activate or extend boost by 20 minutes
     void toggleMode();     // AUTO / MANUAL button: switch the unit to the other mode
+    void setMode(bool to_manual);  // switch the unit to this mode (toggleMode(), web app)
     void setTempProfile(uint8_t profile); // 0 = normal, 1 = cool, 2 = warm (order of the profile button)
     
     // CAN feedback handlers (called when CAN messages received)
@@ -42,6 +43,12 @@ public:
     uint8_t getCurrentFanSpeed() { return current_fan_speed; }
     bool isBoostActive() { return boost_timer_active; }
     bool isManualMode() { return manual_mode; }
+    // What the mode button shows: MODE (nothing reported or pressed yet), AUTO or MANUAL
+    enum ShownMode { SHOWN_MODE_UNKNOWN, SHOWN_MODE_AUTO, SHOWN_MODE_MANUAL };
+    ShownMode getShownMode() const {
+        if (!mode_shown) return SHOWN_MODE_UNKNOWN;
+        return manual_mode ? SHOWN_MODE_MANUAL : SHOWN_MODE_AUTO;
+    }
     uint8_t getCurrentTempProfile() { return current_temp_profile; }
     int getRemainingBoostMinutes();  // Returns minutes remaining in boost
     

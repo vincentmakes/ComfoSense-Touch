@@ -2,6 +2,7 @@
 #define FAN_DATA_H
 
 #include <Arduino.h>
+#include "../ui/fan_data_view.h"  // GUI_FanData_t
 
 namespace comfoair {
 
@@ -26,6 +27,11 @@ public:
     void forgetRemoteValues();
 
     void loop();
+
+    // Every value known now and the derived figures, as the performance
+    // screen shows them; also without a display (web app). Nothing reported:
+    // out->valid is 0.
+    void snapshot(GUI_FanData_t* out) const;
 
 private:
     enum Field {

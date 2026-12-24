@@ -263,6 +263,98 @@ void comfoair::portalApplySettings(const comfoair::PortalApply& a) {
 }
 
 // ============================================================================
+// WEB APP (/app, bridge only) - what its page shows, and its presses. Called
+// from the web server's handlers (loop() context). With or without a display:
+// nothing here touches LVGL, ControlManager's GUI calls check hasDisplay().
+// ============================================================================
+static int appShownMode() {
+  switch (controlMgr->getShownMode()) {
+    case comfoair::ControlManager::SHOWN_MODE_AUTO: return comfoair::APP_MODE_AUTO;
+    case comfoair::ControlManager::SHOWN_MODE_MANUAL: return comfoair::APP_MODE_MANUAL;
+    default: return comfoair::APP_MODE_UNKNOWN;
+  }
+}
+
+void comfoair::appFillLive(comfoair::AppLive& out, const char* lang_code) {
+  static char filter_line[comfoair::APP_FILTER_LINE_LEN];
+  static char clock_text[8];
+  static char date_text[comfoair::APP_DATE_LEN];
+  filter_line[0] = clock_text[0] = date_text[0] = '\0';
+
+  GUI_Lang lang = GUI_get_lang();
+  if (lang_code) {
+    // GUI_lang_from_code() answers English for an unknown code
+    GUI_Lang wanted = GUI_lang_from_code(lang_code);
+    if (strcmp(lang_code, GUI_lang_code(wanted)) == 0) lang = wanted;
+  }
+
+  out.fw = FIRMWARE_VERSION;
+  out.name = comfoair::config().dev_name;
+  out.lang = GUI_lang_code(lang);
+
+  if (controlMgr) {
+    out.speed = controlMgr->getCurrentFanSpeed();
+    out.boost = controlMgr->isBoostActive();
+    out.boost_min = controlMgr->getRemainingBoostMinutes();
+    out.mode = appShownMode();
+    // Not reported yet (255): normal, as the screen's button shows it
+    uint8_t profile = controlMgr->getCurrentTempProfile();
+    out.profile = profile <= 2 ? profile : 0;
+  }
+
+  if (comfo) {
+    comfoair::LiveState& s = comfo->liveState();
+    out.has_in_temp = s.hasInTemp();
+    out.in_temp = s.inTemp();
+    out.has_in_hum = s.hasInHum();
+    out.in_hum = s.inHum();
+    out.has_out_temp = s.hasOutTemp();
+    out.out_temp = s.outTemp();
+    out.has_out_hum = s.hasOutHum();
+    out.out_hum = s.outHum();
+    out.has_filter_days = s.hasFilterDays();
+    out.filter_days = s.filterDays();
+    out.error = s.anyError(millis());
+    out.unit = s.unitHeard(millis());
+  }
+  if (out.has_filter_days) {
+    GUI_format_filter_line_lang(lang, filter_line, sizeof(filter_line), out.filter_days);
+  }
+  out.filter_threshold = comfoair::config().filter_warn_days;   // as FilterDataManager
+  out.filter_line = filter_line;
+
+  struct tm now;
+  if (timeMgr && timeMgr->shownTime(&now)) {
+    comfoair::TimeManager::clockText(now, clock_text, sizeof(clock_text));
+    GUI_format_date_lang(lang, date_text, sizeof(date_text), now.tm_mday, now.tm_mon + 1,
+                         now.tm_year + 1900);
+  }
+  out.time = clock_text;
+  out.date = date_text;
+
+  int level = wifi ? wifi->iconLevel() : 0;
+  out.wifi = level > 0 ? level : 0;   // -1 = not connected
+  out.screen = hasDisplay();
+  if (fanData) fanData->snapshot(&out.perf);
+}
+
+// The functions the touch events call. None of them waits, except in the CAN
+// driver: twai_transmit() blocks at most 5 ms per frame, and only while its
+// 32-frame queue is full (twai_wrapper.h), as for a touch or MQTT command.
+void comfoair::appPress(const comfoair::AppPress& p) {
+  if (!controlMgr) return;
+  switch (p.button) {
+    case comfoair::APP_MINUS: control_manager_decrease_fan_speed(); break;
+    case comfoair::APP_PLUS: control_manager_increase_fan_speed(); break;
+    case comfoair::APP_BOOST: control_manager_activate_boost(); break;
+    case comfoair::APP_PROFILE: control_manager_set_temp_profile((uint8_t)p.value); break;
+    case comfoair::APP_MODE:
+      if (comfoair::appModeToggleNeeded(appShownMode(), p.value)) controlMgr->setMode(p.value != 0);
+      break;
+  }
+}
+
+// ============================================================================
 // PAGE SHOWN (GUI_Navigation.c, from GUI_process_navigation() in loop()).
 // Remote client: the 12 performance topics are only subscribed while the
 // PERFORMANCE page is shown. The hook only notes the page; loop() switches

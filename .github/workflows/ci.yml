@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   host-test:
-    name: Host tests (fan speed arbiter, mode command, swipe, fan stats, fan data, Wi-Fi signal, night window, screen texts, MQTT feed guard, state cache, device config, MQTT topics, net policy, time source, setup portal, update image, presence)
+    name: Host tests (fan speed arbiter, mode command, swipe, fan stats, fan data, Wi-Fi signal, night window, screen texts, MQTT feed guard, state cache, device config, MQTT topics, net policy, time source, setup portal, update image, presence, live state, web app)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -62,6 +62,10 @@ jobs:
           ./update_image_test
           g++ -std=c++11 -Wall -Wextra -Werror -o presence_test test/host/presence_test.cpp
           ./presence_test
+          g++ -std=c++11 -Wall -Wextra -Werror -o live_state_test test/host/live_state_test.cpp
+          ./live_state_test
+          g++ -std=c++11 -Wall -Wextra -Werror -o app_logic_test test/host/app_logic_test.cpp
+          ./app_logic_test
 
   repo-checks:
     name: Repository checks

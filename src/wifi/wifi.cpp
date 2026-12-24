@@ -547,13 +547,14 @@ namespace comfoair {
 
   // loop() context only (LVGL)
   void WiFi::updateWiFiIcon() {
-    // CRITICAL: Only update display if it exists (prevents crash on headless boards)
+    // Dot and 0-3 arcs lit from the RSSI, all dim while not connected
+    signal_level = wifiIconLevel(connected, connected ? ::WiFi.RSSI() : 0, signal_level);
+
+    // CRITICAL: Only update display if it exists (prevents crash on headless
+    // boards; the web app reads the level there, iconLevel())
     if (!hasDisplay()) {
       return;
     }
-
-    // Dot and 0-3 arcs lit from the RSSI, all dim while not connected
-    signal_level = wifiIconLevel(connected, connected ? ::WiFi.RSSI() : 0, signal_level);
     if (GUI_set_wifi_level(signal_level)) {
       GUI_request_display_refresh();
     }

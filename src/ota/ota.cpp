@@ -130,6 +130,7 @@ input[type=file]::file-selector-button { min-height: 36px; margin-right: 10px; p
   <section>
     <h2 id="fw-h">Firmware Update</h2>
     <a class="btn" href="/setup#sec-fw">Update with one press (setup page)</a>
+    <a class="btn" id="app" href="/app" hidden>Web app</a>
     <form method="POST" action="#" enctype="multipart/form-data" id="upload_form">
       <input type="file" name="update" aria-labelledby="fw-h">
       <div class="links"><button type="submit">Update Firmware</button></div>
@@ -210,6 +211,7 @@ fetch('/api/state', {cache: 'no-store'}).then(function (r) { return r.json(); })
   var c = s.c || {}, parts = [c.mode === 'client' ? 'Remote client' : 'Bridge'];
   if (c.name) parts.push(c.name);
   if (s.host) parts.push(s.host);
+  $('app').hidden = c.mode !== 'bridge';   // only a bridge serves /app
   $('who').textContent = parts.join(' \u00b7 ');
   if (c.name) document.title = c.name + ' - ' + document.title;
 }).catch(function () {});

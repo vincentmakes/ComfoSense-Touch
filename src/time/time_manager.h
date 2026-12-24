@@ -28,6 +28,11 @@ public:
     // Where the clock comes from now (NETWORK screen); NONE = not set
     timesrc::Source source();
 
+    // Local time as the screen shows it; false (out untouched) while the
+    // source is NONE. clockText(): "14:32", as on the screen.
+    bool shownTime(struct tm* out);
+    static void clockText(const struct tm& timeinfo, char* buf, size_t size);
+
     // config().tz changed (setup portal): new TZ at once, clock and date
     // redrawn on the next loop(). loop() context only.
     void applyTimeZone();

@@ -2,6 +2,7 @@
 #include <WiFi.h>
 #include <WebServer.h>
 #include "portal_page.h"
+#include "app_page.h"
 #include "../wifi/wifi.h"
 #include "../mqtt/mqtt.h"
 #include "../mqtt/presence_service.h"
@@ -29,6 +30,7 @@ static const unsigned long DNS_RETRY_MS = 5000;
 // the main task). Enough for 20 networks with 32-byte names that are all
 // escaped to 6 bytes per byte.
 static char json_buf[4608];
+static_assert(sizeof(json_buf) >= APP_LIVE_JSON_CAP, "GET /api/live fits in the JSON buffer");
 
 static const char* COLLECTED_HEADERS[] = { "Host", "X-Requested-With" };
 
@@ -72,6 +74,21 @@ void Portal::setup(WebServer& server) {
   server.on("/api/restart", HTTP_POST, [this]() { handleRestart(); });
   server.on("/api/erase", HTTP_POST, [this]() { handleErase(); });
   server.on("/api/devices", HTTP_GET, [this]() { handleDevices(); });
+  if (!clientMode()) {
+    // Web app: on the bridge only (a remote client answers 404)
+    server.on("/app", HTTP_GET, [this]() { handleApp(); });
+    server.on("/api/live", HTTP_GET, [this]() { handleAppLive(); });
+    server.on("/api/app/press", HTTP_POST, [this]() { handleAppPress(); });
+    // Fonts, icons, manifest: public bytes, no Host check (a phone fetches
+    // the home-screen icon on its own). The path holds a hash of the bytes.
+    for (size_t i = 0; i < APP_ASSET_COUNT; i++) {
+      const AppAsset* a = &APP_ASSETS[i];
+      server.on(a->path, HTTP_GET, [this, a]() {
+        server_->sendHeader("Cache-Control", "public, max-age=31536000, immutable");
+        server_->send_P(200, a->type, (PGM_P)a->data, a->len);
+      });
+    }
+  }
   server.onNotFound([this]() { handleNotFound(); });
 }
 
@@ -120,7 +137,7 @@ bool Portal::captiveRedirect() {
   ipText(server_->client().localIP(), addr, sizeof(addr));
   bool on_ap = ap[0] && strcmp(addr, ap) == 0;
   const char* target = portalRedirect(server_->uri().c_str(), host_ok, portal_open,
-                                      on_ap, server_->hasArg("log"));
+                                      on_ap, server_->hasArg("log"), !clientMode());
   if (!target) return false;
   if (!addr[0]) return false;
   char url[48];
@@ -467,6 +484,53 @@ void Portal::handleDevices() {
     w.beginObject().key("self").beginObject().endObject().key("others").beginArray().endArray().endObject();
   }
   sendJson(200, w);
+}
+
+// ---------------------------------------------------------------------------
+// Web app (bridge only)
+// ---------------------------------------------------------------------------
+
+void Portal::handleApp() {
+  if (captiveRedirect()) return;
+  server_->sendHeader("Content-Encoding", "gzip");
+  server_->sendHeader("Cache-Control", "no-store");
+  server_->send_P(200, "text/html; charset=utf-8", (PGM_P)APP_PAGE_GZ, APP_PAGE_GZ_LEN);
+}
+
+void Portal::sendLive(const char* lang_code) {
+  AppLive live;
+  memset(&live, 0, sizeof(live));
+  appFillLive(live, lang_code);
+  JsonWriter w(json_buf, sizeof(json_buf));
+  writeLiveJson(w, live);
+  sendJson(200, w);
+}
+
+// Asked for every few seconds by an open page: not logged
+void Portal::handleAppLive() {
+  if (!allow(false)) return;
+  sendLive(server_->arg("lang").c_str());
+}
+
+void Portal::handleAppPress() {
+  if (!allow(true)) return;
+  String b = server_->arg("b");
+  String v = server_->arg("v");
+  // Not sent, or with a NUL byte in it (would be cut short): missing
+  bool has_b = server_->hasArg("b") && b.length() == strlen(b.c_str());
+  bool has_v = server_->hasArg("v") && v.length() == strlen(v.c_str());
+  AppPress p;
+  if (!parseAppPress(has_b ? b.c_str() : NULL, has_v ? v.c_str() : NULL, &p)) {
+    JsonWriter w(json_buf, sizeof(json_buf));
+    w.beginObject().flag("ok", false).endObject();
+    sendJson(400, w);
+    return;
+  }
+  // (parsed: b is one of the five names, v of these two a known value)
+  bool with_value = p.button == APP_MODE || p.button == APP_PROFILE;
+  Serial.printf("Web app: %s%s%s\n", b.c_str(), with_value ? " " : "", with_value ? v.c_str() : "");
+  appPress(p);
+  sendLive(server_->arg("lang").c_str());   // not sent: "", the device's language
 }
 
 void Portal::restartSoon(bool erase) {

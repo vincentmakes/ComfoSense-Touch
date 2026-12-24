@@ -157,7 +157,12 @@ void ControlManager::endBoost(bool may_return_to_schedule) {
 // returns to its schedule). Before the unit has reported its mode the button
 // shows MODE and a press asks for auto.
 void ControlManager::toggleMode() {
-    bool to_auto = manual_mode || !mode_shown;
+    setMode(!(manual_mode || !mode_shown));
+}
+
+// The mode by name, whatever the button shows
+void ControlManager::setMode(bool to_manual) {
+    bool to_auto = !to_manual;
 
     if (to_auto) {
         Serial.println("ControlManager: Mode button - switching to AUTO");
