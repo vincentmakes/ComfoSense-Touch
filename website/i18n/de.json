@@ -183,7 +183,7 @@
   "faq.4.q": "Kann die ComfoSense C angeschlossen bleiben?",
   "faq.4.a": "Ja. Beide können gleichzeitig am Bus sein. Eine Änderung am Lüftungsgerät, durch seinen Zeitplan oder an einer ComfoSense C wird nie durch ein Echo aus Home Assistant überschrieben.",
   "faq.5.q": "Ist Home Assistant nötig?",
-  "faq.5.a": "Nein. Wer Home Assistant nicht nutzt, bekommt ein besseres Display als die ComfoSense, mit der genauen Anzahl der Tage bis zum Filterwechsel.",
+  "faq.5.a": "Nein. Wer Home Assistant nicht nutzt, bekommt ein besseres Display als die ComfoSense, mit der genauen Anzahl der Tage bis zum Filterwechsel. Seit Version 2.2.0 zeigt die Bridge die Seiten HAUPTSEITE und LEISTUNG auch als Webseite, für ein Handy oder einen Computer im Heimnetz.",
   "faq.6.q": "Funktioniert es ohne WLAN?",
   "faq.6.a": "Ja. Das Gerät startet und arbeitet ohne WLAN. Bei ausgeschaltetem WLAN kommt die Uhrzeit vom Lüftungsgerät.",
   "faq.7.q": "Was braucht man für den Nachbau?",

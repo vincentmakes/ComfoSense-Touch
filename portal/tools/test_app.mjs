@@ -69,6 +69,7 @@ async function open(o = {}) {
   await device("/__test/scenario", Object.assign({ name: o.name || "box" }, o.opts));
   const ctx = await browser.newContext({ viewport: o.viewport || { width: 480, height: 720 }, locale: o.locale || "en-GB",
                                          hasTouch: !!o.touch, reducedMotion: "reduce" });
+  if (o.init) await ctx.addInitScript(o.init);
   if (o.languages) await ctx.addInitScript((l) => Object.defineProperty(navigator, "languages", { get: () => l }), o.languages);
   const page = await ctx.newPage();
   const problems = [];
@@ -83,7 +84,7 @@ async function open(o = {}) {
 const text = (page, id) => page.evaluate((i) => document.getElementById(i).textContent, id);
 const fan = (page) => page.evaluate(() => document.getElementById("fan").dataset.s);
 const busy = (page) => page.waitForFunction(() => !document.querySelector(".busy"));
-const shownPage = (page) => page.evaluate(() => [...document.querySelectorAll(".page")].filter((p) => !p.inert).map((p) => p.id).join());
+const shownPage = (page) => page.evaluate(() => [...document.querySelectorAll(".page")].filter((p) => !p.hasAttribute("inert")).map((p) => p.id).join());
 // The PERFORMANCE page as text, row by row
 const perf = (page) => page.evaluate(() => ({
   cards: cards.map((c) => [c.flow, c.duty, c.rpm].map((e) => e.textContent).join(" | ")),
@@ -179,12 +180,10 @@ test("keys, ignored with Ctrl / Meta / Alt and on the other page", async () => {
   eq((await pressed()).join(" "), all, "nothing more");
 });
 
-test("pages: dots, arrow keys, no page past the ends", async () => {
+test("pages: arrow keys, no page past the ends, no page dots", async () => {
   const page = await open();
   eq(await shownPage(page), "main", "start");
-  await page.click("#main .dot[data-page='1']"); eq(await shownPage(page), "perf", "dot 2");
-  eq(await page.locator("#perf .dot[aria-current]").getAttribute("data-page"), "1", "lit dot");
-  await page.click("#perf .dot[data-page='0']"); eq(await shownPage(page), "main", "dot 1");
+  eq(await page.locator(".page [data-page]").count(), 0, "no page buttons inside the square");
   await page.keyboard.press("ArrowLeft"); eq(await shownPage(page), "main", "nothing to the left");
   await page.keyboard.press("ArrowRight"); eq(await shownPage(page), "perf", "right");
   await page.keyboard.press("ArrowRight"); eq(await shownPage(page), "perf", "nothing to the right");
@@ -192,7 +191,20 @@ test("pages: dots, arrow keys, no page past the ends", async () => {
   await page.keyboard.press("ArrowLeft"); eq(await shownPage(page), "main", "left");
 });
 
-test("page switch: both ways, follows dot, key and swipe", async () => {
+test("a browser without inert: the page not shown has the attribute, is not visible and not in the tab order", async () => {
+  const page = await open({ init: () => { delete HTMLElement.prototype.inert; } });
+  eq(await page.evaluate(() => "inert" in document.body), false, "the property is gone");
+  const state = () => page.evaluate(() => [...document.querySelectorAll(".page")].map((p) => p.id + " " + p.hasAttribute("inert") + " " + getComputedStyle(p).visibility).join(", "));
+  const start = "main false visible, perf true hidden", other = "main true hidden, perf false visible";
+  eq(await state(), start, "start");
+  await page.click("#switch [data-page='1']"); eq(await state(), other, "PERFORMANCE");
+  eq(await page.locator("#plus").isVisible(), false, "main's buttons"); eq(await page.locator("#perf-svg").isVisible(), true, "performance drawn");
+  await page.evaluate(() => { document.activeElement.blur(); getSelection().removeAllRanges(); });
+  for (let i = 0; i < 6; i++) { await page.keyboard.press("Tab"); eq(await page.evaluate(() => !!document.activeElement.closest("#main")), false, "Tab " + i); }
+  await page.click("#switch [data-page='0']"); eq(await state(), start, "MAIN");
+});
+
+test("page switch: both ways, follows key and swipe", async () => {
   const page = await open();
   const state = () => page.evaluate(() => [...document.querySelectorAll("#switch button")].map((b) => b.getAttribute("aria-pressed")).join());
   const is = async (n, how) => { eq(await shownPage(page), ["main", "perf"][n], how); eq(await state(), ["true,false", "false,true"][n], how + ": switch"); };
@@ -202,7 +214,7 @@ test("page switch: both ways, follows dot, key and swipe", async () => {
   eq(await page.locator("#list").isVisible(), false, "the open list is closed");
   await page.click("#switch [data-page='1']"); await is(1, "gauge again");
   await page.click("#switch [data-page='0']"); await is(0, "house");
-  await page.click("#main .dot[data-page='1']"); await is(1, "dot");
+  await page.keyboard.press("ArrowRight"); await is(1, "key to the right");
   await page.keyboard.press("ArrowLeft"); await is(0, "key");
   const y = (await page.locator("#fit").boundingBox()).y + 200;
   await page.mouse.move(400, y); await page.mouse.down(); await page.mouse.move(300, y); await page.mouse.move(200, y); await page.mouse.up(); await is(1, "swipe");
@@ -479,7 +491,7 @@ test("a remote client has none of it; Host and header rules; bad presses", async
   eq((await (await fetch(BASE + "/api/live?lang=xx")).json()).lang, "de", "unknown lang: the device's");
 });
 
-// The firmware's renders show the warning icon and four dots (the app has two pages): not counted
+// The firmware's renders show the warning icon and four page dots. The app has no dots: their place is not counted
 if (SHOTS) test("screenshots and their distance from the firmware's renders", async () => {
   const page = await open({ name: "home", opts: { live: { error: true } } });
   for (const [name, lang] of LANGS.flatMap((l) => [["main", l], ["performance", l]])) {
@@ -501,7 +513,7 @@ if (SHOTS) test("screenshots and their distance from the firmware's renders", as
       }
       return { mean: sum / 3 / 480 / 480, far: far / 480 / 480 * 100 };
     }, [shot.toString("base64"), ref.toString("base64"), name === "main" ? [205, 368, 275, 388] : [398, 16, 466, 36]]);
-    console.log(`      ${name}-${lang}: mean difference ${d.mean.toFixed(2)} of 255, ${d.far.toFixed(2)} % of the pixels differ by more than 64`);
+    console.log(`      ${name}-${lang}: mean difference ${d.mean.toFixed(2)} of 255, ${d.far.toFixed(2)} % of the pixels differ by more than 64 (without the place of the page dots, which only the firmware has)`);
     ok(d.mean < 6, `${name}-${lang}: far from the firmware's render`);
   }
 });

@@ -217,6 +217,7 @@ input[type=file]::file-selector-button { min-height: 36px; margin-right: 10px; p
     <p class="hint" id="name-hint" data-t="name_hint"></p>
     <p class="err" id="name-err" data-t="err_name" hidden></p>
     <div class="links" style="margin-top:14px">
+      <a class="btn" href="/app" id="app-link" data-t="app_link" hidden></a>
       <a class="btn" href="/?log=1" id="log-link" data-t="log_link"></a>
       <button type="button" id="restart" data-t="restart"></button>
       <button type="button" class="danger" id="erase" data-t="erase"></button>
@@ -355,6 +356,7 @@ function load() {
   $("wifi-pass-saved").hidden = !c.wifi_pass_set; $("mqtt-pass-saved").hidden = !c.mqtt_pass_set;
   // The bridge box has no screen: always a bridge, Wi-Fi cannot be switched off from here
   $("sec-mode").hidden = !dev.screen; $("sec-screen").hidden = !dev.screen; $("wifi-on-line").hidden = !dev.screen;
+  $("app-link").hidden = c.mode !== "bridge";   // only a bridge serves /app
   check(null);
   renderStatus(); renderNets(); sync();
 }

@@ -45,11 +45,11 @@ for path in sorted(glob.glob("docs/haconfig/*.yaml")):
 sys.exit(bad)
 PY
 
-# 4. The setup page's header must be the build of portal/web/
+# 4. The headers of the setup page and the web app must be the build of portal/web/ and portal/app/
 if python3 scripts/portal/build.py --check; then
-  echo "OK  src/portal/portal_page.h is the build of portal/web/"
+  echo "OK  src/portal/portal_page.h is the build of portal/web/, src/portal/app_page.h of portal/app/"
 else
-  echo "::error file=src/portal/portal_page.h::out of date - run python3 scripts/portal/build.py and commit it"
+  echo "::error file=src/portal/portal_page.h::src/portal/portal_page.h or src/portal/app_page.h is out of date - run python3 scripts/portal/build.py and commit it"
   fail=1
 fi
 
@@ -102,8 +102,8 @@ fi
 if [ $credit -eq 0 ]; then echo "OK  author credit (LICENSE, README.md, docs/index.md, CLAUDE.md, AGENTS.md)"; else fail=1; fi
 
 # 7. Credit line of the device's own pages: the author's name stays on the
-#    setup page and the web log page (CLAUDE.md, "Author and credit (never remove)")
-for f in portal/web/index.html src/ota/ota.cpp; do
+#    setup page, the web app and the web log page (CLAUDE.md, "Author and credit (never remove)")
+for f in portal/web/index.html portal/app/index.html src/ota/ota.cpp; do
   if grep -q "Vincent Verdet" "$f"; then
     echo "OK  credit line in $f"
   else

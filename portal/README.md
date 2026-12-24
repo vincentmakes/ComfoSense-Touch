@@ -122,11 +122,15 @@ What the page does:
   error).
 - Restart: "The device restarts", after 8 s the state is asked every 2 s and
   the page reloads when the device answers.
-- "Web log and firmware update" goes to `/`, the device's existing page.
+- "Web log and firmware update" goes to `/?log=1`, the device's existing page.
+- "Web app" (`app_link`), before it: goes to `/app`, shown only when `c.mode` is
+  `bridge` (a remote client has no web app). The web log page has the same
+  link, with the same rule.
 - At the very bottom, one line that is not translated: `ComfoSense Touch ·
   Vincent Verdet · comfosense-touch.verdet.me` (link to the site, new tab).
   The owner's rule: this credit line stays; `scripts/ci/repo_checks.sh`
-  fails without his name in `web/index.html` and in `src/ota/ota.cpp`.
+  fails without his name in `web/index.html`, `app/index.html` and
+  `src/ota/ota.cpp`.
 
 ## Web app (`/app`)
 
@@ -158,9 +162,12 @@ to the device only.
 - Outside the square, not scaled with it: the page switch (`#switch`, house =
   MAIN, gauge = PERFORMANCE), under the square in an upright window, to its
   right in a wide one; then the links and the credit line.
-- Page switch, swipe, page dots, arrow keys: change of page. Keys `+ - b m p` on MAIN.
-- Differences from the screen: two page dots instead of four; the fan's arcs
-  are dim while the speed is not known.
+- Page switch, swipe, arrow keys: change of page. Keys `+ - b m p` on MAIN.
+- Differences from the screen: no page dots (the switch replaces them); the
+  fan's arcs are dim while the speed is not known.
+- Older browsers: the page that is not shown has the attribute `inert`, set
+  with `toggleAttribute()`, and the CSS hides `[inert]`; the DOM property
+  alone does nothing in a browser without `inert`.
 
 ```bash
 node portal/tools/mock_device.mjs --scenario box     # then open http://127.0.0.1:8080/app (home: German)

@@ -43,7 +43,7 @@ main { grid-column: 2; }
 }
 #stage { position: relative; width: 480px; height: 480px; overflow: hidden; transform-origin: 0 0; font-family: M, sans-serif;
   touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
-.page { position: absolute; inset: 0; transition: transform .2s ease-out, visibility 0s; }
+.page { position: absolute; left: 0; top: 0; width: 480px; height: 480px; transition: transform .2s ease-out, visibility 0s; }
 .page[inert] { visibility: hidden; transition-delay: 0s, .2s; }
 #main[inert] { transform: translateX(-480px); }
 #perf[inert] { transform: translateX(480px); }
@@ -87,10 +87,6 @@ button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
 #list button:active { filter: brightness(.87); }
 #list button:focus-visible { outline: 2px solid #000; outline-offset: -3px; }
 [hidden] { display: none !important; }
-
-.dot { width: 16px; height: 24px; }
-.dot::before { content: ""; position: absolute; left: 4px; top: 8px; width: 8px; height: 8px; border-radius: 4px; background: #fff; opacity: .35; }
-.dot[aria-current]::before { opacity: 1; }
 
 /* Fan: speed 1 lights the right arc, 2 the one below too, 3 the left one too, boost the blades too */
 #fan path { fill: none; stroke: #fff; stroke-width: 7.2; stroke-linecap: round; }
@@ -143,7 +139,6 @@ footer a:focus-visible { outline: 2px solid var(--cyan); }
   </svg>
   <button class="pill" id="mode"><svg><text class="b" x="55" y="25"></text></svg></button>
   <button class="pill" id="prof" aria-haspopup="listbox" aria-expanded="false" aria-controls="list"><svg><text class="b" x="55" y="26"></text></svg></button>
-  <button class="dot" style="left:224px;top:366px" data-page="0"></button><button class="dot" style="left:240px;top:366px" data-page="1"></button>
   <button class="key" id="minus" aria-label="−"><svg><path d="M64.6 30H83.6V35H64.6Z" fill="#fff"/></svg></button>
   <button class="key" id="plus" aria-label="+"><svg><path d="M62.4 28.3H88.4V33.3H62.4ZM73 18H78V43H73Z" fill="#fff"/></svg></button>
   <button class="key" id="boost"><svg><text class="b" x="38.5" y="38" data-s="BOOST"></text></svg></button>
@@ -155,7 +150,6 @@ footer a:focus-visible { outline: 2px solid var(--cyan); }
 </section>
 <section class="page" id="perf" inert>
   <svg viewBox="0 0 480 480" id="perf-svg"><text class="b l" x="20" y="32" data-s="PERFORMANCE"></text></svg>
-  <button class="dot" style="left:432px;top:14px" data-page="0"></button><button class="dot" style="left:448px;top:14px" data-page="1"></button>
 </section>
 </div></main>
 <div id="switch" role="group">
@@ -251,7 +245,7 @@ function show() {
   document.documentElement.lang = lang;
   for (const el of all("[data-s]")) if (el.id !== "fan") put(el, S(el.dataset.s));
   for (const el of all("[data-p]")) put(el, pick(PORTAL[el.dataset.p]));
-  for (const el of all(".dot, #switch button")) el.setAttribute("aria-label", el.dataset.page === "1" ? S("PERFORMANCE") : MAIN);
+  for (const el of all("#switch button")) el.setAttribute("aria-label", el.dataset.page === "1" ? S("PERFORMANCE") : MAIN);
   if (s) document.title = (str(s, "name") ? str(s, "name") + " · " : "") + "ComfoSense Touch";
 
   put($("time"), str(s, "time") || NO);
@@ -377,22 +371,17 @@ for (const el of all("#list button")) el.addEventListener("click", () => {
   press($("prof"), "profile", el.dataset.v);
 });
 
-// ---- Pages: switch, dots, swipe, arrow keys ----------------------------------------------
+// ---- Pages: switch, swipe, arrow keys -------------------------------------------
 const pages = [$("main"), $("perf")], turns = [...all("#switch button")];
 for (const el of turns) el.addEventListener("click", () => go(Number(el.dataset.page)));
 let page = 0;
 function go(n) {
   if (n === page || !pages[n]) return;
-  const dot = document.activeElement && document.activeElement.classList.contains("dot");
   list(false);
   page = n;
-  pages.forEach((el, i) => { el.inert = i !== n; });
+  // The attribute, not the property: older browsers know neither, but the CSS hides [inert]
+  pages.forEach((el, i) => el.toggleAttribute("inert", i !== n));
   turns.forEach((el, i) => el.setAttribute("aria-pressed", String(i === n)));
-  if (dot) pages[n].querySelector(".dot[aria-current]").focus();
-}
-for (const el of all(".dot")) {
-  if (pages[el.dataset.page] === el.closest(".page")) el.setAttribute("aria-current", "page");
-  el.addEventListener("click", () => go(Number(el.dataset.page)));
 }
 
 // Swipe: the rules of src/ui/swipe_detector.h (60 px of the screen, twice as far

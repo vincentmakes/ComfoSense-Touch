@@ -183,7 +183,7 @@
   "faq.4.q": "Kan de ComfoSense C aangesloten blijven?",
   "faq.4.a": "Ja. Beide kunnen tegelijk op de bus zitten. Een wijziging op de unit, door zijn tijdprogramma of op een ComfoSense C wordt nooit overschreven door een echo uit Home Assistant.",
   "faq.5.q": "Heb ik Home Assistant nodig?",
-  "faq.5.a": "Nee. Ook zonder Home Assistant krijg je een beter scherm dan de ComfoSense, met het precieze aantal dagen tot de filters vervangen moeten worden.",
+  "faq.5.a": "Nee. Ook zonder Home Assistant krijg je een beter scherm dan de ComfoSense, met het precieze aantal dagen tot de filters vervangen moeten worden. Sinds versie 2.2.0 toont de bridge de pagina&#8217;s HOOFDPAGINA en PRESTATIES ook als webpagina, voor een telefoon of een computer op het thuisnetwerk.",
   "faq.6.q": "Werkt het zonder wifi?",
   "faq.6.a": "Ja. Het toestel start en werkt zonder wifi. Met wifi uit komt de tijd van de ventilatie-unit.",
   "faq.7.q": "Wat heb ik nodig om er een te bouwen?",

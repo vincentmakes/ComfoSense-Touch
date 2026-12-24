@@ -183,7 +183,7 @@
   "faq.4.q": "Le ComfoSense C peut-il rester branché&#160;?",
   "faq.4.a": "Oui. Les deux peuvent être sur le bus en même temps. Un changement fait sur l’unité, par son programme horaire ou sur un ComfoSense C n’est jamais écrasé par un écho de Home Assistant.",
   "faq.5.q": "Faut-il Home Assistant&#160;?",
-  "faq.5.a": "Non. Sans Home Assistant, on a quand même un meilleur écran que le ComfoSense, avec le nombre exact de jours avant de devoir changer les filtres.",
+  "faq.5.a": "Non. Sans Home Assistant, on a quand même un meilleur écran que le ComfoSense, avec le nombre exact de jours avant de devoir changer les filtres. Depuis la version 2.2.0, le bridge affiche aussi les pages PRINCIPALE et PERFORMANCE sous forme de page web, pour un téléphone ou un ordinateur du réseau domestique.",
   "faq.6.q": "Fonctionne-t-il sans Wi-Fi&#160;?",
   "faq.6.a": "Oui. L’appareil démarre et fonctionne sans Wi-Fi. Quand le Wi-Fi est désactivé, l’heure vient de l’unité de ventilation.",
   "faq.7.q": "Que faut-il pour en construire un&#160;?",
