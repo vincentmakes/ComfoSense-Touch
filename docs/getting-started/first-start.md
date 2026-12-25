@@ -42,6 +42,7 @@ The page is in six languages (English, German, French, Italian, Dutch, Spanish).
 * **Screen** (touch display only): the language of the screen, dimming on / off (Rev 3 boards need the dimming modification, see [Dimming the screen](../user-guide/dimming-night-mode.md#dimming-the-screen)), the brightness, night mode on / off with the times the screen is off (from, until), "Screen always off, a touch wakes it", and how many seconds it stays on after a touch (see [Night Mode](../user-guide/dimming-night-mode.md#night-mode)).
 * **Filter warning:** how many days before the filter change the warning icon appears on the main screen.
 * **Device:** "Web log and firmware update" (the page described in [Web log and OTA](../user-guide/web-log-ota.md); on the setup Wi-Fi this link is the way to it), Restart, and "Erase all settings" (see [Erasing all settings](#erasing-all-settings)).
+* **Disable the bridge** (bridge box only, under Device, once the box is set up): the box stays on but leaves the ventilation unit and MQTT alone (see [Disabling the bridge](#disabling-the-bridge)).
 
 Saved passwords are never sent back to the browser: the field stays empty and says "Saved. Leave empty to keep it."
 
@@ -78,6 +79,21 @@ On a touch display, START on the NETWORK page opens the setup Wi-Fi again for 10
 ![The setup page on the home network, on a computer](../images/portal-home.png){ width="400" }
 
 The device has no login: whoever is on the same network can open the setup page and the web log / update page. Keep it on your home network.
+
+## Disabling the bridge
+
+Since 2.3.0 a bridge box can be disabled without unplugging it: press "Disable the bridge" under Device on its setup page. The page asks once more, then the box restarts, which takes about 10 seconds. A touch display does not have this button.
+
+While the bridge is disabled:
+
+* nothing is sent to the ventilation unit and nothing is read from it, as if the box were unplugged from it;
+* there is no MQTT connection: Home Assistant keeps the last values it got and its commands do nothing, and a remote client gets no new values;
+* the [web app](../user-guide/web-app.md) is off;
+* Wi-Fi, the setup page, the web log and firmware updates stay on. The setup page shows "Bridge disabled".
+
+The box stays disabled, also after a power cut or a firmware update, until you press "Enable the bridge" at the same place; it restarts once more. "Erase all settings" enables it again too, but erases everything else as well.
+
+The power and CAN LEDs of the board cannot be switched off by the firmware: the CAN LED keeps showing the traffic of the unit.
 
 ## Erasing all settings
 

@@ -49,7 +49,10 @@ node portal/tools/replay_save.mjs                    # the page's save bodies: f
 The stand-in serves the bytes of `src/portal/portal_page.h`, so build first.
 Scenarios: `first` (first start, setup Wi-Fi), `home` (configured, on the
 home network, page in German), `box` (bridge box, no screen), `client`
-(`home` as a remote client). A join fails
+(`home` as a remote client). `box` is a box at its first start; the tests ask
+for one that was set up with the option `set_up` of `/__test/scenario`
+(`{"name":"box","set_up":true}`), and for a disabled one with `bridge_off`
+as well. A join fails
 when the Wi-Fi password starts with `wrong`. The tests need Playwright with
 Chromium; they are not part of CI. `replay_save.mjs` needs node and g++ only:
 it makes save bodies with the page's own `body()`, sends them to the
@@ -78,15 +81,16 @@ network is unchanged.
 | Request | Answer |
 | --- | --- |
 | `GET /setup` | The page (`Content-Encoding: gzip`). |
-| `GET /api/state` | `{"fw","screen","rev","configured","ap","wifi_joined","ip","rssi","mqtt_ok","time","host","id","c":{…}}`. `host`: the own mDNS name (`comfosense-bridge.local`, `comfosense-a1b2.local`), `id`: the 4 lower-case hex digits of the last two MAC bytes (the end of the setup Wi-Fi name). `rev`: `"Rev 3"` or `"Rev 4"` (the touch board), `""` for a bridge box (`screen` false). `ap` true = reached over the setup Wi-Fi. `time`: `net`, `unit` or `none`. `ip` "" and `rssi` 0 while not joined. `c`: `wifi_on`, `ssid`, `wifi_pass_set`, `mode` (`bridge` / `client`), `mqtt_on`, `mqtt_host`, `mqtt_port`, `mqtt_user`, `mqtt_pass_set`, `mqtt_prefix`, `tz`, `lang`, `dim_on`, `brightness`, `night_on`, `night_start`, `night_end`, `night_always`, `wake_s`, `filter_days`, `name` (the optional device name, "" when none). Never a password. |
+| `GET /api/state` | `{"fw","screen","rev","configured","ap","wifi_joined","ip","rssi","mqtt_ok","time","host","id","c":{…}}`. `host`: the own mDNS name (`comfosense-bridge.local`, `comfosense-a1b2.local`), `id`: the 4 lower-case hex digits of the last two MAC bytes (the end of the setup Wi-Fi name). `rev`: `"Rev 3"` or `"Rev 4"` (the touch board), `""` for a bridge box (`screen` false). `ap` true = reached over the setup Wi-Fi. `time`: `net`, `unit` or `none`. `ip` "" and `rssi` 0 while not joined. `c`: `wifi_on`, `ssid`, `wifi_pass_set`, `mode` (`bridge` / `client`), `mqtt_on`, `mqtt_host`, `mqtt_port`, `mqtt_user`, `mqtt_pass_set`, `mqtt_prefix`, `tz`, `lang`, `dim_on`, `brightness`, `night_on`, `night_start`, `night_end`, `night_always`, `wake_s`, `filter_days`, `name` (the optional device name, "" when none), `bridge_off` (true = a bridge box disabled with `POST /api/bridge`; the saved choice, always false with a display or as a remote client). Never a password. |
 | `POST /api/scan` | `{"ok":true}`, starts a Wi-Fi scan. During a join test none is started (it could break the test): `GET /api/scan` then gives an empty list. |
 | `GET /api/scan` | `{"scanning":true}` while it runs, then `{"scanning":false,"nets":[["MyHome",-52,true],…]}` (name, dBm, needs a password), strongest first, no duplicates. |
 | `POST /api/save` | Form body (`application/x-www-form-urlencoded`): `wifi_on`, `ssid`, `wifi_pass`, `mode`, `mqtt_on`, `mqtt_host`, `mqtt_port`, `mqtt_user`, `mqtt_pass`, `mqtt_prefix`, `tz`, `lang`, `dim_on`, `brightness`, `night_on`, `night_start`, `night_end`, `night_always`, `wake_s`, `filter_days`, `name` (switches `0` / `1`, times in minutes of the day). A bridge box sends no `wifi_on`, `mode` or screen fields (it sends `name`). `name`: spaces at both ends are removed, then at most 24 bytes of UTF-8, no control character (C0, DEL, C1), empty = no name; else the error `name`. Needs no restart. Answer 200 `{"ok":true,"restart":false,"join":true}` or 400 `{"ok":false,"errors":["mqtt_host",…]}`. |
 | `GET /api/devices` | `{"self":{"id","name","role","rev","fw","ip","host"},"others":[{…},…]}` (same fields; `role` `bridge` / `client`). `others`: the other devices on the same MQTT broker and topic prefix, at most 8, in the order they were first seen; empty while MQTT is not connected. |
 | `GET /api/join` | `{"state":"trying"}`, `{"state":"ok","ip":"192.168.1.42"}`, `{"state":"failed"}`, or `{"state":"idle"}` (no join test since the start). |
-| `GET /app` | The web app (`Content-Encoding: gzip`), and its other files at the paths of `APP_ASSETS` (`src/portal/app_page.h`; cached for good, each path has a hash of the file). A bridge only: 404 on a remote client, as the next two. |
+| `GET /app` | The web app (`Content-Encoding: gzip`), and its other files at the paths of `APP_ASSETS` (`src/portal/app_page.h`; cached for good, each path has a hash of the file). A bridge only: 404 on a remote client, as the next two. A disabled bridge box answers 404 to all three as well. |
 | `GET /api/live` | What the screen's MAIN and PERFORMANCE pages show: `{"fw","name","lang","speed","boost","boost_min","mode","profile","in_temp_x10","in_hum","out_temp_x10","out_hum","filter_days","filter_line","filter_warn","error","time","date","wifi","screen","unit","perf":{…}}`. A value that is not known has no key; while `unit` is false (nothing heard of the ventilation unit) none of its values has one. `?lang=xx`: language of `date` and `filter_line`, else the device's. |
 | `POST /api/app/press` | Form body: `b` = `minus`, `plus`, `boost`, `mode` (with `v` = `auto` / `manual`, the wanted mode) or `profile` (with `v` = `0` normal, `1` cool, `2` warm), optional `lang` as above. Answer 200 = the JSON of `/api/live` after the press; 400 `{"ok":false}` for anything else. |
+| `POST /api/bridge` | Form body: `on` = `0` (disable the bridge: no CAN, no MQTT) or `1` (enable it). Answer 200 `{"ok":true}`, then the device restarts about 1.5 s later, also when the value did not change. 400 `{"ok":false}`, nothing saved, no restart: `on` missing or anything else, a device with a display, a remote client, or a box that was never set up. 500 `{"ok":false,"errors":[]}`: the setting could not be written, no restart. `POST /api/save` never changes it. |
 | `POST /api/restart` | `{"ok":true}`, then the device restarts. |
 | `POST /api/erase` | `{"ok":true}`, erases the settings and restarts. |
 
@@ -126,6 +130,13 @@ What the page does:
 - "Web app" (`app_link`), before it: goes to `/app`, shown only when `c.mode` is
   `bridge` (a remote client has no web app). The web log page has the same
   link, with the same rule.
+- "Disable the bridge" / "Enable the bridge" (`#bridge`, in `sec-device`): shown
+  only on a bridge box that is set up (`screen` false, `configured` true,
+  `c.mode` `bridge`). It asks in the page's dialog, sends `POST /api/bridge`
+  and waits for the restart as above. While `c.bridge_off` is true the page
+  shows the chip "Bridge disabled" and a note that nothing is sent to or read
+  from the ventilation unit and that MQTT is off, and the "Web app" link is
+  hidden. The web log page says "Bridge (disabled)" and hides its link too.
 - At the very bottom, one line that is not translated: `ComfoSense Touch ·
   Vincent Verdet · comfosense-touch.verdet.me` (link to the site, new tab).
   The owner's rule: this credit line stays; `scripts/ci/repo_checks.sh`

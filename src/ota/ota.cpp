@@ -208,10 +208,10 @@ $('restart').addEventListener('click', function () {
 refreshLogs();
 // Which device this is (several on one network: bridge, remote clients)
 fetch('/api/state', {cache: 'no-store'}).then(function (r) { return r.json(); }).then(function (s) {
-  var c = s.c || {}, parts = [c.mode === 'client' ? 'Remote client' : 'Bridge'];
+  var c = s.c || {}, parts = [c.mode === 'client' ? 'Remote client' : c.bridge_off ? 'Bridge (disabled)' : 'Bridge'];
   if (c.name) parts.push(c.name);
   if (s.host) parts.push(s.host);
-  $('app').hidden = c.mode !== 'bridge';   // only a bridge serves /app
+  $('app').hidden = c.mode !== 'bridge' || !!c.bridge_off;   // only a running bridge serves /app
   $('who').textContent = parts.join(' \u00b7 ');
   if (c.name) document.title = c.name + ' - ' + document.title;
 }).catch(function () {});

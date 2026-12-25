@@ -8,6 +8,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Sections named "in the README" in older entries are now in the documentation
 ([docs-comfosense.verdet.me](https://docs-comfosense.verdet.me)).
 
+## [2.3.0] - 2026-12-25
+
+A bridge box can be disabled on its setup page and stays powered: it leaves
+the ventilation unit and MQTT alone until it is enabled again. See "First
+Start and Setup Portal" in the documentation.
+
+### Added
+- **"Disable the bridge"** on the setup page, under Device. On a bridge box
+  only (the board without a screen) and only once it is set up; a touch
+  display does not have it. The page asks first, then the box restarts
+  (about 10 seconds) and is disabled. The button is then "Enable the bridge",
+  which restarts the box again.
+- **What stops:** nothing is sent to the ventilation unit and nothing is read
+  from it, as if the box were unplugged from the bus. There is no MQTT
+  connection: nothing is published and no command is taken, Home Assistant
+  keeps the last values it got, a remote client gets no new values, and the
+  box is not in the card Devices of the other devices. The web app (`/app`)
+  is off and its links are hidden.
+- **What stays:** Wi-Fi, the setup page, the web log page, firmware updates
+  and the time from the internet. The setup page shows "Bridge disabled" and
+  a note, the web log page "Bridge (disabled)".
+- **It is saved:** the box stays disabled after a power cut and after a
+  firmware update, until it is enabled on the page. "Erase all settings"
+  enables it again, with everything else erased.
+- New request `POST /api/bridge`, with the same rules for who may call as the
+  other requests, and `bridge_off` in the answer of `GET /api/state` (see
+  `portal/README.md`).
+
+### Notes
+- **The LEDs of the board cannot be switched off by the firmware.** The power
+  LED is on the 3.3 V supply and the CAN LED on the CAN send and receive
+  lines, neither on a pin the firmware controls (read from Waveshare's
+  schematic, not checked on a real board). While the bridge is disabled the
+  send colour of the CAN LED stays dark; the receive colour keeps flickering
+  while the unit talks on the bus.
+- When the box is the only other device on the bus, that LED flickers more
+  than before: the unit repeats frames that nobody acknowledges. This is
+  harmless.
+
+Not tried on a real bridge box yet.
+
 ## [2.2.0] - 2026-12-24
 
 The bridge has a web app: the MAIN and PERFORMANCE pages of the touch screen

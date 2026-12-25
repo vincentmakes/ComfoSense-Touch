@@ -1241,8 +1241,8 @@ void setup() {
   presence = new comfoair::PresenceService();
   
   // MQTT if switched on (configSanitize() switches it on in client mode) and a
-  // server is set
-  bool mqtt_wanted = comfoair::config().mqtt_on;
+  // server is set; never on a bridge that is disabled on the setup page
+  bool mqtt_wanted = comfoair::config().mqtt_on && !comfoair::bridgeOff();
   if (mqtt_wanted && comfoair::config().mqtt_host[0]) {
     mqtt = new comfoair::MQTT();
   } else if (mqtt_wanted) {
@@ -1255,6 +1255,9 @@ void setup() {
   if (comfoair::clientMode()) {
     // In remote client mode: NTP only (no device time sync via CAN)
     Serial.println("⚠️  REMOTE CLIENT MODE: NTP time only (no CAN time sync)");
+  } else if (comfoair::bridgeOff()) {
+    // No CAN: internet time only, the unit's clock is neither asked for nor set
+    Serial.println("Bridge disabled: internet time only (no CAN time sync)");
   } else {
     // In normal mode: NTP + device time sync via CAN
     // CRITICAL: Link TimeManager to ComfoAir for time sync
@@ -1484,6 +1487,10 @@ void setup() {
     // ============================================================================
     if (comfoair::clientMode()) {
       Serial.println("CAN bus initialization SKIPPED (Remote Client Mode)");
+    } else if (comfoair::bridgeOff()) {
+      // As if unplugged: no driver, nothing sent, nothing acknowledged
+      CAN0.holdIdle();
+      Serial.println("Bridge disabled on the setup page: no CAN, no MQTT");
     } else {
       // Initialize CAN bus with MQTT subscriptions if available
       if (mqtt) {
@@ -1565,9 +1572,9 @@ void loop() {
   }
   
   // ============================================================================
-  // CAN PROCESSING (only in non-remote client mode)
+  // CAN PROCESSING (only in non-remote client mode, not on a disabled bridge)
   // ============================================================================
-  if (!comfoair::clientMode()) {
+  if (!comfoair::clientMode() && !comfoair::bridgeOff()) {
     // No throttle — comfo->loop() drains all queued RX frames in a while loop.
     // The old 10ms throttle let the 32-frame TWAI RX queue overflow during
     // LVGL redraws (10-50ms), dropping CAN frames from the MVHR.

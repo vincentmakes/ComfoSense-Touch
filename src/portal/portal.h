@@ -116,6 +116,7 @@ class Portal {
   void handleJoin();
   void handleRestart();
   void handleErase();
+  void handleBridge();
   void handleDevices();
   void handleNotFound();
   // Web app

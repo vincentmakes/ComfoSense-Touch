@@ -40,6 +40,12 @@ bool apPassSave(const char* pass);
 // after configLoad().
 inline bool clientMode() { return config().client_mode; }
 
+// Bridge box disabled on the setup page: neither CAN nor MQTT runs, Wi-Fi and
+// the web server do. The value configLoad() read: fixed while running, also
+// between a save (config().bridge_off) and the restart that follows it.
+// Always false with a display and in remote client mode.
+bool bridgeOff();
+
 } // namespace comfoair
 
 #endif

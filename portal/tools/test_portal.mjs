@@ -357,6 +357,123 @@ test("erase dialog: confirm, device comes back unconfigured", async () => {
   ok(!(await visible(page, "#wifi-pass-saved")), "no stored password");
 });
 
+// The bridge box that was set up, disabled and enabled again
+const BOX = { set_up: true };
+const chips = (page) => page.$$eval("#chips .chip", (l) => l.map((e) => e.textContent));
+const bridgePosts = async () => (await deviceLog()).requests.filter((r) => r.path === "/api/bridge");
+async function bridgeShown(page, off, lang) {
+  const k = off ? "bridge_on" : "bridge_off", c = await chips(page), note = await visible(page, "#bridge-note");
+  ok(await visible(page, "#bridge"), "button shown");
+  eq(await page.textContent("#bridge"), tx(k, lang), "button text");
+  eq(await page.getAttribute("#bridge", "class") || "", off ? "primary" : "", "button style");
+  eq(note, off, "note");
+  if (off) eq(await page.textContent("#bridge-note"), tx("bridge_off_note", lang), "note text");
+  eq(c.includes(tx("chip_bridge_off", lang)), off, "chip Bridge disabled");
+  eq(c.includes(tx("chip_mqtt_ok", lang)), !off, "chip MQTT connected");
+  ok(!c.includes(tx("chip_mqtt_no", lang)), "no chip MQTT not connected");
+  eq(await visible(page, "#app-link"), !off, "Web app link");
+}
+
+test("bridge box: disable the bridge, then enable it", async () => {
+  const page = await open("box", { opts: BOX });
+  await bridgeShown(page, false, "en");
+  eq(await page.textContent("#bridge"), "Disable the bridge", "English text");
+  await page.click("#bridge");
+  eq(await page.textContent("#dlg-t"), "Disable the bridge?", "title");
+  eq(await page.textContent("#dlg-b"), tx("bridge_off_body", "en"), "body");
+  eq(await page.textContent("#dlg-yes"), tx("bridge_off", "en"), "yes button");
+  await page.click("#dlg-no");
+  ok(!(await visible(page, "#dlg")), "dialog closed");
+  eq((await bridgePosts()).length, 0, "Cancel sends nothing");
+  for (const off of [true, false]) {
+    await page.click("#bridge");
+    if (!off) { eq(await page.textContent("#dlg-t"), "Enable the bridge?", "title"); eq(await page.textContent("#dlg-b"), "The device restarts.", "body"); }
+    await page.click("#dlg-yes");
+    await waitMsg(page, tx("msg_restart", "en"), 3000);
+    for (const id of ["#save", "#bridge", "#restart", "#erase"]) ok(await page.isDisabled(id), id + " locked while it restarts");
+    const sent = await bridgePosts();
+    eq(sent.length, off ? 1 : 2, "sent once");
+    eq(sent[sent.length - 1].body, off ? "on=0" : "on=1", "body sent");
+    eq(sent[sent.length - 1].headers["x-requested-with"], "ComfoSense", "POST header");
+    await page.waitForEvent("load", { timeout: 20000 });
+    await ready(page);
+    eq((await deviceLog()).restarts, off ? 1 : 2, "the device restarted");
+    await bridgeShown(page, off, "en");
+  }
+});
+
+test("bridge box: refused or no answer, the button is usable again", async () => {
+  const page = await open("box", { opts: BOX });
+  await page.route("**/api/bridge", (r) => r.fulfill({ status: 400, contentType: "application/json", body: '{"ok":false}' }), { times: 1 });
+  await page.click("#bridge"); await page.click("#dlg-yes");
+  await waitMsg(page, tx("msg_no_answer", "en"), 3000);
+  ok(!(await page.isDisabled("#bridge")), "usable after a refusal");
+  await page.evaluate(() => setMsg("", null, false));
+  await setDown("drop");
+  await page.click("#bridge"); await page.click("#dlg-yes");
+  await waitMsg(page, tx("msg_no_answer", "en"), 3000);
+  ok(!(await page.isDisabled("#bridge")), "usable after no answer");
+  await bridgeShown(page, false, "en");
+});
+
+test("bridge box: button and chip follow the page language", async () => {
+  const page = await open("box", { opts: Object.assign({ bridge_off: true, others: OTHERS }, BOX) });
+  await bridgeShown(page, true, "en");
+  for (const lang of ["de", "fr", "it", "nl", "es", "en"]) {
+    await page.selectOption("#ui-lang", String(LANGS.indexOf(lang)));
+    await bridgeShown(page, true, lang);
+  }
+  ok(!(await visible(page, "#sec-devs")), "no other devices listed");
+  // A save on the disabled box changes the name, not the switch
+  await page.fill("#name", "Attic");
+  await page.click("#save");
+  await waitMsg(page, tx("msg_saved", "en"), 3000);
+  const st = (await deviceLog()).stored;
+  eq(st.name, "Attic", "name stored"); eq(st.bridge_off, true, "still disabled");
+  await closePage();
+  const p2 = await open("box", { opts: BOX });
+  await p2.selectOption("#ui-lang", "1");
+  await bridgeShown(p2, false, "de");
+});
+
+test("bridge button: only on a bridge box that was set up", async () => {
+  for (const name of ["home", "first", "client", "box"]) {   // box: at its first start
+    const page = await open(name);
+    ok(!(await visible(page, "#bridge")), name + ": no button");
+    ok(!(await visible(page, "#bridge-note")), name + ": no note");
+    if (name !== "box") await closePage();
+  }
+});
+
+test("web log page of a bridge box: enabled, disabled", async () => {
+  for (const off of [false, true]) {
+    const page = await open("box", { opts: Object.assign({ bridge_off: off }, BOX) });
+    await page.goto(BASE + "/?log=1");
+    await waitText(page, "#who", (off ? "Bridge (disabled)" : "Bridge") + " \u00b7 comfosense-bridge.local");
+    eq(await visible(page, "#app"), !off, "Web app link");
+    if (!off) await closePage();
+  }
+});
+
+test("mock contract: /api/bridge follows the device's rules", async () => {
+  const post = async (body, headers) => { const r = await fetch(BASE + "/api/bridge", { method: "POST", body,
+    headers: Object.assign({ "X-Requested-With": "ComfoSense", "Content-Type": "application/x-www-form-urlencoded" }, headers) }); return r.status; };
+  const get = async (p) => { const r = await fetch(BASE + p); await r.arrayBuffer(); return r.status; };
+  for (const [name, opts] of [["home"], ["client"], ["first"], ["box"]]) { await setScenario(name, opts); eq(await post("on=0"), 400, name + ": refused"); }
+  await setScenario("box", Object.assign({ others: OTHERS }, BOX));
+  for (const body of ["", "on=", "on=2", "on=true", "off=1"]) eq(await post(body), 400, `"${body}" refused`);
+  eq(await post("on=0", { "X-Requested-With": "x" }), 403, "without the header");
+  eq((await deviceLog()).stored.bridge_off, false, "nothing changed");
+  eq(await get("/app"), 200, "/app while enabled");
+  await setScenario("box", Object.assign({ others: OTHERS, bridge_off: true }, BOX));
+  for (const p of ["/app", "/api/live"]) eq(await get(p), 404, p + " while disabled");
+  const press = await fetch(BASE + "/api/app/press", { method: "POST", body: "b=plus", headers: { "X-Requested-With": "ComfoSense", "Content-Type": "application/x-www-form-urlencoded" } });
+  eq(press.status, 404, "press while disabled");
+  const s = await device("/api/state");
+  eq(s.c.bridge_off, true, "bridge_off in the state"); eq(s.mqtt_ok, false, "no MQTT");
+  eq((await device("/api/devices")).others.length, 0, "no others");
+});
+
 test("six languages: every text there, never wider than 320 px", async () => {
   const states = [
     ["home", null], ["first", null], ["box", null],
@@ -364,10 +481,13 @@ test("six languages: every text there, never wider than 320 px", async () => {
     ["home", async (p) => { await p.click("label[for=mode_client]"); }],
     ["first", async (p) => { await p.fill("#mqtt_prefix", "a b"); await p.fill("#mqtt_port", ""); await p.click("#save"); }],
     ["home", async (p) => { await p.click("#erase"); }],
+    ["box", null, { set_up: true }],
+    ["box", null, { set_up: true, bridge_off: true }],
+    ["box", async (p) => { await p.click("#bridge"); }, { set_up: true }],
   ];
   for (const lang of LANGS) {
-    for (const [sc, act] of states) {
-      const page = await open(sc, { viewport: { width: 320, height: 640 } });
+    for (const [sc, act, opts] of states) {
+      const page = await open(sc, { viewport: { width: 320, height: 640 }, opts });
       await page.selectOption("#ui-lang", String(LANGS.indexOf(lang)));
       if (act) await act(page);
       eq(await page.getAttribute("html", "lang"), lang, "html lang");
@@ -1114,7 +1234,7 @@ test("device name: saved, too long refused, kept after an update run", async () 
   await page.selectOption("#ui-lang", "0");
   eq(await page.textContent("label[for=name]"), tx("dev_name", "en"), "label");
   eq(await page.textContent("#name-hint"), tx("name_hint", "en"), "hint");
-  ok(await page.evaluate(() => { const s = document.getElementById("sec-device"); return s.querySelector("h2").nextElementSibling.getAttribute("for") === "name"; }), "first thing of the Device section");
+  ok(await page.evaluate(() => { const s = document.getElementById("sec-device"); return s.querySelector("h2 ~ :not([hidden])").getAttribute("for") === "name"; }), "first thing of the Device section");
   // Too long in bytes (13 accented letters = 26 bytes): marked, nothing sent
   await page.fill("#name", "é".repeat(13));
   await page.click("#save");
