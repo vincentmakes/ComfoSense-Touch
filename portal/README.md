@@ -126,10 +126,23 @@ What the page does:
   error).
 - Restart: "The device restarts", after 8 s the state is asked every 2 s and
   the page reloads when the device answers.
-- "Web log and firmware update" goes to `/?log=1`, the device's existing page.
-- "Web app" (`app_link`), before it: goes to `/app`, shown only when `c.mode` is
-  `bridge` (a remote client has no web app). The web log page has the same
-  link, with the same rule.
+- Links to the device's other pages: two round buttons (`.nav`) at the right
+  of the header, after the language select, 44 × 44 px each, 8 px apart. Gear and
+  console are drawn at 28 px, the web app's icon at 24 px (`.mark`: its thicker
+  lines look larger).
+  `#app-link` goes to `/app` and is shown only when `c.mode` is `bridge` and
+  `c.bridge_off` is false (a remote client has no web app); `#log-link` goes to
+  `/?log=1`, the web log page. No visible text: their names are the texts
+  `app_link` ("Web app") and `log_link` ("Web log and firmware update"), set as
+  `aria-label` and `title` (attribute `data-ta`, checked by the build like
+  `data-t`). Where the title leaves no room (phones), the select and the
+  buttons go on a line of their own.
+- The web log page has the same buttons at the right of its header: `#app` with the
+  same rule, and the gear to `/setup`, named "Web app" and "Settings (setup
+  page)". Its CSS is a copy: change both.
+- Icons: gear and console are the Material paths of the web app (`app/icons/`);
+  the web app's icon is the project's mark, the two paths of
+  `design/logo/logo/mark-small-dark.svg` copied unchanged, in its own colours.
 - "Disable the bridge" / "Enable the bridge" (`#bridge`, in `sec-device`): shown
   only on a bridge box that is set up (`screen` false, `configured` true,
   `c.mode` `bridge`). It asks in the page's dialog, sends `POST /api/bridge`

@@ -489,6 +489,23 @@ test("mock contract: /api/bridge follows the device's rules", async () => {
   eq((await device("/api/devices")).others.length, 0, "no others");
 });
 
+// The header at the window's width: nothing sticks out, is cut or lies on something else
+const headerProblems = (page) => page.evaluate(() => {
+  const out = [], h = document.querySelector("header"), box = h.getBoundingClientRect(), name = (e) => e.id || e.tagName;
+  if (document.documentElement.scrollWidth > window.innerWidth) out.push("wider than the window");
+  const shown = [...h.querySelectorAll("*")].filter((e) => !e.closest("svg") && e.getBoundingClientRect().width);
+  for (const e of shown) {
+    const r = e.getBoundingClientRect();
+    if (r.left < box.left - 0.5 || r.right > box.right + 0.5 || r.top < box.top - 0.5 || r.bottom > box.bottom + 0.5) out.push("sticks out: " + name(e));
+    if (e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== "inline") out.push("cut: " + name(e));
+  }
+  const parts = shown.filter((e) => e.matches("h1, select, nav a")).map((e) => [name(e), e.getBoundingClientRect()]);
+  parts.forEach(([a, p], i) => parts.slice(i + 1).forEach(([b, q]) => {
+    if (p.left < q.right - 0.5 && q.left < p.right - 0.5 && p.top < q.bottom - 0.5 && q.top < p.bottom - 0.5) out.push(a + " over " + b);
+  }));
+  return out;
+});
+
 test("six languages: every text there, never wider than 320 px", async () => {
   const states = [
     ["home", null], ["first", null], ["box", null],
@@ -511,6 +528,7 @@ test("six languages: every text there, never wider than 320 px", async () => {
       const bad = await page.evaluate(([keys, want]) => {
         const out = [];
         for (const e of document.querySelectorAll("[data-t]")) if (!e.textContent.trim() || e.textContent !== want[e.dataset.t]) out.push("empty or wrong: " + e.dataset.t);
+        for (const e of document.querySelectorAll("[data-ta]")) for (const a of ["aria-label", "title"]) if (!e.getAttribute(a) || e.getAttribute(a) !== want[e.dataset.ta]) out.push(a + " empty or wrong: " + e.dataset.ta);
         const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
         for (let n; (n = walk.nextNode());) if (keys.includes(n.textContent.trim())) out.push("raw key: " + n.textContent.trim());
         for (const o of document.querySelectorAll("option")) if (!o.textContent.trim() || keys.includes(o.textContent.trim())) out.push("option: " + o.value);
@@ -528,6 +546,8 @@ test("six languages: every text there, never wider than 320 px", async () => {
         return out;
       }, [rawKeys, want]);
       ok(bad.length === 0, `${lang} / ${sc}${act ? " (changed)" : ""}: ${bad.join("; ")}`);
+      const cut = await headerProblems(page);
+      ok(cut.length === 0, `${lang} / ${sc}, header: ${cut.join("; ")}`);
       eq(await page.textContent("#save"), tx("save", lang), `${lang}: Save text`);
       await closePage();
     }
@@ -684,7 +704,7 @@ test("links to the web app: on a bridge only (setup page, web log page)", async 
     const page = await open(name);
     eq(await visible(page, "#app-link"), shown, name + ": setup page");
     if (shown) {
-      eq(await page.textContent("#app-link"), "Web app", name + ": text");
+      eq(await page.getAttribute("#app-link", "aria-label"), "Web app", name + ": name");
       await page.click("#app-link"); await page.waitForSelector("#stage");
       eq(new URL(page.url()).pathname, "/app", name + ": same tab, path /app");
     }
@@ -692,11 +712,63 @@ test("links to the web app: on a bridge only (setup page, web log page)", async 
     await page.waitForFunction(() => document.getElementById("who").textContent !== "");
     eq(await visible(page, "#app"), shown, name + ": web log page");
     if (shown) {
-      eq(await page.textContent("#app"), "Web app", name + ": text on the web log page");
+      eq(await page.getAttribute("#app", "aria-label"), "Web app", name + ": name on the web log page");
       await page.click("#app"); await page.waitForSelector("#stage");
       eq(new URL(page.url()).pathname, "/app", name + ": web log page's link");
     }
     if (name !== "client") await closePage();
+  }
+});
+
+test("icon links to the other pages: in the header, named, large enough, free (setup page, web log page)", async () => {
+  // [scenario, options, a running bridge: only that one has the web app]
+  const cases = [["home", {}, true], ["box", BOX, true], ["first", {}, true], ["client", {}, false], ["box", Object.assign({ bridge_off: true }, BOX), false]];
+  for (const width of [320, 390, 1100]) {
+    for (const [sc, opts, app] of cases) {
+      const page = await open(sc, { viewport: { width, height: 800 }, opts });
+      await page.selectOption("#ui-lang", "0");
+      for (const log of [false, true]) {
+        if (log) { await page.goto(BASE + "/?log=1"); await page.waitForFunction(() => document.getElementById("who").textContent !== ""); }
+        const at = `${sc}${opts.bridge_off ? " (disabled)" : ""}, ${width} px, ${log ? "web log page" : "setup page"}: `;
+        const other = log ? ["/setup", "Settings (setup page)"] : ["/?log=1", tx("log_link", "en")];
+        const want = (app ? [["/app", "Web app"]] : []).concat([other]);
+        eq(await page.locator("nav").count(), 1, at + "one group of links");
+        const got = await page.evaluate(() => {
+          const nav = document.querySelector("header nav");
+          const links = [...nav.querySelectorAll("a")].filter((a) => a.getBoundingClientRect().width);
+          const n = nav.getBoundingClientRect(), h = document.querySelector("header").getBoundingClientRect();
+          const panel = document.createElement("i"); panel.style.color = "var(--panel)"; document.body.append(panel);
+          const PANEL = getComputedStyle(panel).color; panel.remove();
+          return { bg: getComputedStyle(nav).backgroundColor, w: n.width, h: n.height,
+            fromRight: Math.round(h.right - n.right), cards: document.querySelectorAll("section a[href='/app'], section a[href='/setup'], section a[href='/?log=1']").length,
+            links: links.map((a) => {
+              const r = a.getBoundingClientRect(), hit = [[0.5, 0.5], [0.2, 0.5], [0.8, 0.5], [0.5, 0.1], [0.5, 0.9]]
+                .every(([x, y]) => a.contains(document.elementFromPoint(r.left + r.width * x, r.top + r.height * y)));
+              const s = a.querySelector("svg").getBoundingClientRect(), cs = getComputedStyle(a), rad = cs.borderTopLeftRadius;
+              const px = a.getAttribute("href") === "/app" ? 24 : 28;   // the project's icon has thicker lines
+              return { href: a.getAttribute("href"), name: a.getAttribute("aria-label"), title: a.title, text: a.textContent.trim(), svgs: a.querySelectorAll("svg").length,
+                w: r.width, h: r.height, x: r.left, hit, px, iw: s.width, ih: s.height,
+                round: cs.borderRadius === rad && parseFloat(rad) >= (rad.endsWith("%") ? 50 : r.width / 2), panel: cs.backgroundColor === PANEL,
+                mid: Math.abs(s.left + s.width / 2 - r.left - r.width / 2) < 1 && Math.abs(s.top + s.height / 2 - r.top - r.height / 2) < 1 };
+            }) };
+        });
+        eq(JSON.stringify(got.links.map((l) => [l.href, l.name])), JSON.stringify(want), at + "links and names in their order");
+        got.links.forEach((l, i) => {
+          eq(l.title, l.name, at + "title"); eq(l.text, "", at + "no text"); eq(l.svgs, 1, at + "one drawing");
+          eq(`${l.w} x ${l.h}`, "44 x 44", `${at}${l.name}: size`);
+          ok(l.round, `${at}${l.name}: a circle`); ok(l.panel, `${at}${l.name}: its own background`);
+          ok(l.hit, `${at}${l.name}: something lies over it`); eq(`${l.iw} x ${l.ih}`, `${l.px} x ${l.px}`, `${at}${l.name}: icon size`); ok(l.mid, `${at}${l.name}: icon in the middle`);
+          if (i) eq(l.x - got.links[i - 1].x, 44 + 8, at + "left to right, 8 px apart");
+        });
+        eq(got.bg, "rgba(0, 0, 0, 0)", at + "no shared background"); eq(got.w, 52 * want.length - 8, at + "as wide as its buttons"); eq(got.h, 44, at + "height of the group");
+        eq(got.fromRight, 8, at + "at the right of the header"); eq(got.cards, 0, at + "no such link in a card");
+        const bad = await headerProblems(page);
+        ok(bad.length === 0, at + bad.join("; "));
+      }
+      // The gear leads back
+      await page.click("header a[href='/setup']"); await ready(page);
+      await closePage();
+    }
   }
 });
 
@@ -734,7 +806,7 @@ test("web log page: log, device line, look of the setup page", async () => {
       markup: l.children.length, credit: document.querySelector(".credit").textContent };
   });
   for (const k of ["bg", "font", "card", "radius", "btn", "btnRadius"]) eq(log[k], setup[k], "same " + k + " as the setup page");
-  eq(log.logBg, "rgb(0, 0, 0)", "log on black"); eq(log.logColor, "rgb(0, 255, 0)", "log in green");
+  eq(log.logBg, "rgb(0, 0, 0)", "log on black"); eq(log.logColor, "rgb(0, 199, 255)", "log in cyan");
   eq(log.h, 400, "log 400 px high");
   ok(log.w >= log.page - 60, "log across the page (" + log.w + " of " + log.page + " px)");
   eq(log.wide, log.page, "no sideways scroll");

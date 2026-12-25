@@ -2,7 +2,7 @@
 
 Since 2.2.0 the bridge also shows the MAIN and PERFORMANCE pages of the touch screen as a web page, for a phone, a tablet or a computer on the home network. It works with the bridge alone: neither MQTT nor Home Assistant is needed.
 
-Open `http://comfosense-bridge.local/app`, or the IP address of the bridge followed by `/app` (for example `http://192.168.1.42/app`). The setup page (under Device) and the [web log page](web-log-ota.md) have a link "Web app".
+Open `http://comfosense-bridge.local/app`, or the IP address of the bridge followed by `/app` (for example `http://192.168.1.42/app`). The setup page and the [web log page](web-log-ota.md) have a link "Web app": the project's icon at the top right.
 
 Only the bridge has this page, with or without a display, so a bridge box without a screen can be seen and operated too. A [remote client](remote-client.md) does not have it.
 

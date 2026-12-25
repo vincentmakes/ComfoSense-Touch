@@ -41,7 +41,8 @@ The page is in six languages (English, German, French, Italian, Dutch, Spanish).
 * **Time:** the time zone, from a list. At the first start the list is set to the time zone of the phone or computer; later a button offers it when the device has another one. "Other (POSIX text)" takes a time zone the list does not have.
 * **Screen** (touch display only): the language of the screen, dimming on / off (Rev 3 boards need the dimming modification, see [Dimming the screen](../user-guide/dimming-night-mode.md#dimming-the-screen)), the brightness, night mode on / off with the times the screen is off (from, until), "Screen always off, a touch wakes it", and how many seconds it stays on after a touch (see [Night Mode](../user-guide/dimming-night-mode.md#night-mode)).
 * **Filter warning:** how many days before the filter change the warning icon appears on the main screen.
-* **Device:** "Web log and firmware update" (the page described in [Web log and OTA](../user-guide/web-log-ota.md); on the setup Wi-Fi this link is the way to it), Restart, and "Erase all settings" (see [Erasing all settings](#erasing-all-settings)).
+* **Top right:** the console icon opens "Web log and firmware update" (the page described in [Web log and OTA](../user-guide/web-log-ota.md); on the setup Wi-Fi this link is the way to it). On a bridge the project's icon next to it opens the [web app](../user-guide/web-app.md).
+* **Device:** Restart, and "Erase all settings" (see [Erasing all settings](#erasing-all-settings)).
 * **Disable the bridge** (bridge box only, under Device, once the box is set up): the box stays on but leaves the ventilation unit and MQTT alone (see [Disabling the bridge](#disabling-the-bridge)).
 
 Saved passwords are never sent back to the browser: the field stays empty and says "Saved. Leave empty to keep it."

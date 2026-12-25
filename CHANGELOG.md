@@ -40,6 +40,11 @@ Start and Setup Portal" in the documentation.
 - The web app's two text links are now two icon buttons: the gear opens the
   setup page, the console the web log page. They are at the bottom on an
   upright phone and left of the pages in a wide window.
+- The setup page and the web log page link to the other pages with icons too,
+  at the top right: the project's icon opens the web app (on a running bridge
+  only), the console the web log page, the gear the setup page. The text
+  buttons for these links are gone; buttons that do something keep their text.
+- The text of the web log is cyan instead of green.
 
 ### Notes
 - **The LEDs of the board cannot be switched off by the firmware.** The power
