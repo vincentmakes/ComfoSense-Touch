@@ -8,6 +8,49 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Sections named "in the README" in older entries are now in the documentation
 ([docs-comfosense.verdet.me](https://docs-comfosense.verdet.me)).
 
+## [2.2.0] - 2026-12-24
+
+The bridge has a web app: the MAIN and PERFORMANCE pages of the touch screen
+in the browser of a phone, a tablet or a computer on the home network. See
+"Web App" in the documentation.
+
+### Added
+- **Web app** at `http://comfosense-bridge.local/app` (or
+  `http://<IP of the bridge>/app`): the pages MAIN and PERFORMANCE as on the
+  touch screen, scaled to the window, with live values (once a second) and the
+  same buttons: minus, plus, BOOST, AUTO / MANUAL and the temperature profile.
+  A press does what a touch on the screen does. It needs neither MQTT nor
+  Home Assistant.
+- **On the bridge only**, with or without a display. A remote client does not
+  have it.
+- **Page switch** outside the pages, house for MAIN and gauge for PERFORMANCE;
+  a swipe and the left / right arrow keys change the page too. Keys on MAIN:
+  `+`, `-`, `b` (BOOST), `m` (mode), `p` (next temperature profile).
+- **Home screen of a phone or tablet:** the page brings the project's icon and
+  a web app manifest. Not tried on real phones yet: the device serves plain
+  http, so Android may open it as a normal browser tab.
+- Values the unit has not reported show `--`; so do all its measured values
+  after 15 minutes without anything heard from the unit, and every value while
+  the bridge does not answer.
+- **Language:** that of the touch screen. A bridge box, which has no language
+  setting, shows the page in the browser's language (one of the six, else
+  English).
+- A link "Web app" on the setup page (under Device) and on the web log page of
+  a bridge.
+- As for the web log page there is no login: whoever is on the home network
+  can use it.
+
+### Changed
+- For the web app, a bridge without a display now also keeps the last values
+  of the main screen, the unit's errors and the Wi-Fi level. The touch screen,
+  the MQTT topics and the commands are unchanged.
+- New requests on the bridge: `GET /api/live` (the values) and
+  `POST /api/app/press` (a button), with the same rules for who may call as
+  the other requests (see `portal/README.md`).
+
+The web app was tested in Chromium against a stand-in for the device, not yet
+on a real unit or in other browsers.
+
 ## [2.1.2] - 2026-12-23
 
 ### Fixed

@@ -1055,6 +1055,23 @@ static void testRedirect() {
   TEST("Redirect: refused host rules do not change with on_ap / log");
   CHECK(strcmp(portalRedirect("/", false, true, true, true), "/setup") == 0);
   CHECK(strcmp(portalRedirect("/", false, false, false, true), "/") == 0);
+  TEST("Redirect: /app under a foreign name -> /app, AP open or not");
+  CHECK(strcmp(portalRedirect("/app", false, false, false, false, true), "/app") == 0);
+  CHECK(strcmp(portalRedirect("/app", false, true, false, false, true), "/app") == 0);
+  CHECK(strcmp(portalRedirect("/app", false, true, true, false, true), "/app") == 0);
+  TEST("Redirect: /app under an allowed name -> never");
+  CHECK(portalRedirect("/app", true, false, false, false, true) == NULL);
+  CHECK(portalRedirect("/app", true, true, true, false, true) == NULL);
+  TEST("Redirect: no web app (remote client) -> /app as any other path");
+  CHECK(portalRedirect("/app", false, false) == NULL);
+  CHECK(strcmp(portalRedirect("/app", false, true), "/setup") == 0);
+  TEST("Redirect: the web app changes nothing for the other paths");
+  CHECK(strcmp(portalRedirect("/generate_204", false, true, true, false, true), "/setup") == 0);
+  CHECK(strcmp(portalRedirect("/", false, true, true, false, true), "/setup") == 0);
+  CHECK(strcmp(portalRedirect("/", false, false, false, false, true), "/") == 0);
+  CHECK(strcmp(portalRedirect("/setup", false, true, true, false, true), "/setup") == 0);
+  CHECK(portalRedirect("/appx", false, false, false, false, true) == NULL);
+  CHECK(portalRedirect("/app/f/x.woff2", false, false, false, false, true) == NULL);
 }
 
 int main() {

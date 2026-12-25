@@ -185,27 +185,28 @@ void TimeManager::setDeviceTime(time_t utc) {
     comfoair->setDeviceTime(timesrc::unixToUnit((int64_t)utc, utcOffsetNow(utc)));
 }
 
-static String timeString(const struct tm& timeinfo) {
-    char time_str[16];
-    strftime(time_str, sizeof(time_str), "%H:%M", &timeinfo);
-    return String(time_str);
+void TimeManager::clockText(const struct tm& timeinfo, char* buf, size_t size) {
+    if (strftime(buf, size, "%H:%M", &timeinfo) == 0 && size) buf[0] = '\0';
+}
+
+bool TimeManager::shownTime(struct tm* out) {
+    if (source() == timesrc::NONE) return false;
+    // Local system clock (VERY fast, no NTP calls)
+    time_t now;
+    time(&now);
+    localtime_r(&now, out);
+    return true;
 }
 
 void TimeManager::updateDisplay() {
-    if (source() == timesrc::NONE) {
-        return;
-    }
-
-    // Get time from local system clock (VERY fast, no NTP calls)
-    time_t now;
     struct tm timeinfo;
-    time(&now);
-    localtime_r(&now, &timeinfo);
-    String timeStr = timeString(timeinfo);
+    if (!shownTime(&timeinfo)) return;
+    char time_str[16];
+    clockText(timeinfo, time_str, sizeof(time_str));
 
     // ✅ **STRATEGY 5 PATTERN** (but optimized to reduce refresh frequency)
     // 1. Set the text (the date in the screen's language, set only when it changes)
-    lv_label_set_text(GUI_Label__screen__time, timeStr.c_str());
+    lv_label_set_text(GUI_Label__screen__time, time_str);
     GUI_set_date(timeinfo.tm_mday, timeinfo.tm_mon + 1, timeinfo.tm_year + 1900);
 
     // 2. Request display refresh (this calls lv_refr_now())

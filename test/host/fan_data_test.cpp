@@ -1,5 +1,6 @@
 // Host-side test for FanDataManager (src/comfoair/fan_data.cpp): values in,
-// what the performance screen is given out, and forgetRemoteValues() (remote
+// what the performance screen is given out, snapshot() (the same without a
+// display, for the web app), and forgetRemoteValues() (remote
 // client: the PERFORMANCE page was left, its topics are no longer received).
 //
 // Build and run from the repository root (no PlatformIO needed):
@@ -9,9 +10,10 @@
 #include <cstring>
 
 // fan_data.cpp includes board_config.h for hasDisplay(); that header needs
-// the ESP32 core. Stand-in: a display is present.
+// the ESP32 core. Stand-in: a display is present unless a test says no.
 #define BOARD_CONFIG_H
-inline bool hasDisplay() { return true; }
+static bool display_present = true;
+inline bool hasDisplay() { return display_present; }
 
 static unsigned long now_ms = 1000;
 unsigned long millis() { return now_ms; }
@@ -138,6 +140,43 @@ int main() {
     m.onValue("post_heater_temp_after", "18.0");
     CHECK(step(m));
     CHECK((shown.valid & GUI_FAN_HEAT_RECOVERY) != 0);
+  }
+
+  TEST("snapshot(): the same struct the screen received, valid == 0 with nothing reported");
+  {
+    FanDataManager m;
+    GUI_FanData_t s, zero;
+    memset(&zero, 0, sizeof(zero));
+    memset(&s, 0xFF, sizeof(s));
+    m.snapshot(&s);
+    CHECK(s.valid == 0);
+    CHECK(memcmp(&s, &zero, sizeof(s)) == 0);
+
+    feedAll(m);
+    m.snapshot(&s);           // at once, before any display update
+    CHECK(s.valid == ALL_BITS);
+    CHECK(step(m));           // a snapshot does not use up the display update
+    CHECK(memcmp(&s, &shown, sizeof(s)) == 0);
+
+    m.forgetRemoteValues();
+    m.onValue("bypass_state", "35");
+    CHECK(step(m));
+    m.snapshot(&s);
+    CHECK(s.valid == GUI_FAN_BYPASS);
+    CHECK(memcmp(&s, &shown, sizeof(s)) == 0);
+  }
+
+  TEST("no display: nothing goes to the screen, snapshot() still works");
+  {
+    display_present = false;
+    FanDataManager m;
+    feedAll(m);
+    CHECK(!step(m));
+    GUI_FanData_t s;
+    m.snapshot(&s);
+    CHECK(s.valid == ALL_BITS);
+    CHECK(s.supply_duty == 42 && s.heat_recovery == 87 && s.heat_saved_ytd == 2140);
+    display_present = true;
   }
 
   printf("\n%d checks, %d failed\n", checks, failures);

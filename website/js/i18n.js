@@ -20,6 +20,7 @@ export const EN = {
   "device.wall": "Wall display",
   "device.desktop": "Desktop display",
   "device.bridge": "MQTT bridge",
+  "device.webapp": "Bridge box and phone",
   "marker.controls": "Controls",
   "marker.sensors": "Sensors & data",
   "marker.filter": "Filter change alert",

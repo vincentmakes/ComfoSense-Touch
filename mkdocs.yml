@@ -95,6 +95,7 @@ nav:
     - Languages: user-guide/languages.md
     - Dimming and Night Mode: user-guide/dimming-night-mode.md
     - Remote Client Mode: user-guide/remote-client.md
+    - Web App: user-guide/web-app.md
     - Web Log and OTA: user-guide/web-log-ota.md
   - Home Assistant & MQTT:
     - MQTT Commands: home-assistant/mqtt.md

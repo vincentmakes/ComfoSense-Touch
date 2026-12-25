@@ -17,6 +17,7 @@ press on Update, the update file next to it (see "Firmware card" below).
 - `web/zones.json`: the time zones with their POSIX text. Made by
   `python3 scripts/portal/make_zones.py` from the machine's tzdata, run once
   and committed.
+- `app/index.html`, `app/fonts/`: the web app at `/app`, see "Web app" below.
 - `tools/mock_device.mjs`: a stand-in for the device (plain node), `POST /update`
   included. At `/` it serves the firmware's web log page itself, read from
   `src/ota/ota.cpp` (the pieces `R"HTML( ... )HTML"` of `serverIndex`), with
@@ -27,9 +28,9 @@ press on Update, the update file next to it (see "Firmware card" below).
 ## Build
 
 ```bash
-python3 scripts/portal/build.py                 # writes src/portal/portal_page.h
-python3 scripts/portal/build.py --check         # fails when the header is out of date
-python3 scripts/portal/build.py --html page.html   # also writes the page, to look at it
+python3 scripts/portal/build.py                 # writes src/portal/portal_page.h and app_page.h
+python3 scripts/portal/build.py --check         # fails when a header is out of date
+python3 scripts/portal/build.py --html page.html   # also writes the setup page, to look at it (--app-html: the app)
 ```
 
 The header holds the gzipped page (`PORTAL_PAGE_GZ`, `PORTAL_PAGE_GZ_LEN`)
@@ -40,14 +41,15 @@ needed more).
 ## Look at it, test it
 
 ```bash
-node portal/tools/mock_device.mjs --scenario first   # or home, box; then open http://127.0.0.1:8080/setup
+node portal/tools/mock_device.mjs --scenario first   # or home, box, client; then open http://127.0.0.1:8080/setup
 node portal/tools/test_portal.mjs                    # all tests; a word as argument runs only the matching ones
 node portal/tools/replay_save.mjs                    # the page's save bodies: firmware rules vs. stand-in
 ```
 
 The stand-in serves the bytes of `src/portal/portal_page.h`, so build first.
 Scenarios: `first` (first start, setup Wi-Fi), `home` (configured, on the
-home network, page in German), `box` (bridge box, no screen). A join fails
+home network, page in German), `box` (bridge box, no screen), `client`
+(`home` as a remote client). A join fails
 when the Wi-Fi password starts with `wrong`. The tests need Playwright with
 Chromium; they are not part of CI. `replay_save.mjs` needs node and g++ only:
 it makes save bodies with the page's own `body()`, sends them to the
@@ -82,6 +84,9 @@ network is unchanged.
 | `POST /api/save` | Form body (`application/x-www-form-urlencoded`): `wifi_on`, `ssid`, `wifi_pass`, `mode`, `mqtt_on`, `mqtt_host`, `mqtt_port`, `mqtt_user`, `mqtt_pass`, `mqtt_prefix`, `tz`, `lang`, `dim_on`, `brightness`, `night_on`, `night_start`, `night_end`, `night_always`, `wake_s`, `filter_days`, `name` (switches `0` / `1`, times in minutes of the day). A bridge box sends no `wifi_on`, `mode` or screen fields (it sends `name`). `name`: spaces at both ends are removed, then at most 24 bytes of UTF-8, no control character (C0, DEL, C1), empty = no name; else the error `name`. Needs no restart. Answer 200 `{"ok":true,"restart":false,"join":true}` or 400 `{"ok":false,"errors":["mqtt_host",…]}`. |
 | `GET /api/devices` | `{"self":{"id","name","role","rev","fw","ip","host"},"others":[{…},…]}` (same fields; `role` `bridge` / `client`). `others`: the other devices on the same MQTT broker and topic prefix, at most 8, in the order they were first seen; empty while MQTT is not connected. |
 | `GET /api/join` | `{"state":"trying"}`, `{"state":"ok","ip":"192.168.1.42"}`, `{"state":"failed"}`, or `{"state":"idle"}` (no join test since the start). |
+| `GET /app` | The web app (`Content-Encoding: gzip`), and its other files at the paths of `APP_ASSETS` (`src/portal/app_page.h`; cached for good, each path has a hash of the file). A bridge only: 404 on a remote client, as the next two. |
+| `GET /api/live` | What the screen's MAIN and PERFORMANCE pages show: `{"fw","name","lang","speed","boost","boost_min","mode","profile","in_temp_x10","in_hum","out_temp_x10","out_hum","filter_days","filter_line","filter_warn","error","time","date","wifi","screen","unit","perf":{…}}`. A value that is not known has no key; while `unit` is false (nothing heard of the ventilation unit) none of its values has one. `?lang=xx`: language of `date` and `filter_line`, else the device's. |
+| `POST /api/app/press` | Form body: `b` = `minus`, `plus`, `boost`, `mode` (with `v` = `auto` / `manual`, the wanted mode) or `profile` (with `v` = `0` normal, `1` cool, `2` warm), optional `lang` as above. Answer 200 = the JSON of `/api/live` after the press; 400 `{"ok":false}` for anything else. |
 | `POST /api/restart` | `{"ok":true}`, then the device restarts. |
 | `POST /api/erase` | `{"ok":true}`, erases the settings and restarts. |
 
@@ -117,11 +122,58 @@ What the page does:
   error).
 - Restart: "The device restarts", after 8 s the state is asked every 2 s and
   the page reloads when the device answers.
-- "Web log and firmware update" goes to `/`, the device's existing page.
+- "Web log and firmware update" goes to `/?log=1`, the device's existing page.
+- "Web app" (`app_link`), before it: goes to `/app`, shown only when `c.mode` is
+  `bridge` (a remote client has no web app). The web log page has the same
+  link, with the same rule.
 - At the very bottom, one line that is not translated: `ComfoSense Touch ·
   Vincent Verdet · comfosense-touch.verdet.me` (link to the site, new tab).
   The owner's rule: this credit line stays; `scripts/ci/repo_checks.sh`
-  fails without his name in `web/index.html` and in `src/ota/ota.cpp`.
+  fails without his name in `web/index.html`, `app/index.html` and
+  `src/ota/ota.cpp`.
+
+## Web app (`/app`)
+
+The pages MAIN and PERFORMANCE of the touch screen in the browser, live, also
+for a bridge box without a screen: a replica of the 480 × 480 screen, scaled to
+the window (at the top of a window taller than wide, else centred). It talks
+to the device only.
+
+- `app/index.html`: the page (CSS, markup, script). Positions, sizes and
+  colours are those of `src/ui/Content/screens/screen.c`, `screen_advanced.c`
+  and `screen_widgets.c`; the drawings are SVG. **A changed screen in the
+  firmware needs the same change here.**
+- `app/fonts/`: Montserrat 400, 500 and 700 as WOFF2 subsets, made once by
+  `bash scripts/portal/make_app_fonts.sh` (npm, fonttools, brotli) and
+  committed; run it again when `GUI_FONT_EXTRA_CHARS` changes.
+- The build puts in: the words, from `src/ui/i18n/strings.c` (the ids named in
+  the page, `data-s="POWER"` or `"POWER"` in the script; it fails when a
+  language lacks one), the texts of the two links from `web/i18n.json`, and the
+  paths of the other files (`{{icon.png}}`). The icons are read from
+  `design/logo/web/`, the web app manifest is written by the build. Budgets:
+  20 KB gzip for the page, 45 KB for the fonts.
+- `GET /api/live` once a second while the page is visible, 4 s timeout; after
+  three failed polls in a row no Wi-Fi bars and `--` everywhere. A press shows
+  the answer at once; presses go out one after the other, and when one gets no
+  answer those still waiting are dropped.
+- Language: the device's (`lang` of the answer). A bridge box (`screen` false)
+  has no language setting: the browser's, sent as `lang` with every request
+  (all but the first poll).
+- Outside the square, not scaled with it: the page switch (`#switch`, house =
+  MAIN, gauge = PERFORMANCE), under the square in an upright window, to its
+  right in a wide one; then the links and the credit line.
+- Page switch, swipe, arrow keys: change of page. Keys `+ - b m p` on MAIN.
+- Differences from the screen: no page dots (the switch replaces them); the
+  fan's arcs are dim while the speed is not known.
+- Older browsers: the page that is not shown has the attribute `inert`, set
+  with `toggleAttribute()`, and the CSS hides `[inert]`; the DOM property
+  alone does nothing in a browser without `inert`.
+
+```bash
+node portal/tools/mock_device.mjs --scenario box     # then open http://127.0.0.1:8080/app (home: German)
+node portal/tools/test_app.mjs [folder] [filter]     # all tests; with a folder also screenshots, compared with the firmware's renders
+curl -d '{"unit":false}' http://127.0.0.1:8080/__test/live   # change what the stand-in reports (LIVE in mock_device.mjs)
+```
 
 ## Devices card
 

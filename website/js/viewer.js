@@ -27,7 +27,7 @@ const FORCE_FALLBACK = params.get('viewer-fallback') === '1';
 // are <device>-<page>-<lang>.png on a language page (tools/build_pages.py also
 // writes that address into the page), English keeps <device>-<page>.png
 const PAGE_LANG = LANGS.includes(document.documentElement.lang) ? document.documentElement.lang : 'en';
-const stillName = (dev, name) => (dev.pages && PAGE_LANG !== 'en' ? name.replace(/\.png$/, '-' + PAGE_LANG + '.png') : name);
+const stillName = (dev, name) => ((dev.pages || dev.screen) && PAGE_LANG !== 'en' ? name.replace(/\.png$/, '-' + PAGE_LANG + '.png') : name);
 
 const viewers = new Map();         // element -> state
 window.__viewers = window.__viewers || {};
@@ -53,15 +53,16 @@ export function loadModel(file) {
   return modelCache.get(file);
 }
 const imageCache = new Map();
-export function loadScreen(page, lang) {
-  const key = page + '-' + lang;
+// the screen picture of a page: assets/<folder>/<page>-<lang>.png
+export function loadScreen(page, lang, folder = 'screens') {
+  const key = folder + '/' + page + '-' + lang;
   if (!imageCache.has(key)) {
     imageCache.set(key, new Promise((resolve, reject) => {
       const img = new Image();
       img.decoding = 'async';
       img.onload = () => resolve(img);
       img.onerror = () => reject(new Error('screen ' + key));
-      img.src = asset('screens/' + key + '.png');
+      img.src = asset(key + '.png');
     }).catch((e) => {
       // not cached: the next page or language change tries again
       imageCache.delete(key);
@@ -255,14 +256,14 @@ async function buildLive(v) {
   if (built.display) {
     v.displayMesh = built.display;
     const c = document.createElement('canvas');
-    c.width = c.height = 480;
+    [c.width, c.height] = v.dev.screen ? v.dev.screen.size : [480, 480];
     v.screenCtx = c.getContext('2d');
     v.screenTex = new THREE.CanvasTexture(c);
     v.screenTex.colorSpace = THREE.SRGBColorSpace;
     v.screenTex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
     built.display.material.emissiveMap = v.screenTex;
     built.display.material.needsUpdate = true;
-    v.screenImg = await loadScreen(v.page, v.lang);
+    v.screenImg = await loadScreen(v.page, v.lang, v.dev.screen?.folder);
     v.shown = { page: v.page, lang: v.lang };   // page and language of screenImg
     drawScreen(v, v.screenImg, null, 0, 0);
   }
@@ -307,11 +308,11 @@ async function buildLive(v) {
 }
 
 function drawScreen(v, a, b, offset, dir) {
-  const g = v.screenCtx;
+  const g = v.screenCtx, { width: w, height: h } = g.canvas;
   g.fillStyle = '#000';
-  g.fillRect(0, 0, 480, 480);
-  if (!b) { g.drawImage(a, 0, 0, 480, 480); }
-  else {
+  g.fillRect(0, 0, w, h);
+  if (!b) { g.drawImage(a, 0, 0, w, h); }
+  else {   // the slide between two pages (a device with pages: 480 x 480)
     g.drawImage(a, -dir * offset, 0, 480, 480);
     g.drawImage(b, dir * (480 - offset), 0, 480, 480);
   }
@@ -561,7 +562,7 @@ async function onAttrs(v) {
 async function showScreen(v, prevPage) {
   const want = v.page + '-' + v.lang;
   v.wantScreen = want;
-  const img = await loadScreen(v.page, v.lang).catch(() => null);
+  const img = await loadScreen(v.page, v.lang, v.dev.screen?.folder).catch(() => null);
   // demo: switch only once the pieces of the new language are there
   if (img && v.sim && !(await demoAtlasReady(v, v.lang))) return;
   if (!img || v.wantScreen !== want) return;

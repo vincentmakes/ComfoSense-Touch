@@ -91,6 +91,12 @@ void FanDataManager::updateDisplay() {
     if (!hasDisplay()) return;
 
     GUI_FanData_t d;
+    snapshot(&d);
+    GUI_update_fan_data(&d);
+}
+
+void FanDataManager::snapshot(GUI_FanData_t* out) const {
+    GUI_FanData_t& d = *out;
     memset(&d, 0, sizeof(d));
 
     if (has(SUPPLY_DUTY))  { d.supply_duty  = roundClamped(values[SUPPLY_DUTY], 0, 100);   d.valid |= GUI_FAN_SUPPLY_DUTY; }
@@ -122,8 +128,6 @@ void FanDataManager::updateDisplay() {
         d.heat_recovery = roundClamped(v, 0, 100);
         d.valid |= GUI_FAN_HEAT_RECOVERY;
     }
-
-    GUI_update_fan_data(&d);
 }
 
 } // namespace comfoair

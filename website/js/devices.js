@@ -1,8 +1,9 @@
-// The three devices of the site: which printed parts, how they are assembled,
+// The four models of the site (wall, desktop, bridge, and the bridge box with a
+// phone for the web app): which printed parts, how they are assembled,
 // what is modelled in code, colours, start pose and feature markers.
 // Units: millimetres. Axes: x right, y up, z towards the viewer.
 // Wall and desktop: origin at the centre of the display, front of the glass at z = 0.
-// Bridge: origin at the centre of the box.
+// Bridge and web app: origin at the centre of the box.
 import * as THREE from './vendor/three.module.min.js';
 import { t } from './i18n.js';
 
@@ -89,6 +90,9 @@ export function makeMaterials() {
     led: new THREE.MeshBasicMaterial({ color: 0x3ad16a }),
     ledRed: new THREE.MeshBasicMaterial({ color: 0xff3b2f }),
     cable: plastic(0xf4f4f2, 0.7),
+    phoneFrame: new THREE.MeshStandardMaterial({ color: 0xa9b0b7, roughness: 0.36, metalness: 0.85 }),
+    phoneBack: plastic(0x39434d, 0.5),
+    lens: new THREE.MeshStandardMaterial({ color: 0x0b1118, roughness: 0.15, metalness: 0.2, envMapIntensity: 0.5 }),
   };
 }
 
@@ -262,6 +266,90 @@ export function partMesh(part, mat, matrix) {
 }
 
 // ---------------------------------------------------------------------------
+// Phone (web app): a generic current phone, modelled in code. On purpose no
+// logo, no name and no detail of a brand. Origin at the centre of the body,
+// the screen towards +z.
+// ---------------------------------------------------------------------------
+const PHONE = { w: 71.5, h: 147, d: 7.8, r: 11.5, edge: 1.1 };
+// The screenshot of the web app (assets/webapp/, 780 x 1688 pixels), whole and
+// in its own proportion: the page is black to its edges, so the black glass
+// around it reads as the rest of the screen. The strip above it (5.5 mm) is
+// room for the camera hole, nothing covers the page.
+const PHONE_SCREEN = { w: 64.1, h: 64.1 * 1688 / 780, r: 4, top: 5.5 };
+
+function roundedRect(w, h, r) {
+  const s = new THREE.Shape(), x = w / 2 - r, y = h / 2 - r;
+  s.absarc(x, -y, r, -Math.PI / 2, 0);
+  s.absarc(x, y, r, 0, Math.PI / 2);
+  s.absarc(-x, y, r, Math.PI / 2, Math.PI);
+  s.absarc(-x, -y, r, Math.PI, Math.PI * 1.5);
+  s.closePath();
+  return s;
+}
+// A plate w x h x d with corners of radius r and rounded edges, centred
+function roundedPlate(w, h, d, r, edge, mat, x, y, z, parent) {
+  const g = new THREE.ExtrudeGeometry(roundedRect(w - 2 * edge, h - 2 * edge, r - edge),
+    { depth: d - 2 * edge, bevelThickness: edge, bevelSize: edge, bevelSegments: 5, curveSegments: 20 });
+  g.translate(0, 0, edge - d / 2);
+  // one vertex per place, so the edges are shaded round
+  const p = g.attributes.position, places = new Map(), pos = [], idx = [];
+  for (let i = 0; i < p.count; i++) {
+    const v = [p.getX(i), p.getY(i), p.getZ(i)], key = v.map((c) => Math.round(c * 1e4)).join();
+    if (!places.has(key)) { places.set(key, pos.length / 3); pos.push(...v); }
+    idx.push(places.get(key));
+  }
+  const m = new THREE.Mesh(creasedGeometry(pos, idx), mat);
+  m.position.set(x, y, z);
+  parent.add(m);
+  return m;
+}
+function disc(r, d, mat, x, y, z, parent) {
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, d, 32), mat);
+  m.rotation.x = Math.PI / 2;
+  m.position.set(x, y, z);
+  parent.add(m);
+  return m;
+}
+
+function buildPhone(mats) {
+  const g = new THREE.Group();
+  const { w, h, d, r, edge } = PHONE;
+  const front = d / 2, back = -d / 2;
+  roundedPlate(w, h, d, r, edge, mats.phoneFrame, 0, 0, 0, g);
+  // glass on the front and back plate: they fill the flat part inside the edge
+  const plate = (mat, z) => roundedPlate(w - 2 * edge, h - 2 * edge, 0.5, r - edge, 0.2, mat, 0, 0, z, g);
+  plate(mats.glass, front);
+  plate(mats.phoneBack, back);
+  const glass = front + 0.25;
+  // screen picture (texture set by the viewer), the same kind of material as the
+  // display of the other devices: the picture as is plus a faint reflection
+  const geo = new THREE.ShapeGeometry(roundedRect(PHONE_SCREEN.w, PHONE_SCREEN.h, PHONE_SCREEN.r), 12);
+  const p = geo.attributes.position, uv = geo.attributes.uv;
+  for (let i = 0; i < p.count; i++) uv.setXY(i, p.getX(i) / PHONE_SCREEN.w + 0.5, p.getY(i) / PHONE_SCREEN.h + 0.5);
+  const display = new THREE.Mesh(geo, new THREE.MeshPhysicalMaterial({
+    color: 0x000000, emissive: 0xffffff, emissiveIntensity: 1, roughness: 0.12, metalness: 0,
+    envMapIntensity: 0, toneMapped: false,
+  }));
+  display.position.set(0, h / 2 - PHONE_SCREEN.top - PHONE_SCREEN.h / 2, glass + DISPLAY_Z);
+  display.name = 'display';
+  g.add(display);
+  disc(1.45, 0.1, mats.lens, 0, h / 2 - 3.7, glass, g);   // front camera, in the strip
+  // side buttons
+  box(0.9, 16, 2.6, mats.phoneFrame, w / 2, 22, 0, g, 0.4);
+  box(0.9, 10, 2.6, mats.phoneFrame, -w / 2, 30, 0, g, 0.4);
+  box(0.9, 10, 2.6, mats.phoneFrame, -w / 2, 17, 0, g, 0.4);
+  // back: a small camera bump with two lenses and a light
+  const cx = w / 2 - 15, cy = h / 2 - 21;
+  roundedPlate(16, 29, 2.4, 8, 0.7, mats.phoneBack, cx, cy, back - 1, g);
+  for (const y of [cy + 6.4, cy - 6.4]) {
+    disc(5.2, 0.7, mats.phoneFrame, cx, y, back - 2.4, g);
+    disc(4.4, 0.8, mats.lens, cx, y, back - 2.5, g);
+  }
+  disc(1.5, 0.4, mats.connector, cx - 13, cy + 6.4, back - 0.3, g);
+  return { group: g, display };
+}
+
+// ---------------------------------------------------------------------------
 // Devices
 // ---------------------------------------------------------------------------
 const TILT = 19.97 * Math.PI / 180;   // stand face, measured on Body12
@@ -422,6 +510,30 @@ export const DEVICES = {
         new THREE.Vector3(0, -104, -2), new THREE.Vector3(0, -118, -8)]);
       g.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 24, 2.3, 12, false), mats.cable));
       return { group: g, display: null, displayMatrix: null };
+    },
+  },
+  // The bridge box as above and a phone that shows the web app (section
+  // #web-app), both at their real size. A tall viewer: css/viewer.css gives
+  // this device its aspect ratio.
+  webapp: {
+    title: t('device.webapp'),
+    model: 'bridge.json',
+    pages: false,
+    // the picture on the phone: assets/webapp/main-<lang>.png, its size
+    screen: { folder: 'webapp', size: [780, 1688] },
+    startYaw: -22, startPitch: 0,
+    camera: { fov: { labels: 28.5, numbers: 28.5, none: 28.5 }, stillFov: 28.5, elevation: 8, distance: 700, target: [36, 40, 0] },
+    pivot: [36, 0, 0],
+    stills: { main: 'webapp-main.png' },
+    build(parts, mats) {
+      const g = new THREE.Group();
+      g.add(DEVICES.bridge.build(parts, mats).group);
+      const { group: phone, display } = buildPhone(mats);
+      // lower edges level, the phone a little in front and turned towards the box
+      phone.position.set(84, -8.5, 14);
+      phone.rotation.y = 10 * Math.PI / 180;
+      g.add(phone);
+      return { group: g, display, displayMatrix: null };
     },
   },
 };

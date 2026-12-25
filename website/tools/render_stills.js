@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 // Renders the still pictures of the viewers (used without WebGL and before the
 // 3D model is loaded): each device at the viewer's start camera, 1040 x 1040,
-// transparent background, to assets/stills/<name>.png.
+// transparent background, to assets/stills/<name>.png (the bridge box with
+// the phone is taller: 1040 x 1560, its aspect ratio in css/viewer.css).
 // Usage: node tools/render_stills.js [LANG ...]   (needs Playwright with Chromium)
-//   no argument or en: the six English stills and the one of the mounting
+//   no argument or en: the seven English stills and the one of the mounting
 //   animation, the same for every language (<name>.png)
 //   de, fr, ...: the stills that show a screen, with the screen in that
 //   language (<name>-<lang>.png), for the main page in that language
@@ -25,6 +26,7 @@ const STILLS = [
   ['wall-network', 'wall', 'network', true],
   ['desktop-main', 'desktop', 'main', true],
   ['bridge', 'bridge', 'main', false],
+  ['webapp-main', 'webapp', 'main', true],   // the bridge box and a phone with the web app
   ['mounting', 'mounting', 'main', false],   // the mounting animation at its start, screen dark
 ];
 // the languages of the screen: LANGS of js/devices.js
@@ -75,7 +77,7 @@ for f in sys.argv[1:]:
     await browser.close();
     browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
   }
-  const page = await browser.newPage({ viewport: { width: 1040, height: 1040 }, deviceScaleFactor: 1 });
+  const page = await browser.newPage({ viewport: { width: 1040, height: 1560 }, deviceScaleFactor: 1 });
   page.on('pageerror', (e) => console.error('page error:', e.message));
   const files = [];
   for (const [name, device, p, lang] of JOBS) {

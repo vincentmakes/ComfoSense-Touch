@@ -1007,6 +1007,9 @@ namespace comfoair {
             fanDataManager->onValue(decoded_name, decoded_val);
           }
 
+          // Main-screen values and errors for the web app (/app)
+          liveValues.onValue(decoded_name, decoded_val, millis());
+
           // Route filter data
           if (filterManager) {
             if (strcmp(decoded_name, "remaining_days_filter_replacement") == 0) {

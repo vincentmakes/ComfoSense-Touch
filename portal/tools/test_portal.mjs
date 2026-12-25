@@ -543,6 +543,28 @@ test("link to the web log page", async () => {
   eq(u.pathname + u.search, "/?log=1", "same tab, path /?log=1");
 });
 
+test("links to the web app: on a bridge only (setup page, web log page)", async () => {
+  // The bridge with a screen, the bridge box, a device at its first start (a bridge); then a remote client
+  for (const [name, shown] of [["home", true], ["box", true], ["first", true], ["client", false]]) {
+    const page = await open(name);
+    eq(await visible(page, "#app-link"), shown, name + ": setup page");
+    if (shown) {
+      eq(await page.textContent("#app-link"), "Web app", name + ": text");
+      await page.click("#app-link"); await page.waitForSelector("#stage");
+      eq(new URL(page.url()).pathname, "/app", name + ": same tab, path /app");
+    }
+    await page.goto(BASE + "/?log=1");
+    await page.waitForFunction(() => document.getElementById("who").textContent !== "");
+    eq(await visible(page, "#app"), shown, name + ": web log page");
+    if (shown) {
+      eq(await page.textContent("#app"), "Web app", name + ": text on the web log page");
+      await page.click("#app"); await page.waitForSelector("#stage");
+      eq(new URL(page.url()).pathname, "/app", name + ": web log page's link");
+    }
+    if (name !== "client") await closePage();
+  }
+});
+
 test("on the setup Wi-Fi: / is the setup page, /?log=1 the web log", async () => {
   await setScenario("first");
   let r = await fetch(BASE + "/", { redirect: "manual" });

@@ -17,6 +17,8 @@
   -webkit-tap-highlight-color: transparent;
   cursor: grab;
 }
+/* the bridge box and a phone are tall together (the still has the same shape) */
+.viewer[data-device="webapp"] { aspect-ratio: 2 / 3; }
 /* device demo: hand over pressable things of the screen (set by viewer.js) */
 .viewer.is-pressable:not(.is-lost) { cursor: pointer; }
 .viewer.is-dragging { cursor: grabbing; }

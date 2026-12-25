@@ -1,7 +1,7 @@
 #ifndef PORTAL_H
 #define PORTAL_H
 
-// Setup portal on the device's one web server (port 80, created in
+// Setup portal and web app (/app, bridge only) on the device's one web server (port 80, created in
 // ota.cpp): the page at /setup, its JSON API (portal/README.md), the
 // captive portal while the setup access point is open, and the checks that
 // keep other websites out (the device has no login). Rules that need no
@@ -11,6 +11,7 @@
 #include <Arduino.h>
 #include <DNSServer.h>
 #include "portal_logic.h"
+#include "app_logic.h"
 
 class WebServer;
 
@@ -43,6 +44,14 @@ struct PortalApply {
 
 // Defined in main.cpp
 void portalApplySettings(const PortalApply& a);
+
+// Web app (/app, bridge only), defined in main.cpp. Both run in a request
+// handler: no waiting there.
+// What the page shows now. lang_code: language of date and filter line, ""
+// or unknown = the device's. The texts in out stay valid until the next call.
+void appFillLive(AppLive& out, const char* lang_code);
+// A press on the page, as the same press on the touch screen
+void appPress(const AppPress& p);
 
 class Portal {
  public:
@@ -109,6 +118,11 @@ class Portal {
   void handleErase();
   void handleDevices();
   void handleNotFound();
+  // Web app
+  void handleApp();
+  void handleAppLive();
+  void handleAppPress();
+  void sendLive(const char* lang_code);
 
   void hostAddresses(char* sta, size_t sta_size, char* ap, size_t ap_size);
   void sendJson(int code, const portal::JsonWriter& w);

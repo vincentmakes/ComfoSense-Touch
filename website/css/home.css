@@ -493,6 +493,61 @@ html:not(.js) .feature-list::before {
   color: var(--cyan-text);
 }
 
+/* ---------- web app: the bridge box and a phone (#web-app) ---------- */
+/* Always dark, as the video band: the colour tokens of its texts and links
+   are the dark ones in both themes. */
+.webapp {
+  --text-1: var(--dark-text-1);
+  --text-2: var(--dark-text-2);
+  --border-1: var(--dark-border);
+  --link: #00c6ff;
+  --link-hover: #7fe0ff;
+  --focus: var(--cyan);
+}
+
+.webapp-split {
+  display: grid;
+  grid-template-columns: minmax(0, 460px) minmax(0, 1fr);
+  gap: 56px;
+  align-items: center;
+}
+
+/* a lighter panel: the antenna of the box and the phone's glass are black */
+.webapp-stage {
+  width: 100%;
+  max-width: 460px;
+  border: 1px solid var(--dark-border);
+  border-radius: var(--r-lg);
+  background: linear-gradient(160deg, #7896a9 0%, #45697f 100%);
+}
+.webapp-stage .viewer { --viewer-focus: #fff; }   /* the ring on the panel */
+
+.webapp-points {
+  list-style: none;
+  margin-top: 22px;
+}
+
+.webapp-points li {
+  padding: 12px 0;
+  border-top: 1px solid var(--border-1);
+  font-size: 15.5px;
+  line-height: 1.6;
+  color: var(--text-2);
+}
+
+.webapp-points strong {
+  color: var(--text-1);
+  font-weight: 600;
+}
+
+/* printed with its background, else light text on white paper */
+@media print {
+  .webapp {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}
+
 /* ---------- features ---------- */
 .hairline {
   display: grid;
@@ -1226,7 +1281,8 @@ ewt-no-port-picked-dialog {
   .hero-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 480px); gap: 32px; }
 
   .screens-split,
-  .mount-split { gap: 48px; }
+  .mount-split,
+  .webapp-split { gap: 48px; }
   .about-split { grid-template-columns: 220px minmax(0, 1fr); gap: 40px; }
 
   .hairline { grid-template-columns: repeat(2, 1fr); }
@@ -1237,6 +1293,7 @@ ewt-no-port-picked-dialog {
   .hero-grid,
   .screens-split,
   .mount-split,
+  .webapp-split,
   .split-2 {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1247,6 +1304,7 @@ ewt-no-port-picked-dialog {
     justify-self: center;
     position: static;
   }
+  .webapp-stage { justify-self: center; }
 
   .device-grid {
     grid-template-columns: minmax(0, 1fr);

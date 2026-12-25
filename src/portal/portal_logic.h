@@ -606,18 +606,25 @@ inline bool owedRestartDue(JoinPhase phase, uint32_t ms_since_ok, bool portal_op
 //                     the access point is open (captive probes)
 //   anything else  -> /setup while the access point is open (phones'
 //                     captive portal probes), else none (404)
+//   /app           -> /app on the device's address, access point open or not
+//                     (as /setup: a page asked for by name, never a captive
+//                     probe); only where the page exists (has_app, bridge),
+//                     else it is "anything else"
 // Allowed name: only "/" reached on the access point's own address while it
 // is open, without the query argument "log", -> /setup (the NETWORK screen
 // shows that address; "/?log=1" is the web log page). On the home network
 // "/" stays the web log page.
 //   on_ap      the connection's local address is the access point's address
 //   wants_log  the request has the query argument "log"
+//   has_app    this device serves the web app
 inline const char* portalRedirect(const char* path, bool host_allowed, bool portal_open,
-                                  bool on_ap = false, bool wants_log = false) {
+                                  bool on_ap = false, bool wants_log = false,
+                                  bool has_app = false) {
   if (!path) return NULL;
   if (host_allowed)
     return (on_ap && portal_open && !wants_log && strcmp(path, "/") == 0) ? "/setup" : NULL;
   if (strcmp(path, "/setup") == 0) return "/setup";
+  if (has_app && strcmp(path, "/app") == 0) return "/app";
   if (strcmp(path, "/") == 0) return portal_open ? "/setup" : "/";
   return portal_open ? "/setup" : NULL;
 }

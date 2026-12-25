@@ -1,17 +1,24 @@
 #!/usr/bin/env python3
-"""Builds the setup page the device serves at /setup.
+"""Builds the two pages the device serves: /setup and the web app /app.
 
 portal/web/index.html + i18n.json + zones.json -> one page (texts and time
 zones put in the two placeholders), gzipped, written as the C array of
-src/portal/portal_page.h. Standard library only.
+src/portal/portal_page.h.
 
-  python3 scripts/portal/build.py               write src/portal/portal_page.h
-  python3 scripts/portal/build.py --check       exit 1 when the header is not the
+portal/app/index.html -> src/portal/app_page.h: the page (gzipped) with the
+screen's words of src/ui/i18n/strings.c and two texts of i18n.json put in, and
+the table of its other files, each at a path with a hash of its bytes: the
+fonts of portal/app/fonts/, the icons of the logo pack design/logo/web/ and
+the web app manifest, which is written here. Standard library only.
+
+  python3 scripts/portal/build.py               write both headers
+  python3 scripts/portal/build.py --check       exit 1 when a header is not the
                                                 build of the current sources
-  python3 scripts/portal/build.py --html PATH   also write the page itself, to look at it
+  python3 scripts/portal/build.py --html PATH   also write the setup page itself, to look at it
+  python3 scripts/portal/build.py --app-html PATH   the same for the app's page
 
 The check compares the SHA-256 of the page in the header's comment and the
-page the header's bytes gunzip to, never the gzip bytes (zlib versions
+page the header's bytes gunzip to (and the bytes of the app's other files), never the gzip bytes (zlib versions
 differ between machines)."""
 import argparse
 import gzip
@@ -26,6 +33,19 @@ WEB = os.path.join(ROOT, "portal", "web")
 HEADER = os.path.join(ROOT, "src", "portal", "portal_page.h")
 LANGS = 6
 BUDGET = 24 * 1024   # bytes of gzip in flash (20 KB until 2.1.0, raised for the Firmware card)
+
+APP = os.path.join(ROOT, "portal", "app")
+APP_HEADER = os.path.join(ROOT, "src", "portal", "app_page.h")
+STRINGS = os.path.join(ROOT, "src", "ui", "i18n", "strings.c")
+LOGO = os.path.join(ROOT, "design", "logo", "web")
+APP_LANGS = ("en", "de", "fr", "it", "nl", "es")
+APP_BUDGET = 20 * 1024        # the page, bytes of gzip
+APP_FONT_BUDGET = 45 * 1024   # all fonts together
+APP_FONTS = ("montserrat-400.woff2", "montserrat-500.woff2", "montserrat-700.woff2")
+APP_ICONS = (("apple-touch-icon.png", 180), ("icon-192.png", 192), ("icon-512.png", 512),
+             ("icon-maskable-512.png", 512), ("favicon.svg", None))
+APP_TYPES = {".woff2": "font/woff2", ".png": "image/png", ".svg": "image/svg+xml",
+             ".webmanifest": "application/manifest+json"}
 
 
 def fail(text):
@@ -99,10 +119,193 @@ def read_header():
     return sha.group(1), packed, int(size.group(1))
 
 
+# ---- The web app (/app) ----------------------------------------------------
+
+def read_bytes(path):
+    try:
+        with open(path, "rb") as f:
+            return f.read()
+    except OSError:
+        fail(os.path.relpath(path, ROOT) + ": cannot read it")
+
+
+def c_unescape(text):
+    """The bytes of a C string literal, as text."""
+    simple = {"n": b"\n", "t": b"\t", "r": b"\r", '"': b'"', "'": b"'", "\\": b"\\", "?": b"?"}
+    out = b""
+    for m in re.finditer(r"\\x([0-9a-fA-F]+)|\\([0-7]{1,3})|\\(.)|([^\\]+)", text, re.S):
+        if m.group(4) is not None:
+            out += m.group(4).encode("utf-8")
+        elif m.group(3) is not None:
+            if m.group(3) not in simple:
+                fail("strings.c: unknown escape \\" + m.group(3))
+            out += simple[m.group(3)]
+        else:
+            value = int(m.group(1), 16) if m.group(1) else int(m.group(2), 8)
+            if value > 255:
+                fail("strings.c: escape out of range in " + text)
+            out += bytes([value])
+    try:
+        return out.decode("utf-8")
+    except UnicodeDecodeError:
+        fail("strings.c: not UTF-8: " + text)
+
+
+def screen_texts(ids):
+    """GUI_STR_<id> of src/ui/i18n/strings.c, one list per id in the order of
+    APP_LANGS; one entry when all are the same. The firmware shows English for
+    an entry a language lacks, but its host test allows none to be missing:
+    here it is an error too."""
+    src = read_bytes(STRINGS).decode("utf-8")
+    literal = r'"(?:[^"\\\n]|\\.)*"'
+    tables = []
+    for lang in APP_LANGS:
+        m = re.search(r"\bstrings_" + lang + r"\s*=\s*\{(.*?)^\};", src, re.S | re.M)
+        if not m:
+            fail("strings.c: no table strings_" + lang)
+        table = {}
+        for e in re.finditer(r"^\s*\[GUI_STR_(\w+)\]\s*=\s*((?:" + literal + r"\s*)+),", m.group(1), re.M):
+            table[e.group(1)] = "".join(c_unescape(s[1:-1]) for s in re.findall(literal, e.group(2)))
+        tables.append(table)
+    missing = [i + " (" + lang + ")" for i in ids for lang, table in zip(APP_LANGS, tables) if not table.get(i)]
+    if missing:
+        fail("texts of the app not in strings.c: " + " ".join(missing))
+    return {i: same_as_one([table[i] for table in tables]) for i in ids}
+
+
+def same_as_one(texts):
+    return texts[:1] if len(set(texts)) == 1 else texts
+
+
+def app_assets():
+    """The files next to the page: [(name, path, type, bytes)]."""
+    assets = []
+
+    def put(folder, name, data):
+        base, ext = os.path.splitext(name)
+        path = "/app/" + folder + "/" + base + "." + hashlib.sha256(data).hexdigest()[:8] + ext
+        assets.append((name, path, APP_TYPES[ext], data))
+        return path
+
+    for name in APP_FONTS:
+        data = read_bytes(os.path.join(APP, "fonts", name))
+        if data[:4] != b"wOF2":
+            fail("portal/app/fonts/" + name + ": not a WOFF2 file")
+        put("f", name, data)
+    fonts = sum(len(a[3]) for a in assets)
+    if fonts > APP_FONT_BUDGET:
+        fail(str(fonts) + " bytes of fonts, more than the " + str(APP_FONT_BUDGET) + " of the budget")
+    paths = {}
+    for name, size in APP_ICONS:
+        data = read_bytes(os.path.join(LOGO, name))
+        if size is None:
+            if b"<svg" not in data:
+                fail("design/logo/web/" + name + ": not an SVG")
+        elif data[:8] != b"\x89PNG\r\n\x1a\n" or data[12:16] != b"IHDR" \
+                or (int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")) != (size, size):
+            fail("design/logo/web/" + name + ": not a PNG of " + str(size) + " x " + str(size))
+        paths[name] = put("i", name, data)
+    manifest = {
+        "name": "ComfoSense Touch", "short_name": "ComfoSense Touch", "start_url": "/app", "scope": "/app",
+        "display": "standalone", "background_color": "#000d17", "theme_color": "#000d17",
+        "icons": [
+            {"src": paths["icon-192.png"], "sizes": "192x192", "type": "image/png"},
+            {"src": paths["icon-512.png"], "sizes": "512x512", "type": "image/png"},
+            {"src": paths["icon-maskable-512.png"], "sizes": "512x512", "type": "image/png", "purpose": "maskable"},
+        ],
+    }
+    put("i", "manifest.webmanifest", (json.dumps(manifest, separators=(",", ":")) + "\n").encode("utf-8"))
+    return assets
+
+
+def assemble_app(assets):
+    page = read_bytes(os.path.join(APP, "index.html")).decode("utf-8")
+    ids = set(re.findall(r'data-s="([A-Z][A-Z0-9_]*)"', page))
+    script = page[page.index("<script>"):]
+    # Every word in capitals in quotes in the script is an id of the word list ("$ID" too)
+    ids |= set(re.findall(r'"\$?([A-Z][A-Z0-9_]{2,})"', script)) - {"POST"}
+    with open(os.path.join(WEB, "i18n.json"), encoding="utf-8") as f:
+        portal = json.load(f)
+    wanted = sorted(set(re.findall(r'data-p="(\w+)"', page)))
+    for key in wanted:
+        if len(portal.get(key, [])) != LANGS:
+            fail("app: i18n.json has no text " + key + " in " + str(LANGS) + " languages")
+    for mark, value in (("/*STR*/{}/*END*/", screen_texts(sorted(ids))),
+                        ("/*PORTAL*/{}/*END*/", {k: same_as_one(portal[k]) for k in wanted})):
+        if page.count(mark) != 1:
+            fail("app/index.html: placeholder " + mark + " must appear once")
+        text = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+        page = page.replace(mark, text.replace("<", "\\u003c"))
+    for name, path, _, _ in assets:
+        page = page.replace("{{" + name + "}}", path)
+    left = re.findall(r"\{\{[^}\n]*\}\}", page)
+    if left:
+        fail("app/index.html: no file for " + " ".join(left))
+    for name in APP_FONTS + ("manifest.webmanifest", "apple-touch-icon.png", "favicon.svg"):
+        if not any(a[0] == name and a[1] in page for a in assets):
+            fail("app/index.html does not use " + name)
+    return page.encode("utf-8")
+
+
+def c_bytes(data):
+    return ["  " + ", ".join("0x%02x" % b for b in data[i:i + 16]) + "," for i in range(0, len(data), 16)]
+
+
+def app_header_text(page, packed, assets):
+    lines = [
+        "// Generated by scripts/portal/build.py from portal/app/, src/ui/i18n/strings.c and",
+        "// design/logo/web/: do not edit.",
+        "// Web app served at /app (gzip, " + str(len(page)) + " bytes unpacked) and its other files.",
+        "// SHA-256 of the page: " + hashlib.sha256(page).hexdigest(),
+        "#pragma once", "", "#include <stddef.h>", "#include <stdint.h>", "#ifdef ARDUINO", "#include <pgmspace.h>",
+        "#endif", "#ifndef PROGMEM", "#define PROGMEM", "#endif", "",
+        "static const uint8_t APP_PAGE_GZ[] PROGMEM = {",
+    ] + c_bytes(packed) + ["};", "static const size_t APP_PAGE_GZ_LEN = " + str(len(packed)) + ";", ""]
+    for i, (_, path, _, data) in enumerate(assets):
+        lines += ["// " + path + " (" + str(len(data)) + " bytes)",
+                  "static const uint8_t APP_ASSET_" + str(i) + "[] PROGMEM = {"] + c_bytes(data) + ["};", ""]
+    lines += ["struct AppAsset { const char* path; const char* type; const uint8_t* data; size_t len; };",
+              "static const AppAsset APP_ASSETS[] = {"]
+    for i, (_, path, kind, _) in enumerate(assets):
+        lines.append('  { "' + path + '", "' + kind + '", APP_ASSET_' + str(i) + ", sizeof(APP_ASSET_" + str(i) + ") },")
+    lines += ["};", "static const size_t APP_ASSET_COUNT = " + str(len(assets)) + ";", ""]
+    return "\n".join(lines)
+
+
+def check_app(page, assets):
+    """The header without its gzip bytes must be the one written now, and those must gunzip to the page."""
+    stale = "src/portal/app_page.h is not the build of portal/app/: run python3 scripts/portal/build.py"
+    if not os.path.exists(APP_HEADER):
+        fail(stale)
+    text = read_bytes(APP_HEADER).decode("utf-8")
+    body = re.search(r"APP_PAGE_GZ\[\] PROGMEM = \{([^}]*)\};", text)
+    if not body:
+        fail("src/portal/app_page.h: cannot read it")
+    packed = bytes(int(x, 16) for x in re.findall(r"0x([0-9a-fA-F]{2})", body.group(1)))
+    try:
+        unpacked = gzip.decompress(packed)
+    except (OSError, EOFError):
+        fail("src/portal/app_page.h: the bytes are not gzip")
+    if unpacked != page or text != app_header_text(page, packed, assets):
+        fail(stale)
+    print("app page up to date (" + str(len(packed)) + " bytes gzip)")
+
+
+def write_app(page, assets):
+    packed = gzip.compress(page, compresslevel=9, mtime=0)
+    if len(packed) > APP_BUDGET:
+        fail("app: " + str(len(packed)) + " bytes gzip, more than the " + str(APP_BUDGET) + " of the budget")
+    with open(APP_HEADER, "w", encoding="utf-8", newline="\n") as f:
+        f.write(app_header_text(page, packed, assets))
+    print("src/portal/app_page.h: " + str(len(page)) + " bytes, " + str(len(packed)) + " bytes gzip, "
+          + str(len(assets)) + " files, " + str(sum(len(a[3]) for a in assets)) + " bytes")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--check", action="store_true", help="only check that the header is up to date")
-    ap.add_argument("--html", metavar="PATH", help="also write the assembled page to PATH")
+    ap.add_argument("--html", metavar="PATH", help="also write the assembled setup page to PATH")
+    ap.add_argument("--app-html", metavar="PATH", help="also write the app's assembled page to PATH")
     args = ap.parse_args()
 
     page, english_only = assemble()
@@ -110,6 +313,12 @@ def main():
     if args.html:
         with open(args.html, "wb") as f:
             f.write(page)
+
+    assets = app_assets()
+    app = assemble_app(assets)
+    if args.app_html:
+        with open(args.app_html, "wb") as f:
+            f.write(app)
 
     if args.check:
         stale = "src/portal/portal_page.h is not the build of portal/web/: run python3 scripts/portal/build.py"
@@ -126,6 +335,7 @@ def main():
         if got_sha != sha or unpacked != page or size != len(packed):
             fail(stale)
         print("portal page up to date (" + str(len(packed)) + " bytes gzip)")
+        check_app(app, assets)
         return 0
 
     packed = gzip.compress(page, compresslevel=9, mtime=0)
@@ -136,6 +346,7 @@ def main():
     print("src/portal/portal_page.h: " + str(len(page)) + " bytes, " + str(len(packed)) + " bytes gzip")
     if english_only:
         print("English only (wording to be approved): " + " ".join(english_only))
+    write_app(app, assets)
     return 0
 
 

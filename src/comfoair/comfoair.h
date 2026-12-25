@@ -4,6 +4,7 @@
 #include "fan_speed_arbiter.h"
 #include "mode_command.h"
 #include "state_cache.h"
+#include "live_state.h"
 
 // Forward declarations
 namespace comfoair {
@@ -28,6 +29,10 @@ namespace comfoair {
       void setErrorDataManager(ErrorDataManager* manager);  // ← NEW
       void setFanDataManager(FanDataManager* manager);
       
+      // Last decoded main-screen values for the web app (/app), with or
+      // without a display. See live_state.h.
+      LiveState& liveState() { return liveValues; }
+
       // Send CAN command
       bool sendCommand(const char* command);
       
@@ -76,6 +81,7 @@ namespace comfoair {
       // remaining_days_filter_replacement) and of the 12 performance values.
       // See state_cache.h.
       StateCache stateCache;
+      LiveState liveValues;   // fed by loop() with every decoded value
       // Main-screen values: re-published (retained, state topics only) after
       // every MQTT (re)connect and every MAIN_STATE_INTERVAL_MS, so a value
       // published while MQTT was down is not lost. fan_speed through

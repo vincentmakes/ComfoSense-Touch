@@ -23,20 +23,25 @@
 //     screens-markers-1440 (Screens section with the numbered markers),
 //     hero-markers-<page>-1440 (hero viewer with the named markers, the
 //     picture as wide as the viewer and every label),
-//     devices-1440, features-1440 (every reveal-on-scroll card shown),
+//     devices-1440, webapp-1440 (the web app: the viewer with bridge box and phone),
+//     phone-webapp-390, features-1440 (every reveal-on-scroll card shown),
 //     faq-1440 (all questions open), about-1440 (the author), bar-1081,
 //     phone-hero-390, phone-menu-390 (phone menu open), phone-about-390,
-//     footer-1440, and dark-* versions of hero, FAQ and About;
+//     footer-1440, and dark-* versions of hero, web app, FAQ and About;
 //   - fails (exit 1, one line per problem) on: a console error or page
 //     error, a request to another host, not exactly one <h1>, <html lang>
-//     not the language, a page wider than the window (1440, 1200, 1081,
-//     390 px, light and dark), a text cut by its box (an element with overflow hidden whose
+//     not the language, a page wider than the window (1440, 1280, 1200,
+//     1081, 901, 900, 768, 390, 320 px, light and dark), a text cut by its box (an element with overflow hidden whose
 //     text is wider than it), a marker name of the hero viewer cut or shown
 //     as a number only where the English page shows it (every page of the
 //     hero viewer; on the English page itself only the cut check), the hero and
 //     Screens viewers not showing the screen in the language (texture or
 //     still), the spoken hint of BOOST (device demo) not from the page's
-//     table, the author's photo in the About section not loaded (500 px).
+//     table, the author's photo in the About section not loaded (500 px),
+//     the web app's viewer (bridge box and phone) not with the still of the
+//     language, that still not loaded, the phone of the drawn model not
+//     showing the language's picture, or a part of the section wider than
+//     its column (at every width of the layout check).
 // Without WebGL the viewers show their stills: the checks of the drawn
 // screen are then made on the still's address.
 const http = require('http');
@@ -344,6 +349,38 @@ async function layoutChecks(page, label) {
     await shot(page, name, { clip: await pageBox(page, '#about'), fullPage: true });
   };
 
+  // the web app section: the viewer ready, its still loaded, still and phone
+  // in the language, nothing sticks out of the stage or the window
+  const webappCheck = async (page, label) => {
+    await page.locator('#web-app').scrollIntoViewIfNeeded();
+    const r = await page.evaluate(async () => {
+      const still = document.querySelector('#web-app .viewer-still'), v = window.__viewers['webapp-viewer'];
+      still.loading = 'eager';
+      for (let i = 0; i < 400 && !(still.complete && still.naturalWidth && v.state().ready); i++) await new Promise((f) => setTimeout(f, 50));
+      const st = v.state();
+      const stage = document.querySelector('#web-app .webapp-stage').getBoundingClientRect();
+      const out = [];
+      for (const el of document.querySelectorAll('#web-app .webapp-stage *')) {
+        const b = el.getBoundingClientRect();
+        if (!b.width) continue;   // the empty marker layer (hidden)
+        if (b.left < stage.left || b.right > stage.right || b.top < stage.top || b.bottom > stage.bottom) out.push('.' + (el.className || el.tagName));
+      }
+      for (const el of document.querySelectorAll('#web-app *')) {
+        const b = el.getBoundingClientRect();
+        if (b.left < 0 || b.right > document.documentElement.clientWidth + 0.5) out.push(el.className || el.tagName);
+      }
+      const el = document.getElementById('webapp-viewer');
+      return { out, ready: st.ready, live: st.live, lang: st.lang, shown: v.demo().shownLang, device: el.dataset.device,
+        size: `${still.naturalWidth}x${still.naturalHeight}`, src: new URL(still.src).pathname };
+    });
+    const want = `/assets/stills/webapp-main${lang === 'en' ? '' : '-' + lang}.png`;
+    if (!r.ready || r.device !== 'webapp') fail(`${label}: #webapp-viewer (device ${r.device}) is not ready`);
+    if (r.size !== '1040x1560') fail(`${label}: the still in #web-app is ${r.size}, expected 1040x1560`);
+    if (r.src !== want) fail(`${label}: the still in #web-app is ${r.src}, expected ${want}`);
+    if (r.lang !== lang || (r.live && r.shown !== lang)) fail(`${label}: the phone in #web-app is in ${r.live ? r.shown : r.lang}, expected ${lang}`);
+    if (r.out.length) fail(`${label}: #web-app: outside the stage or the window: ${[...new Set(r.out)].join(', ')}`);
+  };
+
   // ---------- desktop, light
   if (!INSTALL) {
     const { ctx, page } = await newPage(browser, base, 1440, 900, 'light');
@@ -428,6 +465,8 @@ async function layoutChecks(page, label) {
     await settle(page);
     await shot(page, 'screens-markers-1440', { clip: await pageBox(page, '#screens'), fullPage: true });
     await shot(page, 'devices-1440', { clip: await pageBox(page, '#devices'), fullPage: true });
+    await webappCheck(page, '1440px light');
+    await shot(page, 'webapp-1440', { clip: await pageBox(page, '#web-app'), fullPage: true });
     await shot(page, 'features-1440', { clip: await pageBox(page, '#features'), fullPage: true });
 
     // spoken hint of BOOST on the hero screen (device demo, needs WebGL):
@@ -474,12 +513,16 @@ async function layoutChecks(page, label) {
   }
 
   // ---------- top bar and layout at every width, light and dark
-  for (const width of INSTALL ? [] : [1440, 1280, 1200, 1081, 390]) {
+  for (const width of INSTALL ? [] : [1440, 1280, 1200, 1081, 901, 900, 768, 390, 320]) {
     for (const scheme of ['light', 'dark']) {
-      const { ctx, page } = await newPage(browser, base, width, 900, scheme, width === 390 ? { isMobile: true, hasTouch: true } : {});
+      const { ctx, page } = await newPage(browser, base, width, 900, scheme, width <= 390 ? { isMobile: true, hasTouch: true } : {});
       await page.goto(base + PAGE + '?viewer-fallback=1');
       await settle(page);
       await revealAll(page);
+      await webappCheck(page, `${width}px ${scheme}`);
+      if (scheme === 'dark' && width === 1440) await shot(page, 'dark-webapp-1440', { clip: await pageBox(page, '#web-app'), fullPage: true });
+      if (scheme === 'light' && width === 390) await shot(page, 'phone-webapp-390', { clip: await pageBox(page, '#web-app'), fullPage: true });
+      await page.evaluate(() => window.scrollTo(0, 0));
       if (scheme === 'light' && width === 1081) await shot(page, `bar-${width}`, { clip: { x: 0, y: 0, width, height: 64 } });
       if (scheme === 'dark' && width === 1440) {
         await shot(page, 'dark-hero-1440', { clip: { x: 0, y: 0, width, height: 900 } });

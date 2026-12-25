@@ -134,6 +134,7 @@
                    "Wordt getoond op deze pagina en in de lijst met toestellen, bijvoorbeeld Woonkamer.",
                    "Se muestra en esta página y en la lista de dispositivos, por ejemplo Salón."],
   "err_name":     ["Too long.", "Zu lang.", "Trop long.", "Troppo lungo.", "Te lang.", "Demasiado largo."],
+  "app_link":     ["Web app"],
   "log_link":     ["Web log and firmware update", "Web-Log und Firmware-Update", "Journal web et mise à jour du firmware", "Log web e aggiornamento firmware", "Weblog en firmware-update", "Registro web y actualización de firmware"],
   "restart":      ["Restart", "Neu starten", "Redémarrer", "Riavvia", "Opnieuw starten", "Reiniciar"],
   "erase":        ["Erase all settings", "Alle Einstellungen löschen", "Effacer tous les réglages", "Cancella tutte le impostazioni", "Alle instellingen wissen", "Borrar todos los ajustes"],
