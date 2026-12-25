@@ -29,7 +29,8 @@
 // client = home as a remote client), live (as POST /__test/live, from the start),
 // press_ms (delay before the answer of a press), set_up (true: a bridge box that was
 // set up, on the home network; without it the scenario box is at its first start),
-// bridge_off (true: the bridge box is disabled: no MQTT, no web app).
+// bridge_off (true: the bridge box is disabled: no MQTT, no web app),
+// bridge_fail (true: POST /api/bridge cannot write the setting: 500, nothing changed).
 // A join fails when the Wi-Fi password starts with "wrong".
 import http from "node:http";
 import fs from "node:fs";
@@ -489,6 +490,7 @@ export function startMock({ port = 0, name = "first", opts = {}, quiet = true } 
       if (p === "/api/bridge" && req.method === "POST") {
         const on = new URLSearchParams(/^application\/x-www-form-urlencoded/.test(req.headers["content-type"] || "") ? body : "").get("on");
         if (s.screen || !s.configured || s.c.mode !== "bridge" || (on !== "0" && on !== "1")) return send(res, 400, { ok: false });
+        if (s.opts.bridge_fail) return send(res, 500, { ok: false, errors: [] });
         s.c.bridge_off = on === "0"; restartSoon();
         return send(res, 200, { ok: true });
       }

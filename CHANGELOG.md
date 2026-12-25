@@ -36,6 +36,11 @@ Start and Setup Portal" in the documentation.
   other requests, and `bridge_off` in the answer of `GET /api/state` (see
   `portal/README.md`).
 
+### Changed
+- The web app's two text links are now two icon buttons: the gear opens the
+  setup page, the console the web log page. They are at the bottom on an
+  upright phone and left of the pages in a wide window.
+
 ### Notes
 - **The LEDs of the board cannot be switched off by the firmware.** The power
   LED is on the 3.3 V supply and the CAN LED on the CAN send and receive

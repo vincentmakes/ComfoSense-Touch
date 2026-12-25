@@ -416,6 +416,21 @@ test("bridge box: refused or no answer, the button is usable again", async () =>
   await bridgeShown(page, false, "en");
 });
 
+test("bridge box: the setting cannot be written, the old choice stays", async () => {
+  for (const off of [false, true]) {
+    const page = await open("box", { opts: Object.assign({ bridge_fail: true, bridge_off: off }, BOX) });
+    await page.click("#bridge"); await page.click("#dlg-yes");
+    await waitMsg(page, tx("msg_no_answer", "en"), 3000);
+    eq((await bridgePosts()).length, 1, "sent once");
+    ok(!(await page.isDisabled("#bridge")), "usable after the failure");
+    await bridgeShown(page, off, "en");
+    await page.reload(); await ready(page);
+    await bridgeShown(page, off, "en");
+    eq((await deviceLog()).restarts, 0, "no restart");
+    if (!off) await closePage();
+  }
+});
+
 test("bridge box: button and chip follow the page language", async () => {
   const page = await open("box", { opts: Object.assign({ bridge_off: true, others: OTHERS }, BOX) });
   await bridgeShown(page, true, "en");

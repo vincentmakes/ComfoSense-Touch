@@ -19,6 +19,11 @@ const DeviceConfig& config();
 // configured and updates config(). False if a write failed.
 bool configSave(const DeviceConfig& cfg);
 
+// Writes the one key of bridge_off and, unlike configSave(), updates config()
+// only when the write succeeded: false = the old choice stays, in config() and
+// for every later save. The caller has checked it with bridgeSwitch().
+bool configSaveBridgeOff(bool off);
+
 // Removes the saved settings (not brightness, language or night window).
 // config() keeps the loaded values until the next restart.
 void configErase();

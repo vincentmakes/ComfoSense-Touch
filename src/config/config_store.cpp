@@ -238,6 +238,19 @@ bool configSave(const DeviceConfig& cfg) {
   return ok;
 }
 
+bool configSaveBridgeOff(bool off) {
+  Preferences prefs;
+  if (!prefs.begin(PREFS_NAMESPACE, false)) {
+    Serial.println("[CFG] Could not open NVS - bridge switch not saved");
+    return false;
+  }
+  bool ok = prefs.putBool(KEY_BRIDGE_OFF, off) == 1;
+  prefs.end();
+  if (ok) g_config.bridge_off = off;
+  Serial.printf("[CFG] Bridge switch %s\n", ok ? "saved" : "NOT saved (NVS write failed)");
+  return ok;
+}
+
 void configErase() {
   Preferences prefs;
   if (!prefs.begin(PREFS_NAMESPACE, false)) {

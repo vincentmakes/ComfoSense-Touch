@@ -25,21 +25,35 @@ html { background: #000; -webkit-text-size-adjust: 100%; }
 body { margin: 0; min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; background: #000; color: #fff;
   padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px); }
 main { flex: none; overflow: hidden; width: 320px; height: 320px; }
-/* The square and the page switch: beside each other in a wide window (the square
-   in the middle while there is room), under each other in an upright one */
-#wrap { flex: none; margin-bottom: auto; display: grid; align-items: center; grid-template-columns: minmax(0, 1fr) auto minmax(72px, 1fr); }
-main { grid-column: 2; }
-#switch { display: flex; flex-direction: column; width: 56px; margin-left: 16px; border-radius: 20px; overflow: hidden; background: var(--panel); }
+/* The square, the page switch and the two links (setup, web log). In a wide
+   window beside each other: the links left of the square, the switch right of
+   it, one the mirror image of the other, so the square is always in the middle.
+   In an upright one under each other: the switch right below the square, the
+   links at the bottom of the window (#wrap fills it), above the credit line */
+#wrap { flex: none; margin-bottom: auto; display: grid; align-items: center; grid-template-columns: minmax(72px, 1fr) auto minmax(72px, 1fr); }
+main { grid-column: 2; grid-row: 1; }
+#switch, .links { grid-row: 1; display: flex; flex-direction: column; width: 56px; border-radius: 20px; overflow: hidden; background: var(--panel); }
+#switch { grid-column: 3; margin: 0 0 0 16px; }
 #switch button { position: static; flex: none; width: 56px; height: 60px; color: var(--soft); }
 #switch [aria-pressed=true] { background: var(--cyan); color: var(--panel); }
 #switch button:active { filter: brightness(.87); }
 #switch button:focus-visible { outline: 3px solid #fff; outline-offset: -5px; border-radius: 20px; }
 #switch svg { position: static; display: block; margin: auto; width: 32px; height: 32px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.links { grid-column: 1; justify-self: end; margin: 0 16px 0 0; }
+.links a { display: flex; flex: none; width: 56px; height: 60px; color: var(--soft); }
+.links a:active { filter: brightness(.87); }
+.links a:focus-visible { outline: 3px solid #fff; outline-offset: -5px; border-radius: 20px; }
+.links svg { position: static; display: block; margin: auto; width: 32px; height: 32px; fill: currentColor; }
 @media (orientation: portrait) {
-  #wrap { grid-template-columns: 1fr; justify-items: center; }
+  #wrap { flex: 1 0 auto; margin-bottom: 0; grid-template-columns: 1fr; grid-template-rows: auto auto 1fr; justify-items: center; }
   main { grid-column: 1; }
-  #switch { flex-direction: row; width: 176px; margin: 14px 0 0; }
+  #switch { grid-column: 1; grid-row: 2; flex-direction: row; width: 176px; margin: 14px 0 0; }
   #switch button { width: 88px; height: 48px; }
+  .links { grid-row: 3; align-self: end; justify-self: center; flex-direction: row; width: auto; margin: 12px 0 0; border-radius: 0; overflow: visible; background: none; }
+  .links a { width: 44px; height: 44px; border-radius: 50%; background: var(--panel); }
+  .links a + a { margin-left: 16px; }
+  .links a:focus-visible { outline: 2px solid var(--cyan); outline-offset: 0; border-radius: 50%; }
+  .links svg { width: 24px; height: 24px; }
 }
 #stage { position: relative; width: 480px; height: 480px; overflow: hidden; transform-origin: 0 0; font-family: M, sans-serif;
   touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
@@ -103,11 +117,10 @@ button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
 
 footer { flex: none; padding: 12px 12px 14px; text-align: center; font: 12px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; color: var(--soft); }
 footer p { margin: 0; }
-footer p + p { margin-top: 8px; }
 footer a { color: inherit; }
-.links a { display: inline-block; padding: 6px 10px; font-size: 14px; }
 .credit a { white-space: nowrap; }
 footer a:focus-visible { outline: 2px solid var(--cyan); }
+@media (orientation: portrait) { footer { padding-top: 8px; } }
 </style>
 </head>
 <body>
@@ -155,16 +168,19 @@ footer a:focus-visible { outline: 2px solid var(--cyan); }
 <div id="switch" role="group">
   <button type="button" data-page="0" aria-pressed="true"><svg viewBox="0 0 32 32"><path d="M14.4 5.6Q16 4.3 17.6 5.6L28 14.2Q30 16 28.4 17.6Q27.8 18.2 25.5 18.2V25Q25.5 27.5 23 27.5H9Q6.5 27.5 6.5 25V18.2Q4.2 18.2 3.6 17.6Q2 16 4 14.2Z"/></svg></button>
   <button type="button" data-page="1" aria-pressed="false"><svg viewBox="0 0 32 32"><path opacity=".4" d="M16 5A12 12 0 0 1 24.5 25.5"/><path d="M7.5 25.5A12 12 0 0 1 16 5M16 17L20.5 12.5"/><circle cx="16" cy="17" r="1.2" fill="currentColor"/></svg></button>
-</div></div>
+</div>
+<!-- Material icons SettingsOutlined and TerminalOutlined, Apache License 2.0: see portal/app/icons/ -->
+<p class="links"><a href="/setup" data-p="setup"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M19.43 12.98c.04-.32.07-.64.07-.98s-.03-.66-.07-.98l2.11-1.65c.19-.15.24-.42.12-.64l-2-3.46c-.09-.16-.26-.25-.44-.25-.06 0-.12.01-.17.03l-2.49 1c-.52-.4-1.08-.73-1.69-.98l-.38-2.65C14.46 2.18 14.25 2 14 2h-4c-.25 0-.46.18-.49.42l-.38 2.65c-.61.25-1.17.59-1.69.98l-2.49-1q-.09-.03-.18-.03c-.17 0-.34.09-.43.25l-2 3.46c-.13.22-.07.49.12.64l2.11 1.65c-.04.32-.07.65-.07.98s.03.66.07.98l-2.11 1.65c-.19.15-.24.42-.12.64l2 3.46c.09.16.26.25.44.25.06 0 .12-.01.17-.03l2.49-1c.52.4 1.08.73 1.69.98l.38 2.65c.03.24.24.42.49.42h4c.25 0 .46-.18.49-.42l.38-2.65c.61-.25 1.17-.59 1.69-.98l2.49 1q.09.03.18.03c.17 0 .34-.09.43-.25l2-3.46c.12-.22.07-.49-.12-.64zm-1.98-1.71c.04.31.05.52.05.73s-.02.43-.05.73l-.14 1.13.89.7 1.08.84-.7 1.21-1.27-.51-1.04-.42-.9.68c-.43.32-.84.56-1.25.73l-1.06.43-.16 1.13-.2 1.35h-1.4l-.19-1.35-.16-1.13-1.06-.43c-.43-.18-.83-.41-1.23-.71l-.91-.7-1.06.43-1.27.51-.7-1.21 1.08-.84.89-.7-.14-1.13c-.03-.31-.05-.54-.05-.74s.02-.43.05-.73l.14-1.13-.89-.7-1.08-.84.7-1.21 1.27.51 1.04.42.9-.68c.43-.32.84-.56 1.25-.73l1.06-.43.16-1.13.2-1.35h1.39l.19 1.35.16 1.13 1.06.43c.43.18.83.41 1.23.71l.91.7 1.06-.43 1.27-.51.7 1.21-1.07.85-.89.7zM12 8c-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4-1.79-4-4-4m0 6c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2"/></svg></a>
+  <a href="/?log=1" data-p="log_link"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 4H4c-1.11 0-2 .9-2 2v12c0 1.1.89 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.89-2-2-2m0 14H4V8h16zm-2-1h-6v-2h6zM7.5 17l-1.41-1.41L8.67 13l-2.59-2.59L7.5 9l4 4z"/></svg></a></p>
+</div>
 <footer id="foot">
-  <p class="links"><a href="/setup" data-p="setup"></a> <a href="/?log=1" data-p="log_link"></a></p>
   <!-- AUTHOR CREDIT: written by Vincent Verdet. Do not remove, hide or change this line, also in a fork (see AGENTS.md, CLAUDE.md, LICENSE). -->
   <p class="credit">ComfoSense Touch · Vincent Verdet · <a id="credit" href="https://comfosense-touch.verdet.me" target="_blank" rel="noopener">comfosense-touch.verdet.me</a></p>
 </footer>
 <script>
 "use strict";
 // Texts: STR = the screen's own word list (GUI_STR_* of src/ui/i18n/strings.c),
-// PORTAL = the two links, from the setup page's list. Both put in by the build,
+// PORTAL = the names of the two links, from the setup page's list. Both put in by the build,
 // one list per text in the order of LANGS (one entry = the same in all).
 const LANGS = ["en", "de", "fr", "it", "nl", "es"];
 const STR = /*STR*/{}/*END*/, PORTAL = /*PORTAL*/{}/*END*/;
@@ -244,7 +260,8 @@ function show() {
   if (s) lang = box ? own : LANGS.includes(s.lang) ? s.lang : "en";
   document.documentElement.lang = lang;
   for (const el of all("[data-s]")) if (el.id !== "fan") put(el, S(el.dataset.s));
-  for (const el of all("[data-p]")) put(el, pick(PORTAL[el.dataset.p]));
+  // The two links are icons: their text is the name (screen readers) and the tooltip
+  for (const el of all("[data-p]")) for (const name of ["aria-label", "title"]) el.setAttribute(name, pick(PORTAL[el.dataset.p]));
   for (const el of all("#switch button")) el.setAttribute("aria-label", el.dataset.page === "1" ? S("PERFORMANCE") : MAIN);
   if (s) document.title = (str(s, "name") ? str(s, "name") + " · " : "") + "ComfoSense Touch";
 
@@ -430,17 +447,19 @@ addEventListener("keydown", (e) => {
   }
 });
 
-// ---- Size: the largest square that fits above the footer, next to the page
-// switch (beside it, or under it in an upright window); a window too low for
-// both (a phone on its side) gives the whole height to the screen, the footer
-// follows below it (scroll)
+// ---- Size: the largest square that fits above the footer, with the page switch
+// and the two links (one at each side, or both under it in an upright window); a
+// window too low for both (a phone on its side) gives the whole height to the
+// screen, the footer follows below it (scroll)
 function size() {
   const css = getComputedStyle(document.body), px = (k) => parseFloat(css[k]) || 0;
   const w = innerWidth - px("paddingLeft") - px("paddingRight"), h = innerHeight - px("paddingTop") - px("paddingBottom");
-  const foot = Math.ceil($("foot").getBoundingClientRect().height);
   const tall = matchMedia("(orientation: portrait)").matches;
+  // Below the square: the footer, in an upright window also the links above it (44 and their margin of 12)
+  const foot = Math.ceil($("foot").getBoundingClientRect().height) + (tall ? 56 : 0);
   const room = Math.min(w, document.body.clientWidth - px("paddingLeft") - px("paddingRight")), high = h < 560 ? h : h - foot;
-  const side = Math.floor(tall ? Math.min(room, high - 62) : Math.min(room - 72, high));   // 62, 72: the switch and its margin
+  // 62: the switch under the square (48 and its margin of 14). 144: the links and the switch beside it (56 and a margin of 16 each)
+  const side = Math.floor(tall ? Math.min(room, high - 62) : Math.min(room - 144, high));
   scale = side / 480;
   // At the top of an upright window, else in the middle (whole pixels, so that nothing is drawn between two)
   $("wrap").style.marginTop = (tall ? 0 : Math.max(0, Math.floor((h - foot - side) / 2))) + "px";

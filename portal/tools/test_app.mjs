@@ -351,11 +351,12 @@ test("six languages: the firmware's words, the device's language, everything fit
     await page.waitForFunction((l) => document.documentElement.lang === l && live.mode === "manual" && live.profile === 0, lang);
     const T = TABLES[lang];
     const got = await page.evaluate(() => ({ s: Object.fromEntries([...document.querySelectorAll("[data-s]")].filter((e) => e.id !== "fan").map((e) => [e.dataset.s, e.textContent])),
-      mode: mode.textContent.trim(), prof: prof.textContent.trim(), links: [...document.querySelectorAll("[data-p]")].map((e) => [e.dataset.p, e.textContent]) }));
+      mode: mode.textContent.trim(), prof: prof.textContent.trim(), links: [...document.querySelectorAll("[data-p]")].map((e) => [e.dataset.p, e.getAttribute("aria-label"), e.getAttribute("title")]) }));
     ok(Object.keys(got.s).length >= 17, "texts found");
     for (const [id, t] of Object.entries(got.s)) eq(t, T[id], `${lang} ${id}`);
     eq(got.mode, T.MANUAL, lang + " mode"); eq(got.prof, T.PROFILE_NORMAL, lang + " profile");
-    for (const [key, t] of got.links) eq(t, PORTAL[key][LANGS.indexOf(lang)], `${lang} link ${key}`);
+    eq(got.links.map((l) => l[0]).join(), "setup,log_link", lang + " links");
+    for (const [key, t, title] of got.links) { eq(t, PORTAL[key][LANGS.indexOf(lang)], `${lang} link ${key}`); eq(title, t, `${lang} title of link ${key}`); }
     for (const profile of [0, 1, 2]) { await setLive({ profile }); await page.waitForFunction((p) => live.profile === p, profile); eq(await page.evaluate(cut), "", lang + ": cut"); }
     await page.click("#prof"); eq(await page.evaluate(cut), "", lang + ": cut in the list"); await page.keyboard.press("Escape");
     // Every letter comes from the page's own fonts
@@ -435,12 +436,27 @@ test("credit line and links", async () => {
   eq(await page.getAttribute("#credit", "href"), "https://comfosense-touch.verdet.me", "link"); eq(await page.getAttribute("#credit", "target"), "_blank", "new tab");
   await page.locator(".credit").scrollIntoViewIfNeeded(); ok(await page.locator(".credit").isVisible(), "visible");
   eq((await page.evaluate(() => [...document.querySelectorAll(".links a")].map((a) => a.getAttribute("href")))).join(" "), "/setup /?log=1", "links");
+  // The two links are icon buttons: finger-sized, one drawing, no text, a name
+  // (upright round with a small drawing, wide the halves of a pill with that of the page switch)
+  for (const wide of [false, true]) {
+    if (wide) await page.setViewportSize({ width: 1280, height: 800 });
+    const icons = await page.evaluate(() => [...document.querySelectorAll(".links a")].map((a) => { const r = a.getBoundingClientRect(), s = a.querySelector("svg").getBoundingClientRect();
+      return { w: r.width, h: r.height, svgs: a.querySelectorAll("svg").length, text: a.textContent.trim(), name: a.getAttribute("aria-label"),
+        icon: [s.width, s.height].join(), off: Math.max(Math.abs(s.x + s.width / 2 - r.x - r.width / 2), Math.abs(s.y + s.height / 2 - r.y - r.height / 2)) }; }));
+    eq(icons.length, 2, "two icon links");
+    for (const i of icons) {
+      ok(i.w >= 44 && i.h >= 44, "icon link at least 44 x 44: " + JSON.stringify(i)); eq(i.svgs, 1, "one drawing"); eq(i.text, "", "no visible text"); ok(i.name, "a name");
+      eq(i.icon, wide ? "32,32" : "24,24", "icon size"); ok(i.off <= 0.5, "icon in the middle of its button: " + i.off);
+    }
+  }
   eq(await page.evaluate(() => [...document.querySelectorAll("button")].filter((b) => !(b.getAttribute("aria-label") || b.textContent.trim())).length), 0, "buttons without a name");
 });
 
 test("layout: the stage is square, whole and as large as it can be", async () => {
   const warned = [];
-  for (const [width, height, side] of [[320, 568, 320], [390, 844, 390], [844, 390, 390], [1440, 900, 0]]) {
+  // The side: upright the width; wide the height above the footer (0), in a low window all of it, but always 72 px
+  // left at each side for the links and the switch (800 - 144)
+  for (const [width, height, side] of [[320, 568, 320], [390, 844, 390], [844, 390, 390], [568, 320, 320], [800, 780, 656], [1440, 900, 0]]) {
     const page = await open({ viewport: { width, height }, opts: { live: { error: true } } }), at = `${width} x ${height}`;
     const r = await page.evaluate(() => { const a = stage.getBoundingClientRect(), f = foot.getBoundingClientRect();
       return { x: a.x, y: a.y, w: a.width, h: a.height, foot: f.height, footTop: f.top, over: document.documentElement.scrollWidth - innerWidth }; });
@@ -460,6 +476,25 @@ test("layout: the stage is square, whole and as large as it can be", async () =>
     ok(sw.x >= 0 && sw.r <= width && sw.b <= height, at + " switch fully visible: " + JSON.stringify(sw));
     if (height > width) ok(sw.y >= r.y + r.h && sw.y <= r.y + r.h + 20 && sw.b <= r.footTop && Math.abs((sw.x + sw.r) / 2 - width / 2) <= 1, at + " switch under the square");
     else ok(sw.x >= r.x + r.w && sw.x <= r.x + r.w + 24 && Math.abs((sw.y + sw.b) / 2 - (r.y + r.h / 2)) <= 1, at + " switch right of the square");
+    // The two icon links: whole and free without scrolling, finger-sized. Upright: under the square and the switch, above
+    // the credit line, beside each other. Wide: one pill left of the square in its middle, as the switch on the right
+    const li = await page.evaluate(() => { const box = (e) => { const c = e.getBoundingClientRect(); return { x: c.x, y: c.y, r: c.right, b: c.bottom }; };
+      return { scrolled: scrollY, credit: box(document.querySelector(".credit")), pill: box(document.querySelector(".links")),
+        links: [...document.querySelectorAll(".links a")].map((a) => { const c = box(a); return { ...c, free: a.contains(document.elementFromPoint((c.x + c.r) / 2, (c.y + c.b) / 2)) }; }) }; });
+    eq(li.scrolled, 0, at + " scrolled"); eq(li.links.length, 2, at + " icon links");
+    const [l1, l2] = li.links, near = (a, b, d) => Math.abs(a - b) <= d;
+    for (const c of li.links) {
+      ok(c.x >= 0 && c.y >= 0 && c.r <= width && c.b <= height, at + " icon link fully visible: " + JSON.stringify(c)); ok(c.free, at + " icon link: nothing over it");
+      ok(c.r - c.x >= 43.99 && c.b - c.y >= 43.99, at + " icon link at least 44 x 44");
+      if (height > width) ok(c.y >= sw.b && c.b <= li.credit.y, at + " icon link under the switch, above the credit line");
+    }
+    if (height > width) ok(near((l1.x + l2.r) / 2, width / 2, 1) && Math.round(l2.x - l1.r) === 16 && near(l1.y, l2.y, 0.01), at + " icon links centred, 16 px apart");
+    else {
+      ok(near(li.pill.r, r.x - 16, 0.01) && near(l1.r, li.pill.r, 0.01), at + " icon links 16 px left of the square: " + JSON.stringify(li.pill));
+      ok(near(l1.x, l2.x, 0.01) && near(l2.y, l1.b, 0.01), at + " icon links in one pill, the second under the first");
+      ok(near((l1.y + l2.b) / 2, r.y + r.h / 2, 1), at + " icon links in the middle of the square's height");
+      ok(near(r.x - li.pill.x, sw.r - (r.x + r.w), 0.01) && near(li.pill.y, sw.y, 0.01) && near(li.pill.b, sw.b, 0.01), at + " icon links: the mirror image of the switch");
+    }
     eq(await page.evaluate(cut), "", at + " cut");
     // The warning icon: only the answer decides, never the window. Its place on the screen is the same too
     const icon = () => page.evaluate(() => { const a = warn.getBoundingClientRect(), b = stage.getBoundingClientRect();

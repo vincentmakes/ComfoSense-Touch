@@ -17,7 +17,7 @@ press on Update, the update file next to it (see "Firmware card" below).
 - `web/zones.json`: the time zones with their POSIX text. Made by
   `python3 scripts/portal/make_zones.py` from the machine's tzdata, run once
   and committed.
-- `app/index.html`, `app/fonts/`: the web app at `/app`, see "Web app" below.
+- `app/index.html`, `app/fonts/`, `app/icons/`: the web app at `/app`, see "Web app" below.
 - `tools/mock_device.mjs`: a stand-in for the device (plain node), `POST /update`
   included. At `/` it serves the firmware's web log page itself, read from
   `src/ota/ota.cpp` (the pieces `R"HTML( ... )HTML"` of `serverIndex`), with
@@ -52,7 +52,7 @@ home network, page in German), `box` (bridge box, no screen), `client`
 (`home` as a remote client). `box` is a box at its first start; the tests ask
 for one that was set up with the option `set_up` of `/__test/scenario`
 (`{"name":"box","set_up":true}`), and for a disabled one with `bridge_off`
-as well. A join fails
+as well (`bridge_fail`: its switch cannot be saved, 500). A join fails
 when the Wi-Fi password starts with `wrong`. The tests need Playwright with
 Chromium; they are not part of CI. `replay_save.mjs` needs node and g++ only:
 it makes save bodies with the page's own `body()`, sends them to the
@@ -90,7 +90,7 @@ network is unchanged.
 | `GET /app` | The web app (`Content-Encoding: gzip`), and its other files at the paths of `APP_ASSETS` (`src/portal/app_page.h`; cached for good, each path has a hash of the file). A bridge only: 404 on a remote client, as the next two. A disabled bridge box answers 404 to all three as well. |
 | `GET /api/live` | What the screen's MAIN and PERFORMANCE pages show: `{"fw","name","lang","speed","boost","boost_min","mode","profile","in_temp_x10","in_hum","out_temp_x10","out_hum","filter_days","filter_line","filter_warn","error","time","date","wifi","screen","unit","perf":{…}}`. A value that is not known has no key; while `unit` is false (nothing heard of the ventilation unit) none of its values has one. `?lang=xx`: language of `date` and `filter_line`, else the device's. |
 | `POST /api/app/press` | Form body: `b` = `minus`, `plus`, `boost`, `mode` (with `v` = `auto` / `manual`, the wanted mode) or `profile` (with `v` = `0` normal, `1` cool, `2` warm), optional `lang` as above. Answer 200 = the JSON of `/api/live` after the press; 400 `{"ok":false}` for anything else. |
-| `POST /api/bridge` | Form body: `on` = `0` (disable the bridge: no CAN, no MQTT) or `1` (enable it). Answer 200 `{"ok":true}`, then the device restarts about 1.5 s later, also when the value did not change. 400 `{"ok":false}`, nothing saved, no restart: `on` missing or anything else, a device with a display, a remote client, or a box that was never set up. 500 `{"ok":false,"errors":[]}`: the setting could not be written, no restart. `POST /api/save` never changes it. |
+| `POST /api/bridge` | Form body: `on` = `0` (disable the bridge: no CAN, no MQTT) or `1` (enable it). Answer 200 `{"ok":true}`, then the device restarts about 1.5 s later, also when the value did not change. 400 `{"ok":false}`, nothing saved, no restart: `on` missing or anything else, a device with a display, a remote client, or a box that was never set up. 500 `{"ok":false,"errors":[]}`: the setting could not be written, no restart; the old choice stays, also in `c.bridge_off`. `POST /api/save` never changes it. |
 | `POST /api/restart` | `{"ok":true}`, then the device restarts. |
 | `POST /api/erase` | `{"ok":true}`, erases the settings and restarts. |
 
@@ -159,7 +159,7 @@ to the device only.
   committed; run it again when `GUI_FONT_EXTRA_CHARS` changes.
 - The build puts in: the words, from `src/ui/i18n/strings.c` (the ids named in
   the page, `data-s="POWER"` or `"POWER"` in the script; it fails when a
-  language lacks one), the texts of the two links from `web/i18n.json`, and the
+  language lacks one), the names of the two links from `web/i18n.json`, and the
   paths of the other files (`{{icon.png}}`). The icons are read from
   `design/logo/web/`, the web app manifest is written by the build. Budgets:
   20 KB gzip for the page, 45 KB for the fonts.
@@ -172,7 +172,18 @@ to the device only.
   (all but the first poll).
 - Outside the square, not scaled with it: the page switch (`#switch`, house =
   MAIN, gauge = PERFORMANCE), under the square in an upright window, to its
-  right in a wide one; then the links and the credit line.
+  right in a wide one; two icon links (`.links`); at the bottom the footer with
+  the credit line.
+- The icon links: gear = `/setup`, console = `/?log=1`, one set of elements at
+  the end of `#wrap`. Upright: two round 44 px buttons at the bottom of the
+  window, above the credit line, icons 24 px. Wide: a pill left of the square,
+  the mirror image of `#switch` (two halves of 56 × 60 px, 16 px from the
+  square, icons 32 px); the grid's left and right columns are at least 72 px,
+  so the square stays in the middle, and `size()` leaves 144 px. No visible
+  text: their names are the texts `setup` and `log_link`, as `aria-label` and
+  `title`. The icons are the Material icons `SettingsOutlined` and
+  `TerminalOutlined`, their paths copied unchanged from `@mui/icons-material`
+  into the page; source and licence (Apache 2.0) in `app/icons/`.
 - Page switch, swipe, arrow keys: change of page. Keys `+ - b m p` on MAIN.
 - Differences from the screen: no page dots (the switch replaces them); the
   fan's arcs are dim while the speed is not known.

@@ -492,7 +492,8 @@ void Portal::handleBridge() {
     sendJson(400, w);
     return;
   }
-  if (!configSave(next)) {
+  // Not configSave(): it takes the new value over even when the write failed
+  if (!configSaveBridgeOff(next.bridge_off)) {
     JsonWriter w(json_buf, sizeof(json_buf));
     w.beginObject().flag("ok", false).key("errors").beginArray().endArray().endObject();
     sendJson(500, w);
