@@ -17,21 +17,6 @@
 // CAN driver: started by setup() in bridge mode only (never in client mode)
 #include "twai_wrapper.h"
 
-
-void printFrame2(CAN_FRAME *message)
-{ /*
-  Serial.print(message->id, HEX);
-  if (message->extended) Serial.print(" X ");
-  else Serial.print(" S ");   
-  Serial.print(message->length, DEC);
-  for (int i = 0; i < message->length; i++) {
-    Serial.print(" ");
-    if (message->data.byte[i] < 0x10) Serial.print("0");
-    Serial.print(message->data.byte[i], HEX); 
-  }
-  Serial.println(); */
-}
-
 // ============================================================================
 // MQTT command subscriptions
 // subscribe(): plain commands, forwarded to the MVHR. Mode commands (auto,
@@ -890,7 +875,6 @@ namespace comfoair {
           first_message = false;
         }
         
-        printFrame2(&this->canMessage);
         logCommandReply(this->canMessage);
         noteForeignCommand(this->canMessage);
         
@@ -906,37 +890,12 @@ namespace comfoair {
           strncpy(decoded_val, this->decodedMessage.val, sizeof(decoded_val) - 1);
           decoded_val[sizeof(decoded_val) - 1] = '\0';
           
-          /*
-          Serial.print("  -> ");
-          Serial.print(decoded_name);
-          Serial.print(" = ");
-          Serial.println(decoded_val);
-          */
-          /* DEBUG: Print manager status and message details
-          Serial.printf("  -> Manager status: sensorManager=%s, filterManager=%s, controlManager=%s\n",
-                        sensorManager ? "LINKED" : "NULL",
-                        filterManager ? "LINKED" : "NULL",
-                        controlManager ? "LINKED" : "NULL");
-          Serial.printf("  -> Message name: '%s' (length=%d)\n", 
-                        this->decodedMessage.name, 
-                        strlen(this->decodedMessage.name));
-          */
           // Check for device time response
           if (strcmp(decoded_name, "device_time") == 0) {
             uint32_t device_seconds = strtoul(decoded_val, NULL, 10);
             Serial.printf(" Device time: %u seconds since 2000\n", device_seconds);
             handleDeviceTimeResponse(device_seconds);
           }
-          
-          /*DEBUG: Print manager status and message details 
-          Serial.printf("  -> Manager status: sensorManager=%s, filterManager=%s, controlManager=%s\n",
-                        sensorManager ? "LINKED" : "NULL",
-                        filterManager ? "LINKED" : "NULL",
-                        controlManager ? "LINKED" : "NULL");
-          Serial.printf("  -> Message name: '%s' (length=%d)\n", 
-                        decoded_name, 
-                        strlen(decoded_name));
-                        */
           
           // Last value of the on-change-only main-screen topics and the
           // performance values, see publishMainState() / publishPerformance()
@@ -996,8 +955,6 @@ namespace comfoair {
               mqtt->writeToTopic(mqttTopicMsgBuf, mqttTopicValBuf, retain);
             }
           }
-          // DEBUG: Check routing logic
-         // Serial.println("  -> Checking sensor data routing...");
           
           // Route sensor data
           if (sensorManager) {
@@ -1017,11 +974,8 @@ namespace comfoair {
               Serial.println("  MATCH: outdoor_air_humidity - calling updateOutsideHumidity()");
               sensorManager->updateOutsideHumidity(atof(decoded_val));
             }
-            else {
-              //Serial.printf("  NO MATCH: '%s' is not a sensor data message\n", decoded_name);
-            }
           } else {
-            // Serial.println("  sensorManager is NULL!"); // Note: sensorManager is NULL in bridge mode (headless) - this is expected
+            // Note: sensorManager is NULL in bridge mode (headless) - this is expected
           }
           
           // Fan, power, bypass and temperature values for the performance screen

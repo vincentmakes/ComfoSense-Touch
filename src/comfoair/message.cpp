@@ -8,17 +8,6 @@
 
 #define min(a,b) ((a) < (b) ? (a): (b))
 #define DEBUG true
-void printFrame(CAN_FRAME *message)
-{/*
-    Serial.print(message->id, HEX);
-    Serial.print(" ");
-    for (byte i = 0; i < message->length; i++) {
-        if(message->data.byte[i] < 16) Serial.print("0");
-        Serial.print(message->data.byte[i], HEX);
-        Serial.print(" ");
-    }
-    Serial.println();*/
-}
 CAN_FRAME message;
 #ifdef DEBUG
 uint8_t hextob(char ch)
@@ -230,7 +219,6 @@ namespace comfoair {
     switch (PDOID) {
       LAZYSWITCH(1, "device_time", "%u", uint32)  // Device time in seconds since 2000-01-01
       LAZYSWITCH(16, "away_indicator", "%s", vals[0] == 0x07 ? "true" : "false")
-      //LAZYSWITCH(49, "operating_mode", "%s", vals[0] == 1 ? "limited_manual": (vals[0] == 0xff ? "auto": "unlimited_manual"))  // 01 = limited_manual, FF = auto, 05 = unlimited_manual
       // PDOID 49: Operating Mode
       case 49: {
         // The active PRESET timer (aiocomfoconnect PROTOCOL-PDO.md), not the
@@ -382,7 +370,6 @@ namespace comfoair {
         message.id = addr.canID();
         memcpy(& message.data.uint8[1], &buf[i * 7], message.length - 1);
         ok = CAN0.sendFrame(message) && ok;
-        printFrame(&message);
       }
 
 
@@ -392,7 +379,6 @@ namespace comfoair {
       message.length = length - dataGrams * 7 + 1;
       memcpy(& message.data.uint8[1], &buf[dataGrams * 7], length - dataGrams * 7);
       ok = CAN0.sendFrame(message) && ok;
-      printFrame(&message);
 
     } else {
       CanAddress addr = CanAddress(0x11, 0x1, 0, 0, 0, 1, this->sequence);
@@ -400,7 +386,6 @@ namespace comfoair {
       message.length = length;
       memcpy(message.data.uint8, buf, length);
       ok = CAN0.sendFrame(message) && ok;
-      printFrame(&message);
 
     }
     if (!ok) {
