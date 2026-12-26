@@ -11,6 +11,7 @@
 //   portalPostAllowed() X-Requested-With check (cross-site POST)
 //   ScanList            Wi-Fi scan result: no duplicates, strongest first
 //   applyForm()         POST /api/save -> new settings, wrong fields, restart / join
+//   bridgeSwitch()      POST /api/bridge -> bridge box enabled / disabled
 //   owedRestartDue()    a restart put off for a join test: when it runs
 //   portalRedirect()    a GET under a name that is not the device's: where to
 
@@ -570,6 +571,26 @@ inline FormResult applyForm(const FormFields& f, const DeviceConfig& old_cfg,
 }
 
 // ---------------------------------------------------------------------------
+// Bridge box enabled / disabled (POST /api/bridge)
+// ---------------------------------------------------------------------------
+
+// on_value: the form field "on", "1" = bridge enabled, "0" = disabled (no
+// CAN, no MQTT, see DeviceConfig::bridge_off), NULL = not sent. True: out is
+// cfg with the new switch, to be saved. False (out untouched, nothing to
+// save): any other value, a device with a display, a remote client, or a
+// box that was never set up (saving would mark it as configured).
+// The switch is no field of POST /api/save: applyForm() keeps the old value.
+inline bool bridgeSwitch(bool has_display, const DeviceConfig& cfg, const char* on_value,
+                         DeviceConfig& out) {
+  if (has_display || cfg.client_mode || !cfg.configured || !on_value) return false;
+  bool on = strcmp(on_value, "1") == 0;
+  if (!on && strcmp(on_value, "0") != 0) return false;
+  out = cfg;
+  out.bridge_off = !on;
+  return true;
+}
+
+// ---------------------------------------------------------------------------
 // Owed restart (a save that needs a restart and a join test: test first)
 // ---------------------------------------------------------------------------
 
@@ -616,7 +637,7 @@ inline bool owedRestartDue(JoinPhase phase, uint32_t ms_since_ok, bool portal_op
 // "/" stays the web log page.
 //   on_ap      the connection's local address is the access point's address
 //   wants_log  the request has the query argument "log"
-//   has_app    this device serves the web app
+//   has_app    this device serves the web app (a bridge that is not disabled)
 inline const char* portalRedirect(const char* path, bool host_allowed, bool portal_open,
                                   bool on_ap = false, bool wants_log = false,
                                   bool has_app = false) {

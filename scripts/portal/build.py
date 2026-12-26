@@ -71,7 +71,7 @@ def assemble():
     for name, posix in zones:
         if not re.fullmatch(r"[!-~]{1,47}", posix):
             fail("zones.json: " + name + ": unusable POSIX text")
-    used = set(re.findall(r'data-t="(\w+)"', src)) | set(re.findall(r'\b(?:t|setMsg)\("(\w+)"', src))
+    used = set(re.findall(r'data-ta?="(\w+)"', src)) | set(re.findall(r'\b(?:t|setMsg)\("(\w+)"', src))
     missing = sorted(used - set(texts))
     if missing:
         fail("texts used by the page but not in i18n.json: " + " ".join(missing))

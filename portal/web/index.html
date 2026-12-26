@@ -15,7 +15,15 @@ html { -webkit-text-size-adjust: 100%; }
 body { margin: 0; background: var(--bg); color: var(--text);
   font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
 main { max-width: 560px; margin: 0 auto; padding: 16px 12px 110px; }
-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 4px 8px 0; }
+header { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; padding: 4px 8px 2px; }
+/* Language and links: right, on a line of their own where the title leaves no room (phones) */
+.top { display: flex; align-items: center; gap: 12px; margin-left: auto; }
+/* The icon links to the device's other two pages, a round button each. No text: aria-label and title name them */
+.nav { display: flex; flex: none; gap: 8px; }
+.nav a { display: flex; width: 44px; height: 44px; border: 2px solid transparent; border-radius: 50%; background: var(--panel); color: var(--soft); }
+.nav svg { width: 28px; height: 28px; margin: auto; fill: currentColor; }
+/* The project's icon: thicker lines than the Material icons, so drawn a little smaller */
+.nav .mark { width: 24px; height: 24px; }
 h1 { font-size: 20px; margin: 0; font-weight: 700; letter-spacing: .01em; }
 h1 span { color: var(--soft); font-weight: 400; }
 .sub { color: var(--soft); font-size: 14px; margin: 2px 8px 0; }
@@ -117,7 +125,13 @@ input[type=file]::file-selector-button { min-height: 36px; margin-right: 10px; p
 <main>
   <header>
     <div><h1>ComfoSense Touch <span data-t="setup"></span></h1></div>
+    <div class="top">
     <select id="ui-lang" style="width:auto;min-height:36px;padding:2px 32px 2px 10px;background-position:calc(100% - 17px) 15px, calc(100% - 11px) 15px"></select>
+    <nav class="nav">
+      <a href="/app" id="app-link" data-ta="app_link" hidden><svg class="mark" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><g fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6.6L8.65 2.4Q9.25 1.9 9.85 2.4L14.1 6.25Q14.5 6.6 14.5 7.1V13.1Q14.5 14.1 13.5 14.1H5Q4 14.1 4 13.1" stroke="#ffffff"/><path d="M1 10.3H9.6A1.9 1.9 0 1 0 7.7 8.4" stroke="#00c8ff"/></g></svg></a>
+      <a href="/?log=1" id="log-link" data-ta="log_link"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 4H4c-1.11 0-2 .9-2 2v12c0 1.1.89 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.89-2-2-2m0 14H4V8h16zm-2-1h-6v-2h6zM7.5 17l-1.41-1.41L8.67 13l-2.59-2.59L7.5 9l4 4z"/></svg></a>
+    </nav>
+    </div>
   </header>
   <div id="boot" hidden><p data-t="msg_no_answer"></p><button type="button" id="retry" data-t="retry"></button></div>
   <div id="page" hidden>
@@ -212,13 +226,13 @@ input[type=file]::file-selector-button { min-height: 36px; margin-right: 10px; p
 
   <section id="sec-device">
     <h2 data-t="sec_device"></h2>
+    <p class="warn" id="bridge-note" data-t="bridge_off_note" style="margin:0 0 14px" hidden></p>
     <label for="name" data-t="dev_name" style="margin-top:0"></label>
     <input type="text" id="name" maxlength="24" autocomplete="off" aria-describedby="name-hint name-err">
     <p class="hint" id="name-hint" data-t="name_hint"></p>
     <p class="err" id="name-err" data-t="err_name" hidden></p>
     <div class="links" style="margin-top:14px">
-      <a class="btn" href="/app" id="app-link" data-t="app_link" hidden></a>
-      <a class="btn" href="/?log=1" id="log-link" data-t="log_link"></a>
+      <button type="button" id="bridge" data-t="bridge_off" hidden></button>
       <button type="button" id="restart" data-t="restart"></button>
       <button type="button" class="danger" id="erase" data-t="erase"></button>
     </div>
@@ -279,6 +293,7 @@ function fillStatic() {
 function applyTexts() {
   document.documentElement.lang = LANGS[ui];
   for (const e of document.querySelectorAll("[data-t]")) e.textContent = t(e.dataset.t);
+  for (const e of document.querySelectorAll("[data-ta]")) for (const a of ["aria-label", "title"]) e.setAttribute(a, t(e.dataset.ta));
   for (const b of document.querySelectorAll("[data-show]")) b.textContent = t($(b.dataset.show).type === "password" ? "show" : "hide");
   $("ui-lang").setAttribute("aria-label", t("language"));
   $("mqtt_host").placeholder = t("server_ph");
@@ -288,7 +303,12 @@ function applyTexts() {
 
 function renderStatus() {
   const board = dev.screen ? t("board_touch") + " " + dev.rev : t("board_box"), role = t(dev.c.mode === "client" ? "mode_client" : "mode_bridge");
-  const name = dev.c.name || "";
+  const name = dev.c.name || "", off = dev.c.bridge_off, b = $("bridge");
+  // Only a bridge box that was set up can be disabled
+  b.hidden = dev.screen || !dev.configured || dev.c.mode !== "bridge";
+  b.className = off ? "primary" : ""; b.dataset.t = off ? "bridge_on" : "bridge_off"; b.textContent = t(b.dataset.t);
+  $("bridge-note").hidden = !off;
+  $("app-link").hidden = dev.c.mode !== "bridge" || off;   // only a running bridge serves /app
   // Several devices on one network: the tab and the line under the title say which one
   document.title = (name || role) + " · ComfoSense Touch";
   $("sub").textContent = `${name ? name + " · " : ""}Firmware ${dev.fw} · ${board} · ${role}`;
@@ -296,7 +316,8 @@ function renderStatus() {
   if (!dev.c.wifi_on) chips.push(["", t("chip_wifi_off")]);
   else if (dev.wifi_joined) chips.push(["ok", t("chip_wifi", { ssid: dev.c.ssid })]);
   else chips.push(["no", t("chip_setup")]);
-  if (dev.c.mqtt_on) chips.push([dev.mqtt_ok ? "ok" : "no", t(dev.mqtt_ok ? "chip_mqtt_ok" : "chip_mqtt_no")]);
+  if (off) chips.push(["no", t("chip_bridge_off")]);   // MQTT is off then, whatever mqtt_on says
+  else if (dev.c.mqtt_on) chips.push([dev.mqtt_ok ? "ok" : "no", t(dev.mqtt_ok ? "chip_mqtt_ok" : "chip_mqtt_no")]);
   if (dev.time === "net" || dev.time === "unit") chips.push(["", t(dev.time === "net" ? "chip_time_net" : "chip_time_unit")]);
   $("chips").replaceChildren();
   for (const [cls, text] of chips) { const s = document.createElement("span"); s.className = "chip " + cls; s.textContent = text; $("chips").appendChild(s); }
@@ -356,7 +377,6 @@ function load() {
   $("wifi-pass-saved").hidden = !c.wifi_pass_set; $("mqtt-pass-saved").hidden = !c.mqtt_pass_set;
   // The bridge box has no screen: always a bridge, Wi-Fi cannot be switched off from here
   $("sec-mode").hidden = !dev.screen; $("sec-screen").hidden = !dev.screen; $("wifi-on-line").hidden = !dev.screen;
-  $("app-link").hidden = c.mode !== "bridge";   // only a bridge serves /app
   check(null);
   renderStatus(); renderNets(); sync();
 }
@@ -457,7 +477,7 @@ function setMsg(key, vars, bad) { lastMsg = [key, vars, bad]; $("msg").textConte
 
 function setBusy(on) {
   busy = on;
-  for (const id of ["save", "restart", "erase"]) $(id).disabled = on;
+  for (const id of ["save", "bridge", "restart", "erase"]) $(id).disabled = on;
 }
 
 // One scan: started on the device, then asked for once a second, 15 s at most.
@@ -599,10 +619,10 @@ function ask(from, titleKey, bodyKey, yesKey, vars) {
   });
 }
 
-async function command(path) {
+async function command(path, form) {
   setBusy(true);
   try {
-    const r = await call(path, null);
+    const r = await call(path, form || null);
     if (r.status === 200 && r.j.ok) { watchRestart(); return; }
   } catch (e) { /* no answer */ }
   setMsg("msg_no_answer", null, true); setBusy(false);
@@ -770,6 +790,10 @@ for (const b of document.querySelectorAll("[data-show]")) b.addEventListener("cl
   const i = $(b.dataset.show); i.type = i.type === "password" ? "text" : "password"; b.textContent = t(i.type === "password" ? "show" : "hide");
 });
 $("restart").addEventListener("click", async () => { if (await ask($("restart"), "restart_title", null, "restart")) command("/api/restart"); });
+$("bridge").addEventListener("click", async () => {
+  const k = dev.c.bridge_off ? "bridge_on" : "bridge_off";
+  if (await ask($("bridge"), k + "_title", k + "_body", k)) command("/api/bridge", k === "bridge_on" ? "on=1" : "on=0");
+});
 $("fw-go").addEventListener("click", async () => {
   if (fwBusy || busy || !fw) return;
   fwBusy = true;

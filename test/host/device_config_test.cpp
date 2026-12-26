@@ -326,6 +326,33 @@ int main() {
     CHECK(!c.client_mode);
   }
 
+  TEST("bridge_off: off by default, kept only on a bridge without a display");
+  {
+    DeviceConfig c;
+    memset(&c, 0xFF, sizeof(c));
+    configFromDefaults(ownerDefaults(), c);
+    CHECK(!c.bridge_off);
+    configSanitize(c, false);
+    CHECK(!c.bridge_off);
+
+    c.bridge_off = true;
+    configSanitize(c, false);
+    CHECK(c.bridge_off);
+    CHECK(c.wifi_on);          // the setup page stays reachable
+    configSanitize(c, true);   // a bridge with a display
+    CHECK(!c.bridge_off);
+
+    c.bridge_off = true;
+    c.client_mode = true;
+    configSanitize(c, true);   // a remote client
+    CHECK(c.client_mode && !c.bridge_off);
+
+    c.bridge_off = true;
+    c.client_mode = true;
+    configSanitize(c, false);  // no display: never a client, so a box in bridge mode
+    CHECK(!c.client_mode && c.bridge_off);
+  }
+
   TEST("sanitize: bad prefix, tz, port, host; values clamped");
   {
     DeviceConfig c = sane();
@@ -373,7 +400,7 @@ int main() {
     CHECK(c.mqtt_port != 0);
   }
 
-  TEST("needs restart: mode, MQTT settings and dimming; not Wi-Fi, tz, filter, night");
+  TEST("needs restart: mode, MQTT settings, dimming and bridge off; not Wi-Fi, tz, filter, night");
   {
     const DeviceConfig a = sane();
     DeviceConfig b = a;
@@ -387,6 +414,7 @@ int main() {
     b = a; configCopy(b.mqtt_pass, sizeof(b.mqtt_pass), "other"); CHECK(configNeedsRestart(a, b));
     b = a; configCopy(b.mqtt_prefix, sizeof(b.mqtt_prefix), "other"); CHECK(configNeedsRestart(a, b));
     b = a; b.dim_on = !a.dim_on; CHECK(configNeedsRestart(a, b));
+    b = a; b.bridge_off = !a.bridge_off; CHECK(configNeedsRestart(a, b)); CHECK(configNeedsRestart(b, a));
 
     b = a; b.configured = !a.configured; CHECK(!configNeedsRestart(a, b));
     b = a; b.wifi_on = !a.wifi_on; CHECK(!configNeedsRestart(a, b));
