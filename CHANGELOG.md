@@ -36,6 +36,8 @@ and Manual Mode" in the documentation.
 - **A BOOST started in AUTO** shows the clock while it runs. As before it
   returns to the schedule when it was started from the schedule. A press on
   the mode button during it ends the boost and returns to the schedule.
+- **Start-up log:** the 37 "Testing: ..." lines of the CAN decoder's self-test
+  are gone. The build flag `-DCOMFO_DECODE_SELFTEST=1` switches it on again.
 
 Unchanged: minus, plus and BOOST never change the unit's mode, AUTO and MANUAL
 without the clock work as before, and so does a BOOST in lasting MANUAL. No new

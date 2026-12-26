@@ -52,9 +52,6 @@ private:
     
     // Timing
     unsigned long last_display_update;
-    
-    // Update display every 10 seconds for sensor data (low priority)
-    static const unsigned long DISPLAY_UPDATE_INTERVAL = 10000; // 10 seconds
 };
 
 } // namespace comfoair

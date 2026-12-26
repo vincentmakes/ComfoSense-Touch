@@ -9,6 +9,12 @@
 #include <vector>      
 #include <cstdint> 
 
+// Self-test of the CAN decoder: at start ComfoMessage() decodes its test vectors
+// and logs each one. Off by default, -DCOMFO_DECODE_SELFTEST=1 switches it on.
+#ifndef COMFO_DECODE_SELFTEST
+#define COMFO_DECODE_SELFTEST 0
+#endif
+
 namespace comfoair {
   struct DecodedMessage {
     char name[40];
@@ -18,7 +24,9 @@ namespace comfoair {
   class ComfoMessage {
     public:
       ComfoMessage();
+#if COMFO_DECODE_SELFTEST
       void test(const char * test, const char * name, const char * expectedValue);
+#endif
       bool send(uint8_t length, uint8_t * buf);
       bool send(std::vector<uint8_t> *buf);
       bool decode(CAN_FRAME *frame, DecodedMessage *message);

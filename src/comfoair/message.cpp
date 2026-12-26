@@ -7,9 +7,8 @@
 #define Serial LogSerial 
 
 #define min(a,b) ((a) < (b) ? (a): (b))
-#define DEBUG true
 CAN_FRAME message;
-#ifdef DEBUG
+#if COMFO_DECODE_SELFTEST
 uint8_t hextob(char ch)
 {
     if (ch >= '0' && ch <= '9') return ch - '0';
@@ -19,8 +18,8 @@ uint8_t hextob(char ch)
 }
 #endif
 namespace comfoair {
+#if COMFO_DECODE_SELFTEST
   void ComfoMessage::test(const char * test, const char * name, const char * expectedValue) {
-    #ifdef DEBUG
     Serial.print("Testing: ");
     Serial.print(test);
     Serial.print(" - ");
@@ -47,13 +46,13 @@ namespace comfoair {
       Serial.print("[ERR] Received Value: ");
       Serial.println(decodeddd.val);
     }
-    #endif
   }
+#endif
   ComfoMessage::ComfoMessage() {
     this->sequence = 0;
     message.extended = true;
     message.rtr = 0;
-    #ifdef DEBUG 
+    #if COMFO_DECODE_SELFTEST
     this->test("00040041107", "away_indicator", "true");
     this->test("00040041101", "away_indicator", "false");
     this->test("00104041102", "fan_speed", "2");
@@ -399,7 +398,7 @@ namespace comfoair {
     Serial.println("ComfoMessage: Sending time request (RTR to 0x10080028)");
     
     // ====================================================================
-    // FIX: Use LOCAL message variable to avoid polluting global state
+    // Use LOCAL message variable to avoid polluting global state
     // ====================================================================
     // The global 'message' variable is used by send() for regular commands
     // Using it for RTR would leave message.rtr = true, breaking all
