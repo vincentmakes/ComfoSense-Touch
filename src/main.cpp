@@ -269,7 +269,8 @@ void comfoair::portalApplySettings(const comfoair::PortalApply& a) {
 // ============================================================================
 static int appShownMode() {
   switch (controlMgr->getShownMode()) {
-    case comfoair::ControlManager::SHOWN_MODE_AUTO: return comfoair::APP_MODE_AUTO;
+    case comfoair::ControlManager::SHOWN_MODE_AUTO:
+    case comfoair::ControlManager::SHOWN_MODE_TEMP: return comfoair::APP_MODE_AUTO;  // the unit is in auto mode
     case comfoair::ControlManager::SHOWN_MODE_MANUAL: return comfoair::APP_MODE_MANUAL;
     default: return comfoair::APP_MODE_UNKNOWN;
   }

@@ -2,6 +2,7 @@
 #define CONTROL_MANAGER_H
 
 #include <Arduino.h>
+#include "mode_button.h"
 #include "mode_command.h"
 
 namespace comfoair {
@@ -31,7 +32,7 @@ public:
     bool updateFanSpeedFromCAN(uint8_t speed);       // true: the shown speed changed
     void updateTempProfileFromCAN(uint8_t profile);
     void updateOperatingModeFromCAN(uint8_t mode);  // PDO 49 value, see ModeCommand::MODE_*
-    bool updateManualModeFromCAN(bool is_manual);   // PDO 56: the unit's auto / manual mode; true: button changed
+    bool updateManualModeFromCAN(bool is_manual);   // PDO 56: the unit's auto / manual mode; true: auto / manual changed on the button
 
     // Client mode: a command of this screen is waiting to be sent, a mode
     // command is in flight, or a command was sent less than
@@ -42,12 +43,17 @@ public:
     // Getters
     uint8_t getCurrentFanSpeed() { return current_fan_speed; }
     bool isBoostActive() { return boost_timer_active; }
-    bool isManualMode() { return manual_mode; }
-    // What the mode button shows: MODE (nothing reported or pressed yet), AUTO or MANUAL
-    enum ShownMode { SHOWN_MODE_UNKNOWN, SHOWN_MODE_AUTO, SHOWN_MODE_MANUAL };
+    bool isManualMode() { return button.manualShown(); }  // false for a temporary speed: the unit is in auto mode
+    // What the mode button shows: MODE (nothing reported or pressed yet), AUTO,
+    // MANUAL, or MANUAL with the clock (TEMP: auto mode, a speed set by hand)
+    enum ShownMode { SHOWN_MODE_UNKNOWN, SHOWN_MODE_AUTO, SHOWN_MODE_MANUAL, SHOWN_MODE_TEMP };
     ShownMode getShownMode() const {
-        if (!mode_shown) return SHOWN_MODE_UNKNOWN;
-        return manual_mode ? SHOWN_MODE_MANUAL : SHOWN_MODE_AUTO;
+        switch (button.look()) {
+            case ModeButton::LOOK_AUTO: return SHOWN_MODE_AUTO;
+            case ModeButton::LOOK_TEMP: return SHOWN_MODE_TEMP;
+            case ModeButton::LOOK_MANUAL: return SHOWN_MODE_MANUAL;
+            default: return SHOWN_MODE_UNKNOWN;
+        }
     }
     uint8_t getCurrentTempProfile() { return current_temp_profile; }
     int getRemainingBoostMinutes();  // Returns minutes remaining in boost
@@ -61,23 +67,9 @@ private:
     uint8_t speed_before_boost;    // Speed to return to after boost ends
     uint8_t current_temp_profile;  // 0 = normal, 1 = cool, 2 = warm (order of the profile button)
 
-    // Operating mode, as on the ComfoSense C: AUTO (the unit follows its
-    // schedule; a speed set by hand is temporary and the unit ends it by itself)
-    // or MANUAL (a speed set by hand stays). The button shows the mode and a
-    // press switches to the other one. Minus / plus / BOOST never change it.
-    //
-    // The unit is the authority. A press is shown at once; a report that says
-    // the opposite is not shown while that command is on its way, and once the
-    // hold is over the button shows the unit's last report, whatever it is.
-    bool manual_mode;              // shown on the button
-    bool mode_shown;               // false until the first report or press: button shows MODE
-    bool unit_mode_known;          // the unit has reported auto or manual at least once
-    bool manual_flag_known;        // ... as its ventilation mode (PDO 56), which then decides alone
-    bool unit_reports_manual;      // last mode reported by the unit
-    bool unit_on_schedule;         // last report was "auto" with no temporary speed
-    bool mode_hold_active;         // a mode command was sent recently
-    unsigned long mode_hold_start; // millis() when that command was sent
-    static const unsigned long MODE_HOLD_MS = 4000;  // send -> bridge poll (1.5 s) -> report
+    // AUTO / MANUAL button, as on the ComfoSense C: what it shows, what a press
+    // sends and how the unit's reports are followed (rules in mode_button.h)
+    ModeButton button;
     bool boost_started_on_schedule;  // boost end: back to the schedule, not to a speed
     unsigned long last_auto_command_time;  // millis() of the last "auto" sent (0 = never)
     // Client mode: hold speed commands this long after sending "auto". Returning
@@ -122,10 +114,8 @@ private:
     void sendTempProfileCommand(uint8_t profile);
     void sendModeCommand(bool to_auto);     // "auto" or "manual"
     void returnToSchedule();                // send "auto" while staying in auto mode
-    void setModeDisplay(bool is_manual);    // update state + button
-    bool applyUnitMode(bool is_manual);     // the unit reported auto or manual: button follows (true: changed)
-    bool modeHoldActive();                  // a mode command is still in flight
-    void reconcileOperatingMode();          // after the hold: show the unit's last report
+    void noteSpeedCommand();                // a speed was pressed or sent here: button follows
+    void updateModeButton(bool changed);    // redraw the button when its look changed
     
     // Check if in demo mode
     bool isDemoMode();

@@ -77,6 +77,74 @@ bool GUI_set_wifi_level( int level ) {
     return true;
 }
 
+// ============================================================================
+// Clock right of the mode button, as on the unit's own display: a speed set by
+// hand in auto mode, which the unit ends by itself. A ring and two hands
+// (12 and 3 o'clock).
+// ============================================================================
+
+#define MODE_CLOCK_X       144     // object, on the screen
+#define MODE_CLOCK_Y       97      // centre y 109, as the mode button's
+#define MODE_CLOCK_SIZE    24      // even, as the ring LVGL draws (radius 12)
+#define MODE_CLOCK_RING    3
+#define MODE_CLOCK_HAND    2       // even too: centred in the ring
+#define MODE_CLOCK_HAND_V  7       // length from the centre, up
+#define MODE_CLOCK_HAND_H  5       // ... to the right
+
+static void mode_clock_draw_cb( lv_event_t* e ) {
+    lv_obj_t* obj = lv_event_get_target_obj( e );
+    lv_layer_t* layer = lv_event_get_layer( e );
+    lv_area_t a;
+    lv_obj_get_coords( obj, &a );
+    int32_t cx = a.x1 + MODE_CLOCK_SIZE / 2;
+    int32_t cy = a.y1 + MODE_CLOCK_SIZE / 2;
+
+    lv_draw_arc_dsc_t ring;
+    lv_draw_arc_dsc_init( &ring );
+    ring.color = lv_color_white();
+    ring.width = MODE_CLOCK_RING;
+    ring.center.x = cx;
+    ring.center.y = cy;
+    ring.radius = MODE_CLOCK_SIZE / 2;
+    ring.start_angle = 0;
+    ring.end_angle = 360;
+    lv_draw_arc( layer, &ring );
+
+    lv_draw_line_dsc_t hand;
+    lv_draw_line_dsc_init( &hand );
+    hand.color = lv_color_white();
+    hand.width = MODE_CLOCK_HAND;
+    hand.round_start = 1;
+    hand.round_end = 1;
+    hand.p1.x = cx;
+    hand.p1.y = cy;
+    hand.p2.x = cx;
+    hand.p2.y = cy - MODE_CLOCK_HAND_V;
+    lv_draw_line( layer, &hand );
+    hand.p2.x = cx + MODE_CLOCK_HAND_H;
+    hand.p2.y = cy;
+    lv_draw_line( layer, &hand );
+}
+
+static void init_mode_clock( lv_obj_t* obj ) {
+    lv_obj_remove_style_all( obj );                 // no background, border or padding
+    lv_obj_remove_flag( obj, LV_OBJ_FLAG_CLICKABLE );
+    lv_obj_remove_flag( obj, LV_OBJ_FLAG_SCROLLABLE );
+    lv_obj_add_flag( obj, LV_OBJ_FLAG_HIDDEN );
+    lv_obj_set_pos( obj, MODE_CLOCK_X, MODE_CLOCK_Y );
+    lv_obj_set_size( obj, MODE_CLOCK_SIZE, MODE_CLOCK_SIZE );
+    lv_obj_add_event_cb( obj, mode_clock_draw_cb, LV_EVENT_DRAW_MAIN, NULL );
+}
+
+bool GUI_set_mode_clock( bool on ) {
+    lv_obj_t* obj = GUI_Clock__screen__mode;
+    if ( obj == NULL || on != lv_obj_has_flag( obj, LV_OBJ_FLAG_HIDDEN ) ) return false;
+    // Both invalidate the clock's area
+    if ( on ) lv_obj_remove_flag( obj, LV_OBJ_FLAG_HIDDEN );
+    else lv_obj_add_flag( obj, LV_OBJ_FLAG_HIDDEN );
+    return true;
+}
+
 
 
 void GUI_initScreen__screen () {
@@ -223,6 +291,9 @@ void GUI_initScreen__screen () {
       GUI_Label__screen__autolabel = lv_label_create( GUI_Button__screen__autobutton );
       lv_obj_set_align( GUI_Label__screen__autolabel, LV_ALIGN_CENTER );
       lv_obj_set_size( GUI_Label__screen__autolabel, LV_SIZE_CONTENT, LV_SIZE_CONTENT );
+
+     GUI_Clock__screen__mode = lv_obj_create( GUI_Screen__screen );
+     init_mode_clock( GUI_Clock__screen__mode );
 
      GUI_Dropdown__screen__modedropdown = lv_dropdown_create( GUI_Screen__screen );
      lv_obj_add_flag( GUI_Dropdown__screen__modedropdown, LV_OBJ_FLAG_SCROLL_ON_FOCUS );

@@ -22,6 +22,7 @@ lv_obj_t*  GUI_Label__screen__insideHum;
 lv_obj_t*  GUI_Label__screen__outsideHum;
 lv_obj_t*  GUI_Button__screen__autobutton;  // AUTO / MANUAL mode button
 lv_obj_t*   GUI_Label__screen__autolabel;
+lv_obj_t*  GUI_Clock__screen__mode;  // clock next to it: a temporary speed, drawn in code
 lv_obj_t*  GUI_Image__screen__fanspeed0;
 lv_obj_t*  GUI_Image__screen__fanspeed1;
 lv_obj_t*  GUI_Image__screen__fanspeed2;
