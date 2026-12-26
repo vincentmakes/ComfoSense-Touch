@@ -92,7 +92,7 @@ static void testFull() {
   TEST("live JSON: everything known, keys and order of the contract");
   CHECK_JSON(json(fullState()),
     "{\"fw\":\"2.2.0\",\"name\":\"\",\"lang\":\"en\",\"speed\":2,\"boost\":false,\"boost_min\":0,"
-    "\"mode\":\"auto\",\"profile\":0,\"in_temp_x10\":215,\"in_hum\":45,\"out_temp_x10\":83,"
+    "\"mode\":\"auto\",\"mode_temp\":false,\"profile\":0,\"in_temp_x10\":215,\"in_hum\":45,\"out_temp_x10\":83,"
     "\"out_hum\":62,\"filter_days\":87,\"filter_line\":\"Filter change\\nin 87 days\","
     "\"filter_warn\":false,\"error\":false,\"time\":\"14:32\",\"date\":\"19 Dec. 2026\",\"wifi\":3,"
     "\"screen\":true,\"unit\":true,"
@@ -107,7 +107,7 @@ static void testUnknown() {
   AppLive s = unknownState();
   static const char* const NOTHING =
     "{\"fw\":\"2.2.0\",\"name\":\"\",\"lang\":\"en\",\"speed\":0,\"boost\":false,\"boost_min\":0,"
-    "\"mode\":\"\",\"profile\":0,\"filter_warn\":false,\"error\":false,\"time\":\"\",\"date\":\"\","
+    "\"mode\":\"\",\"mode_temp\":false,\"profile\":0,\"filter_warn\":false,\"error\":false,\"time\":\"\",\"date\":\"\","
     "\"wifi\":0,\"screen\":true,\"unit\":true,\"perf\":{}}";
   CHECK_JSON(json(s), NOTHING);
   // whatever stands in a field that is not known does not show
@@ -127,7 +127,7 @@ static void testUnitSilent() {
   s.filter_days = 5;   // would warn
   CHECK_JSON(json(s),
     "{\"fw\":\"2.2.0\",\"name\":\"\",\"lang\":\"en\",\"speed\":3,\"boost\":true,\"boost_min\":20,"
-    "\"mode\":\"manual\",\"profile\":1,\"filter_warn\":false,\"error\":true,\"time\":\"14:32\","
+    "\"mode\":\"manual\",\"mode_temp\":false,\"profile\":1,\"filter_warn\":false,\"error\":true,\"time\":\"14:32\","
     "\"date\":\"19 Dec. 2026\",\"wifi\":3,\"screen\":false,\"unit\":false,\"perf\":{}}");
   s.unit = true;       // heard again: everything is back
   CHECK(hasText(json(s), "\"filter_days\":5,") && hasText(json(s), "\"filter_warn\":true"));
@@ -159,8 +159,12 @@ static void testParts() {
   AppLive s = unknownState();
   s.speed = 3; s.boost = true; s.boost_min = 20; s.mode = APP_MODE_MANUAL; s.profile = 2; s.error = true;
   std::string j = json(s);
-  CHECK(hasText(j, "\"speed\":3,\"boost\":true,\"boost_min\":20,\"mode\":\"manual\",\"profile\":2,"));
+  CHECK(hasText(j, "\"speed\":3,\"boost\":true,\"boost_min\":20,\"mode\":\"manual\",\"mode_temp\":false,\"profile\":2,"));
   CHECK(hasText(j, "\"error\":true,"));
+  s.mode_temp = true;   // MANUAL with the clock
+  CHECK(hasText(json(s), "\"mode\":\"manual\",\"mode_temp\":true,\"profile\":2,"));
+  s.unit = false;       // the look stays, as the button does
+  CHECK(hasText(json(s), "\"mode\":\"manual\",\"mode_temp\":true,\"profile\":2,"));
 }
 
 static std::string inTemp(float v) {
@@ -251,12 +255,12 @@ static void testSize() {
   s.perf.energy_used_ytd = s.perf.heat_saved_ytd = INT32_MIN;
   s.perf.specific_power = 1e30f;
   s.perf.supply_air_temp = -1e30f;
-  s.boost = s.error = s.screen = false;   // longer than "true"
+  s.boost = s.mode_temp = s.error = s.screen = false;   // longer than "true"
   // unit stays true: false leaves the values out
   // filter_warn: INT_MIN days are below every threshold, so "true" here; + 1 for "false"
   size_t worst = json(s).size() + 1;
   printf("  %u characters + '\\0'\n", (unsigned)worst);
-  CHECK(worst == 1588);   // the figure in app_logic.h
+  CHECK(worst == 1606);   // the figure in app_logic.h
   CHECK(worst + 1 <= APP_LIVE_JSON_CAP);
 
   TEST("a buffer that is too small: ok() is false, nothing past its end");
@@ -315,13 +319,19 @@ static void testPress() {
 }
 
 static void testModeToggle() {
-  TEST("mode press: toggle only when the wanted mode is not shown");
-  CHECK(appModeToggleNeeded(APP_MODE_UNKNOWN, 0));
-  CHECK(appModeToggleNeeded(APP_MODE_UNKNOWN, 1));
-  CHECK(!appModeToggleNeeded(APP_MODE_AUTO, 0));
-  CHECK(appModeToggleNeeded(APP_MODE_AUTO, 1));
-  CHECK(appModeToggleNeeded(APP_MODE_MANUAL, 0));
-  CHECK(!appModeToggleNeeded(APP_MODE_MANUAL, 1));
+  TEST("mode press: sent only when the wanted mode is not shown, in all four looks");
+  // MODE, nothing known yet
+  CHECK(appModeToggleNeeded(APP_MODE_UNKNOWN, false, 0));
+  CHECK(appModeToggleNeeded(APP_MODE_UNKNOWN, false, 1));
+  // AUTO
+  CHECK(!appModeToggleNeeded(APP_MODE_AUTO, false, 0));
+  CHECK(appModeToggleNeeded(APP_MODE_AUTO, false, 1));
+  // MANUAL with the clock: back to the schedule, or lasting manual
+  CHECK(appModeToggleNeeded(APP_MODE_MANUAL, true, 0));
+  CHECK(appModeToggleNeeded(APP_MODE_MANUAL, true, 1));
+  // MANUAL
+  CHECK(appModeToggleNeeded(APP_MODE_MANUAL, false, 0));
+  CHECK(!appModeToggleNeeded(APP_MODE_MANUAL, false, 1));
 }
 
 int main() {

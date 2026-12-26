@@ -22,6 +22,7 @@ lv_obj_t*  GUI_Label__screen__insideHum;
 lv_obj_t*  GUI_Label__screen__outsideHum;
 lv_obj_t*  GUI_Button__screen__autobutton;  // AUTO / MANUAL mode button
 lv_obj_t*   GUI_Label__screen__autolabel;
+lv_obj_t*  GUI_Clock__screen__mode;  // clock next to it: a temporary speed, drawn in code
 lv_obj_t*  GUI_Image__screen__fanspeed0;
 lv_obj_t*  GUI_Image__screen__fanspeed1;
 lv_obj_t*  GUI_Image__screen__fanspeed2;
@@ -29,7 +30,7 @@ lv_obj_t*  GUI_Image__screen__fanspeed3;
 lv_obj_t*  GUI_Image__screen__fanspeedboost;
 lv_obj_t*  GUI_Dropdown__screen__modedropdown;
 lv_obj_t*  GUI_Button__screen__centerfan;
-lv_obj_t*  GUI_Label__screen__boosttimer;  // NEW: Boost timer label
+lv_obj_t*  GUI_Label__screen__boosttimer;  // Boost timer label
 
 lv_obj_t* GUI_Screen__advanced;              // performance screen
 

@@ -68,7 +68,7 @@ private:
     // Dimming configuration
     bool dimming_enabled;        // true if ANY dimming is active (V3 sw or V4 hw)
     bool use_hardware_pwm;       // true for V4 (CH32V003), false for V3 (TCA9554)
-    uint8_t exio_pwm_pin;        // EXIO pin for software PWM — V3 only (5 = EXIO5)
+    uint8_t exio_pwm_pin;        // EXIO pin for software PWM - V3 only (5 = EXIO5)
     uint8_t current_brightness;  // 0-100
     uint8_t saved_brightness;    // value stored in NVS
     

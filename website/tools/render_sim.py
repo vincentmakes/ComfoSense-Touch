@@ -60,10 +60,17 @@ BRIGHT = list(range(5, 101))
 PORTAL_MIN = list(range(1, 11))   # "Closes in N min" of a portal opened with START (600 s, rounded up)
 PRESSABLE_MAIN = ['minus', 'plus', 'boost', 'mode', 'profile']
 STEPPERS = ['startMinus', 'startPlus', 'endMinus', 'endPlus']
+
+
+def mode_face(s):
+    """js/sim.js modeFace(): a temporary speed shows the MANUAL button (and the clock)."""
+    return 'manual' if s['temp'] else s['mode']
+
+
 # js/sim.js PRESSED_PIECE
 PRESSED_PIECE = {
     'minus': lambda s: 'minus_p', 'plus': lambda s: 'plus_p', 'boost': lambda s: 'boost_p',
-    'mode': lambda s: 'mode_%s_p' % s['mode'], 'profile': lambda s: 'profile%d_p' % s['profile'],
+    'mode': lambda s: 'mode_%s_p' % mode_face(s), 'profile': lambda s: 'profile%d_p' % s['profile'],
     'startMinus': lambda s: 'startMinus_p', 'startPlus': lambda s: 'startPlus_p',
     'endMinus': lambda s: 'endMinus_p', 'endPlus': lambda s: 'endPlus_p',
     'lang': lambda s: 'langbtn_p',
@@ -135,7 +142,8 @@ def diff_box(a, b, zone=None):
 # ---------------------------------------------------------------- states
 # A state is a dict like js/sim.js `state`, plus page and lang:
 #   page, lang, speed 0..3, boost None | minutes (0 = boost picture without timer),
-#   mode 'auto'|'manual', profile 0..2, list bool, bri 5..100, on bool, start, end
+#   mode 'auto'|'manual', temp bool (mode auto with a speed set by hand: the
+#   MANUAL button and the clock), profile 0..2, list bool, bri 5..100, on bool, start, end
 #   (minutes of the day), wifi bool (on and connected, or off), portal None |
 #   minutes left 1..10 (START), msg bool ("Turn Wi-Fi off?" shown, Wi-Fi on and
 #   NETWORK page only), pressed None | name (minus, plus, boost, mode, profile,
@@ -270,7 +278,7 @@ class Renderer:
             raise Fail('unexpected NETWORK start state (want wifi 3 net 1 3 portal 0 msg none time 1): %s' % m.group(0))
         start = {
             'page': 'main', 'lang': 'en', 'speed': int(fan), 'boost': None, 'mode': m.group(3),
-            'profile': int(m.group(4)), 'list': False, 'bri': int(m.group(6)), 'on': m.group(7) == '1',
+            'temp': False, 'profile': int(m.group(4)), 'list': False, 'bri': int(m.group(6)), 'on': m.group(7) == '1',
             'start': int(m.group(8)) * 60 + int(m.group(9)), 'end': int(m.group(10)) * 60 + int(m.group(11)),
             'wifi': True, 'portal': None, 'msg': False,
             'pressed': None,
@@ -326,7 +334,9 @@ class Renderer:
             a(0, 'call boost')
         else:
             a(0, 'call boost_min %d' % st['boost'])
-        a(0, 'call ' + st['mode'])
+        if st['temp'] and st['mode'] != 'auto':
+            raise Fail('the clock needs mode auto: %s' % state_id(st))
+        a(0, 'call ' + ('temp' if st['temp'] else st['mode']))
         a(0, 'call profile %d' % st['profile'])
         a(0, 'call bri %d' % st['bri'])
         a(0, 'call night_on' if st['on'] else 'call night_off')
@@ -411,7 +421,9 @@ def piece_list(st, time_end_dx):
                 keys.append(('timer%02d' % st['boost'], 0))
         else:
             keys.append(('fan%d' % st['speed'], 0))
-        keys.append(('mode_' + st['mode'], 0))
+        keys.append(('mode_' + mode_face(st), 0))
+        if st['temp']:
+            keys.append(('modeclock', 0))
         keys.append(('profile%d' % st['profile'], 0))
         p = st['pressed']
         if p and p in PRESSED_PIECE:
@@ -501,12 +513,19 @@ def build_groups(start, c, langs):
     mz = r_grow(c['mode'], ZONE_GROW)
     G.append(Group('mode', 'lang', 'main', mz, [
         ('mode_auto', [S(mode='auto')], same(mode='manual')),
-        ('mode_manual', [S(mode='manual')], same(mode='auto')),
+        # the button beside the clock is the same picture (only compared: its ref is itself)
+        ('mode_manual', [S(mode='manual'), S(temp=True)], same(mode='auto')),
         ('mode_auto_p', [S(mode='auto', pressed='mode'), S(mode='auto', pressed='mode', boost=20)],
          unpressed),
-        ('mode_manual_p', [S(mode='manual', pressed='mode'), S(mode='manual', pressed='mode', boost=20)],
+        ('mode_manual_p', [S(mode='manual', pressed='mode'), S(mode='manual', pressed='mode', boost=20),
+                           S(temp=True, pressed='mode'), S(temp=True, pressed='mode', boost=20)],
          unpressed),
     ]))
+    # the clock right of the button (a temporary speed), against lasting MANUAL
+    G.append(Group('modeclock', 'common', 'main', r_grow(c['modeclock'], ZONE_GROW), [
+        ('modeclock', [S(temp=True), S(temp=True, speed=0, profile=2), S(temp=True, boost=20),
+                       S(temp=True, pressed='mode'), S(temp=True, list=True), S(temp=True, wifi=False)],
+         same(mode='manual', temp=False))]))
     pz = r_grow(c['profile'], ZONE_GROW)
     pm = []
     for p in range(3):
@@ -676,6 +695,21 @@ def proof_states(start):
         out += [S(lang=lang, wifi=False), S(lang=lang, wifi=False, speed=0, mode='manual', profile=2),
                 S(lang=lang, wifi=False, boost=33, list=True), S(lang=lang, page='performance', wifi=False),
                 S(page='settings', lang=lang, wifi=False), S(page='settings', lang=lang, wifi=False, on=False, bri=100)]
+    # MANUAL with the clock (a temporary speed): every speed and profile, boost, the open
+    # list, the pressed mode button with and without a boost, the other presses, no Wi-Fi
+    T = lambda **kw: S(temp=True, **kw)
+    for i, lang in enumerate(LANGS):
+        for prof in range(3):
+            out += [T(lang=lang, speed=speed, profile=prof) for speed in range(4)]
+            out += [T(lang=lang, boost=m, profile=prof) for m in (1, 20, 99)]
+            out += [T(lang=lang, pressed='mode', profile=prof), T(lang=lang, pressed='mode', boost=20, profile=prof),
+                    T(lang=lang, list=True, profile=prof), T(lang=lang, list=True, boost=20, profile=prof),
+                    T(lang=lang, list=True, pressed='item%d' % ((i + prof) % 3), profile=prof),
+                    T(lang=lang, pressed='profile', profile=prof), T(lang=lang, list=True, pressed='profile', profile=prof)]
+        for b in ('minus', 'plus', 'boost'):
+            out += [T(lang=lang, pressed=b, speed=i % 4), T(lang=lang, pressed=b, boost=20 + i)]
+        out += [T(lang=lang, pressed='dot%d' % (1 + i % 3)), T(lang=lang, wifi=False),
+                T(lang=lang, wifi=False, boost=33, list=True)]
     pairs = [(1320, 360), (0, 1410), (1410, 0), (0, 30), (660, 1110), (1110, 660), (690, 1050), (1050, 690),
              (120, 210), (30, 1380), (600, 1200), (750, 1260)]
     for lang in LANGS:
@@ -1117,7 +1151,8 @@ def run(args, work):
         'pieces': pieces,
         'hit': hit,
         'draw': {'timeEndDx': dx},
-        'start': {'speed': start['speed'], 'mode': start['mode'], 'profile': start['profile'],
+        'start': {'speed': start['speed'], 'mode': start['mode'], 'temp': start['temp'],
+                  'profile': start['profile'],
                   'brightness': start['bri'],
                   'night': {'on': start['on'], 'start': start['start'], 'end': start['end']},
                   'wifi': start['wifi']},

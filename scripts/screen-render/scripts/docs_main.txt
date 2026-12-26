@@ -1,0 +1,12 @@
+# The MAIN picture of the documentation that is not a site picture
+# (docs/images/screen-main-temporary.png): auto mode with a speed set by hand,
+# the mode button shows MANUAL with the clock. English, the sample values of
+# site_en.txt, as docs/images/screen-main.png.
+1000 call sample_state
+1000 call wifi 3
+1000 call lang en
+1000 call temp
+1100 page main
+1100 textis mode MANUAL
+1100 shot main-temporary.ppm
+1100 end

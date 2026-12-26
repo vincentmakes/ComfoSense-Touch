@@ -41,6 +41,7 @@ extern lv_obj_t*  GUI_Label__screen__insideHum;
 extern lv_obj_t*  GUI_Label__screen__outsideHum;
 extern lv_obj_t*  GUI_Button__screen__autobutton;  // AUTO / MANUAL mode button
 extern lv_obj_t*   GUI_Label__screen__autolabel;
+extern lv_obj_t*  GUI_Clock__screen__mode;  // clock next to it: a temporary speed, drawn in code (screen.c)
 extern lv_obj_t*  GUI_Image__screen__fanspeed0;
 extern lv_obj_t*  GUI_Image__screen__fanspeed1;
 extern lv_obj_t*  GUI_Image__screen__fanspeed2;
@@ -48,7 +49,7 @@ extern lv_obj_t*  GUI_Image__screen__fanspeed3;
 extern lv_obj_t*  GUI_Image__screen__fanspeedboost;
 extern lv_obj_t*  GUI_Dropdown__screen__modedropdown;
 extern lv_obj_t*  GUI_Button__screen__centerfan;
-extern lv_obj_t*  GUI_Label__screen__boosttimer;  // NEW: Label for boost timer display
+extern lv_obj_t*  GUI_Label__screen__boosttimer;  // Label for boost timer display
 
 // Performance screen (swipe left from the main screen)
 extern lv_obj_t* GUI_Screen__advanced;
@@ -230,6 +231,10 @@ void GUI_update_device_info(const GUI_DeviceInfo_t* info);
 // arcs lit by signal strength. True if the level changed (icon invalidated).
 bool GUI_set_wifi_level(int level);
 void GUI_init_wifi_icon(lv_obj_t* obj);
+
+// Clock right of the mode button (screen.c): a speed set by hand in auto mode.
+// True if it changed.
+bool GUI_set_mode_clock(bool on);
 
 // Page navigation (Behaviour/GUI_Navigation.c). Pages in swipe order: swipe
 // left = next page, swipe right = previous page, no wrap-around.

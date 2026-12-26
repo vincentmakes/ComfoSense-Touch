@@ -7,20 +7,8 @@
 #define Serial LogSerial 
 
 #define min(a,b) ((a) < (b) ? (a): (b))
-#define DEBUG true
-void printFrame(CAN_FRAME *message)
-{/*
-    Serial.print(message->id, HEX);
-    Serial.print(" ");
-    for (byte i = 0; i < message->length; i++) {
-        if(message->data.byte[i] < 16) Serial.print("0");
-        Serial.print(message->data.byte[i], HEX);
-        Serial.print(" ");
-    }
-    Serial.println();*/
-}
 CAN_FRAME message;
-#ifdef DEBUG
+#if COMFO_DECODE_SELFTEST
 uint8_t hextob(char ch)
 {
     if (ch >= '0' && ch <= '9') return ch - '0';
@@ -30,8 +18,8 @@ uint8_t hextob(char ch)
 }
 #endif
 namespace comfoair {
+#if COMFO_DECODE_SELFTEST
   void ComfoMessage::test(const char * test, const char * name, const char * expectedValue) {
-    #ifdef DEBUG
     Serial.print("Testing: ");
     Serial.print(test);
     Serial.print(" - ");
@@ -58,13 +46,13 @@ namespace comfoair {
       Serial.print("[ERR] Received Value: ");
       Serial.println(decodeddd.val);
     }
-    #endif
   }
+#endif
   ComfoMessage::ComfoMessage() {
     this->sequence = 0;
     message.extended = true;
     message.rtr = 0;
-    #ifdef DEBUG 
+    #if COMFO_DECODE_SELFTEST
     this->test("00040041107", "away_indicator", "true");
     this->test("00040041101", "away_indicator", "false");
     this->test("00104041102", "fan_speed", "2");
@@ -106,7 +94,7 @@ namespace comfoair {
   }
 
   bool ComfoMessage::sendCommand(char const * command) {
-    // FIXED: Use stack-allocated vector (no heap allocation/leak)
+    // Use stack-allocated vector (no heap allocation/leak)
     #define CMDIF(name) if (strcmp(command, #name) == 0) { \
                           std::vector<uint8_t> cmd( CMD_ ## name ); \
                           return this->send(cmd.size(), cmd.data()); \
@@ -230,7 +218,6 @@ namespace comfoair {
     switch (PDOID) {
       LAZYSWITCH(1, "device_time", "%u", uint32)  // Device time in seconds since 2000-01-01
       LAZYSWITCH(16, "away_indicator", "%s", vals[0] == 0x07 ? "true" : "false")
-      //LAZYSWITCH(49, "operating_mode", "%s", vals[0] == 1 ? "limited_manual": (vals[0] == 0xff ? "auto": "unlimited_manual"))  // 01 = limited_manual, FF = auto, 05 = unlimited_manual
       // PDOID 49: Operating Mode
       case 49: {
         // The active PRESET timer (aiocomfoconnect PROTOCOL-PDO.md), not the
@@ -366,7 +353,7 @@ namespace comfoair {
     this->sequence++;
     this->sequence = this->sequence & 0x3;
     message.extended = true;
-    message.rtr = false;  // âœ… Safety: Ensure RTR is always cleared for regular commands
+    message.rtr = false;  // Safety: Ensure RTR is always cleared for regular commands
     bool ok = true;  // false if any fragment could not be queued for transmission
     if (length > 8) {
       CanAddress addr = CanAddress(0x11, 0x1, 0, 1, 0, 1, this->sequence);
@@ -382,7 +369,6 @@ namespace comfoair {
         message.id = addr.canID();
         memcpy(& message.data.uint8[1], &buf[i * 7], message.length - 1);
         ok = CAN0.sendFrame(message) && ok;
-        printFrame(&message);
       }
 
 
@@ -392,7 +378,6 @@ namespace comfoair {
       message.length = length - dataGrams * 7 + 1;
       memcpy(& message.data.uint8[1], &buf[dataGrams * 7], length - dataGrams * 7);
       ok = CAN0.sendFrame(message) && ok;
-      printFrame(&message);
 
     } else {
       CanAddress addr = CanAddress(0x11, 0x1, 0, 0, 0, 1, this->sequence);
@@ -400,7 +385,6 @@ namespace comfoair {
       message.length = length;
       memcpy(message.data.uint8, buf, length);
       ok = CAN0.sendFrame(message) && ok;
-      printFrame(&message);
 
     }
     if (!ok) {
@@ -414,7 +398,7 @@ namespace comfoair {
     Serial.println("ComfoMessage: Sending time request (RTR to 0x10080028)");
     
     // ====================================================================
-    // FIX: Use LOCAL message variable to avoid polluting global state
+    // Use LOCAL message variable to avoid polluting global state
     // ====================================================================
     // The global 'message' variable is used by send() for regular commands
     // Using it for RTR would leave message.rtr = true, breaking all
@@ -448,7 +432,7 @@ namespace comfoair {
   }
 
   // ============================================================================
-  // ✅ NEW: Request Operating Mode (PDOID 49)
+  // Request Operating Mode (PDOID 49)
   // ============================================================================
   bool ComfoMessage::requestOperatingMode() {
     return requestPdo(49, "Operating mode");

@@ -118,15 +118,17 @@ void GUI_update_temp_profile_display_from_cpp(uint8_t profile) {
     lv_obj_invalidate(GUI_Dropdown__screen__modedropdown);
 }
 
-/* -1 MODE (no report yet), 0 AUTO, 1 MANUAL */
+/* -1 MODE (no report yet), 0 AUTO, 1 MANUAL (also for a temporary speed, with the clock) */
 static int mode_button_shown = -1;
 static void show_mode_button_text(void) {
     GUI_StringId id = mode_button_shown < 0 ? GUI_STR_MODE : mode_button_shown ? GUI_STR_MANUAL : GUI_STR_AUTO;
     lv_label_set_text_static(GUI_Label__screen__autolabel, GUI_tr(id));
 }
-void GUI_update_mode_button_from_cpp(bool is_manual) {
+void GUI_update_mode_button_from_cpp(bool is_manual, bool temporary) {
+    if (temporary) is_manual = true;
     mode_button_shown = is_manual ? 1 : 0;
     show_mode_button_text();
+    GUI_set_mode_clock(temporary);
     lv_obj_set_style_bg_color(GUI_Button__screen__autobutton,
                               is_manual ? lv_color_make(0, 33, 56) : lv_color_make(255, 200, 2),
                               LV_PART_MAIN | LV_STATE_DEFAULT);
@@ -316,7 +318,7 @@ static bool goto_page(int page) {
 static void sample_state(void) {
     GUI_update_boost_timer_display(0);
     GUI_update_fan_speed_display_from_cpp(2, false);
-    GUI_update_mode_button_from_cpp(false);
+    GUI_update_mode_button_from_cpp(false, false);
     static char a[16], b[16], c[16], d[16];
     snprintf(a, sizeof a, "%.1f°C", 21.5); lv_label_set_text(GUI_Label__screen__insideTemp, a);
     snprintf(b, sizeof b, "%.1f°C", 8.3);  lv_label_set_text(GUI_Label__screen__outsideTemp, b);
@@ -468,6 +470,7 @@ static lv_obj_t* named(const char* n) {
     if (!strcmp(n, "minus")) return GUI_Button__screen__BSpeedMinus;
     if (!strcmp(n, "boost")) return GUI_Button__screen__buttonspeedboost;
     if (!strcmp(n, "mode")) return GUI_Button__screen__autobutton;
+    if (!strcmp(n, "modeclock")) return GUI_Clock__screen__mode;
     if (!strcmp(n, "profile") || !strcmp(n, "dropdown")) return GUI_Dropdown__screen__modedropdown;
     if (!strcmp(n, "list")) return open_list();
     if (!strcmp(n, "wifi")) return GUI_Image__screen__wifi;
@@ -545,7 +548,7 @@ static lv_obj_t* named(const char* n) {
 
 /* Names "coords all" reports, in this order */
 static const char* const coord_names[] = {
-    "minus", "plus", "boost", "mode", "profile", "list", "item0", "item1", "item2",
+    "minus", "plus", "boost", "mode", "modeclock", "profile", "list", "item0", "item1", "item2",
     "main.dot0", "main.dot1", "main.dot2", "main.dot3",
     "performance.dot0", "performance.dot1", "performance.dot2", "performance.dot3",
     "settings.dot0", "settings.dot1", "settings.dot2", "settings.dot3",
@@ -853,9 +856,10 @@ int main(int argc, char** argv) {
                 if (n < 1 || n > 99) { fprintf(stderr, "script:%d: boost_min wants 1..99\n", ln); return 1; }
                 GUI_update_fan_speed_display_from_cpp(0, true); GUI_update_boost_timer_display(n);
             }
-            else if (!strcmp(arg, "auto")) GUI_update_mode_button_from_cpp(false);
-            else if (!strcmp(arg, "manual")) GUI_update_mode_button_from_cpp(true);
-            else if (!strcmp(arg, "mode_unknown")) { mode_button_shown = -1; show_mode_button_text(); GUI_request_display_refresh(); }
+            else if (!strcmp(arg, "auto")) GUI_update_mode_button_from_cpp(false, false);
+            else if (!strcmp(arg, "manual")) GUI_update_mode_button_from_cpp(true, false);
+            else if (!strcmp(arg, "temp")) GUI_update_mode_button_from_cpp(false, true);
+            else if (!strcmp(arg, "mode_unknown")) { mode_button_shown = -1; show_mode_button_text(); GUI_set_mode_clock(false); GUI_request_display_refresh(); }
             else if (!strncmp(arg, "goto ", 5)) {
                 int p = page_index(arg + 5);
                 if (p < 0) { fprintf(stderr, "script:%d: goto main|performance|settings|network\n", ln); return 1; }
@@ -934,7 +938,7 @@ int main(int argc, char** argv) {
             printf("[state] t=%lu page %s lang %s fan %s timer %s mode %s profile %u list %d bri %u night %d %02u:%02u %02u:%02u"
                    " wifi %d net %d %u portal %d %u msg %s time %u\n",
                    now_ms, page_name(), GUI_lang_code(GUI_get_lang()), fan, timer,
-                   mode_button_shown < 0 ? "unknown" : mode_button_shown ? "manual" : "auto",
+                   mode_button_shown < 0 ? "unknown" : obj_shown(GUI_Clock__screen__mode) ? "temp" : mode_button_shown ? "manual" : "auto",
                    (unsigned)lv_dropdown_get_selected(GUI_Dropdown__screen__modedropdown),
                    lv_dropdown_is_open(GUI_Dropdown__screen__modedropdown), bri, ntm_on,
                    ntm_start / 60, ntm_start % 60, ntm_end / 60, ntm_end % 60,

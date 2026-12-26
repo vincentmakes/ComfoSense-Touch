@@ -12,7 +12,7 @@ namespace comfoair {
   class FilterDataManager;
   class ControlManager;
   class TimeManager;
-  class ErrorDataManager;  // ← NEW
+  class ErrorDataManager;
   class FanDataManager;
 }
 
@@ -26,7 +26,7 @@ namespace comfoair {
       void setFilterDataManager(FilterDataManager* manager);
       void setControlManager(ControlManager* manager);
       void setTimeManager(TimeManager* manager);
-      void setErrorDataManager(ErrorDataManager* manager);  // ← NEW
+      void setErrorDataManager(ErrorDataManager* manager);
       void setFanDataManager(FanDataManager* manager);
       
       // Last decoded main-screen values for the web app (/app), with or
@@ -54,7 +54,7 @@ namespace comfoair {
       FilterDataManager* filterManager;
       ControlManager* controlManager;
       TimeManager* timeManager;
-      ErrorDataManager* errorManager;  // ← NEW
+      ErrorDataManager* errorManager;
       FanDataManager* fanDataManager;
       
       // Fan speed arbitration: echo detection, command verification and the

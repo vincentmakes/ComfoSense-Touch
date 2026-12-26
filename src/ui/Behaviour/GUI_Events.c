@@ -17,7 +17,7 @@ static volatile bool refresh_requested = false;
 
 
 // ============================================================================
-// OPTIMIZED DEBOUNCE - Faster double-tap capability
+// DEBOUNCE - Faster double-tap capability
 // ============================================================================
 
 static unsigned long last_plus_press = 0;
@@ -26,7 +26,7 @@ static unsigned long last_boost_press = 0;
 static unsigned long last_auto_press = 0;
 static unsigned long last_dropdown_change = 0;
 
-// ⚡ OPTIMIZED: 100ms debounce
+// 50 ms debounce
 static const unsigned long BUTTON_DEBOUNCE_MS = 50;
 
 static bool is_too_soon(unsigned long* last_press_time) {
@@ -43,7 +43,7 @@ static bool is_too_soon(unsigned long* last_press_time) {
 }
 
 // ============================================================================
-// DISPLAY REFRESH - ONLY FOR BACKGROUND UPDATES (like TimeManager)
+// DISPLAY REFRESH - for the handlers below and background updates (like TimeManager)
 // ============================================================================
 
 void GUI_request_display_refresh(void) {
@@ -58,7 +58,8 @@ void GUI_process_display_refresh(void) {
 }
 
 // ============================================================================
-// BUTTON HANDLERS - Fast and responsive WITHOUT forced refresh!
+// BUTTON HANDLERS - each requests a refresh, which loop() carries out with
+// GUI_process_display_refresh()
 // ============================================================================
 
 void GUI_event__Button__screen__BSpeedPlus__Clicked (lv_event_t* event) {
@@ -67,8 +68,6 @@ void GUI_event__Button__screen__BSpeedPlus__Clicked (lv_event_t* event) {
     printf(" [+] Fan Speed\n");
     control_manager_increase_fan_speed();
     GUI_request_display_refresh();
-    //  NO GUI_request_display_refresh() - images update on next timer cycle
-    // This happens in < 1ms because main loop calls lv_timer_handler() constantly
 }
 
 void GUI_event__Button__screen__BSpeedMinus__Clicked (lv_event_t* event) {
@@ -77,7 +76,6 @@ void GUI_event__Button__screen__BSpeedMinus__Clicked (lv_event_t* event) {
     printf(" [-] Fan Speed\n");
     control_manager_decrease_fan_speed();
     GUI_request_display_refresh();
-    //  NO forced refresh needed
 }
 
 void GUI_event__Button__screen__buttonspeedboost__Clicked (lv_event_t* event) {
@@ -86,7 +84,6 @@ void GUI_event__Button__screen__buttonspeedboost__Clicked (lv_event_t* event) {
     printf(" [BOOST]\n");
     control_manager_activate_boost();
     GUI_request_display_refresh();
-    //  NO forced refresh needed
 }
 
 void GUI_event__Button__screen__autobutton__Clicked (lv_event_t* event) {
@@ -97,23 +94,20 @@ void GUI_event__Button__screen__autobutton__Clicked (lv_event_t* event) {
     GUI_request_display_refresh();
 }
 
-//==============TEST=============
-// Called on LV_EVENT_PRESSED to make sure the dropdown list gets drawn immediately
+// ============================================================================
+// DROPDOWN OPENED
+// ============================================================================
 
-
-
+// Called on LV_EVENT_READY to make sure the dropdown list gets drawn immediately
 void GUI_event__Dropdown__screen__modedropdown__Ready(lv_event_t* e) {
     lv_obj_t *dropdown= lv_event_get_target(e);
-//essential for the list to display instantly
+    // Essential for the list to display instantly
     GUI_request_display_refresh();   
 
 }
 
-//============================
-
-
 // ============================================================================
-// DROPDOWN HANDLER - Closes dropdown WITHOUT blocking refresh
+// DROPDOWN HANDLER - Closes dropdown and requests a refresh
 // ============================================================================
 
 void GUI_event__Dropdown__screen__modedropdown__Value_Changed (lv_event_t* event) {
@@ -123,7 +117,7 @@ void GUI_event__Dropdown__screen__modedropdown__Value_Changed (lv_event_t* event
     uint16_t selected = lv_dropdown_get_selected(dropdown);
     
     printf(" [DROPDOWN] %d\n", selected);
-        //  Close dropdown and invalidate - NO forced refresh!
+    // Close dropdown, request a refresh (carried out in loop()) and invalidate
     lv_dropdown_close(dropdown);
     GUI_request_display_refresh();   
     lv_obj_invalidate(dropdown);
@@ -132,7 +126,6 @@ void GUI_event__Dropdown__screen__modedropdown__Value_Changed (lv_event_t* event
     
 
     
-    // Dropdown will close on next lv_timer_handler() cycle (< 1ms)
 }
 
 // ============================================================================

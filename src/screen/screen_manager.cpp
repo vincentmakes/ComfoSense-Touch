@@ -32,8 +32,8 @@ namespace comfoair {
 ScreenManager::ScreenManager() 
     : backlight_control(nullptr),
       io_write(nullptr),
-      io_output_state(0x0E),   // V3 default: backlight+LCD+touch on (0b00001110)
-                                // V4: overwritten during begin() to 0xFF
+      io_output_state(0x0E),   // V3 default: backlight on, LCD reset + SD CS high (0b00001110)
+                                // V4: overwritten during begin() to 0xBF
       dimming_enabled(false),
       use_hardware_pwm(false),
       exio_pwm_pin(EXIO_PWM),
@@ -43,7 +43,7 @@ ScreenManager::ScreenManager()
       pwm_state(false),
       pwm_on_time_us(0),
       pwm_period_us(16700),  // 60Hz = 16700us period
-                             // Flicker-free with R40=0Ω (no filtering), range is limited by R36
+                             // Flicker-free with R40=0 ohm (no filtering), range is limited by R36
       ntm_enabled(NTM_ENABLED),
       permanent_ntm(config().ntm_permanent),
       ntm_start_min(NTM_START_HOUR * 60),
@@ -79,7 +79,7 @@ void ScreenManager::begin(void (*backlightControlFn)(bool on),
     loadNightMode();
     
     // ================================================================
-    // DIMMING CONFIGURATION — version-aware
+    // DIMMING CONFIGURATION - version-aware
     // ================================================================
     if (config().dim_on) {
         if (isTouchLCDv3() && io_write) {
@@ -149,8 +149,8 @@ void ScreenManager::loop() {
     saveNightModeIfDue();
 
     // ================================================================
-    // V3 SOFTWARE PWM — must be called every loop iteration
-    // V4: No processing needed — CH32V003 handles PWM in hardware
+    // V3 SOFTWARE PWM - must be called every loop iteration
+    // V4: No processing needed - CH32V003 handles PWM in hardware
     // ================================================================
     if (dimming_enabled && !use_hardware_pwm && screen_is_on) {
         // V3 only: Software PWM with startup delay
@@ -168,7 +168,7 @@ void ScreenManager::loop() {
     }
     
     // ================================================================
-    // NIGHT TIME MODE — common to both V3 and V4
+    // NIGHT TIME MODE - common to both V3 and V4
     // ================================================================
     if (!ntm_enabled) {
         return; // NTM disabled, screen stays on always
@@ -207,7 +207,7 @@ void ScreenManager::loop() {
 
 // ============================================================================
 // V3 SOFTWARE PWM FUNCTIONS
-// These are only used on V3 boards — guarded by use_hardware_pwm check
+// These are only used on V3 boards - guarded by use_hardware_pwm check
 // ============================================================================
 
 void ScreenManager::updatePWM() {
@@ -254,7 +254,7 @@ void ScreenManager::updatePWM() {
 }
 
 void ScreenManager::setPWMPin(bool state) {
-    // V3 software PWM only — do NOT call on V4!
+    // V3 software PWM only - do NOT call on V4!
     if (!io_write || use_hardware_pwm) return;
     
     // CRITICAL SAFEGUARD: Don't modify IO state if screen is off
@@ -296,7 +296,7 @@ void ScreenManager::setPWMPin(bool state) {
 void ScreenManager::calculatePWMTiming(bool verbose) {
     // V3 only: Invert brightness for intuitive control
     // AP3032 FB works opposite: HIGH = darker, LOW = brighter
-    // So we invert: user 100 → 0% duty (brightest), user 0 → 100% duty (darkest)
+    // So we invert: user 100 -> 0% duty (brightest), user 0 -> 100% duty (darkest)
     
     uint8_t inverted_brightness = 100 - current_brightness;
     pwm_on_time_us = (uint16_t)((inverted_brightness * pwm_period_us) / 100);
@@ -309,19 +309,19 @@ void ScreenManager::calculatePWMTiming(bool verbose) {
 
 // ============================================================================
 // V4 HARDWARE PWM FUNCTION
-// Single I2C write to CH32V003 register 0x05 — flicker-free, instant
+// Single I2C write to CH32V003 register 0x05 - flicker-free, instant
 // ============================================================================
 
 void ScreenManager::setHardwareBrightness(uint8_t percent, bool verbose) {
     if (!io_write || !use_hardware_pwm) return;
     
-    // V4 CH32V003 PWM → R40 → AP3032 FB pin
+    // V4 CH32V003 PWM -> R40 -> AP3032 FB pin
     // Higher duty = more FB pull-down = DIMMER
     // But the response is non-linear: duty 0-80 all look equally bright
     // because AP3032 is at full current. Visible dimming starts ~duty 80.
     // Map 0-100% to the useful visible range for natural-feeling control:
-    //   100% → duty 30  (brightest with slight headroom)
-    //   0%   → duty 240 (very dim but not fully off — turnScreenOff handles that)
+    //   100% -> duty 30  (brightest with slight headroom)
+    //   0%   -> duty 240 (very dim but not fully off - turnScreenOff handles that)
     static const uint8_t DUTY_BRIGHT = 30;   // 100% brightness
     static const uint8_t DUTY_DIM    = 240;  // 0% brightness
     
@@ -334,7 +334,7 @@ void ScreenManager::setHardwareBrightness(uint8_t percent, bool verbose) {
 }
 
 // ============================================================================
-// COMMON FUNCTIONS — work on both V3 and V4
+// COMMON FUNCTIONS - work on both V3 and V4
 // ============================================================================
 
 void ScreenManager::onTouchDetected() {
@@ -592,7 +592,7 @@ void ScreenManager::saveNightModeIfDue() {
 }
 
 // ============================================================================
-// SCREEN ON/OFF — version-aware
+// SCREEN ON/OFF - version-aware
 // ============================================================================
 
 void ScreenManager::turnScreenOn() {
@@ -603,7 +603,7 @@ void ScreenManager::turnScreenOn() {
     Serial.println("[Screen] Turning ON");
     
     if (use_hardware_pwm) {
-        // ---- V4: Hardware PWM — just set brightness ----
+        // ---- V4: Hardware PWM - just set brightness ----
         setHardwareBrightness(current_brightness);
 
         // Defensive: never let buzzer bit creep into tracked output state
@@ -658,7 +658,7 @@ void ScreenManager::turnScreenOff() {
     Serial.println("[Screen] Turning OFF");
     
     if (use_hardware_pwm) {
-        // ---- V4: Hardware PWM — set duty to max (inverted: max = off) ----
+        // ---- V4: Hardware PWM - set duty to max (inverted: max = off) ----
         if (io_write) {
             io_write(CH32V003_REG_PWM, CH32V003_PWM_MAX);
         }
