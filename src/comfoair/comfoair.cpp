@@ -770,6 +770,36 @@ namespace comfoair {
   };
   static const uint8_t slow_data_pdo_count = sizeof(slow_data_pdos) / sizeof(slow_data_pdos[0]);
 
+  // A speed or mode command of ours is being checked against the unit
+  // (FanSpeedArbiter / ModeCommand: poll at +1.5 s, decision at +3 s, then
+  // maybe a re-send), or the poll that follows a command or a change at the
+  // unit is still due (mode poll, profile poll).
+  bool ComfoAir::commandBeingChecked() const {
+    return speedArbiter.verificationPending() || modeCommand.pending() ||
+           mode_poll_pending || profile_poll_pending;
+  }
+
+  // A request of the slow cycle is due: may it be sent now? Not while a
+  // command is being checked. The cycle's frames and the unit's answers then
+  // stay off the bus until the command is settled, and the cycle's own fan
+  // speed and mode requests never fall into a verification. The cycle only
+  // waits, no request is skipped. At most SLOW_DATA_MAX_HOLD_MS per request,
+  // so commands that keep coming cannot stop the cycle for good.
+  bool ComfoAir::slowDataMayPoll(unsigned long now_ms) {
+    if (!commandBeingChecked()) {
+      slow_data_holding = false;
+      return true;
+    }
+    if (!slow_data_holding) {
+      slow_data_holding = true;
+      slow_data_hold_since = now_ms;
+      Serial.println("ComfoAir: Slow data request waits, a command is being checked");
+    }
+    if (now_ms - slow_data_hold_since < SLOW_DATA_MAX_HOLD_MS) return false;
+    slow_data_holding = false;  // waited long enough, go on
+    return true;
+  }
+
   void ComfoAir::loop() {
     if (clientMode()) {
       // In remote client mode, do nothing - all data comes from MQTT
@@ -797,12 +827,13 @@ namespace comfoair {
       }
 
       // Non-blocking slow data requests: one PDO every 2 s via state machine.
-      // slow_data_step is the index of the next PDO; zero means idle.
+      // slow_data_step is the index of the next PDO; zero means idle. A request
+      // that is due waits while a command is being checked (slowDataMayPoll()).
       {
         unsigned long now_ms = millis();
         if (slow_data_step > 0) {
           // State machine in progress — send next request after 2s gap
-          if (now_ms - last_slow_data_step_time >= 2000) {
+          if (now_ms - last_slow_data_step_time >= 2000 && slowDataMayPoll(now_ms)) {
             if (slow_data_step < slow_data_pdo_count) {
               const SlowDataPdo& entry = slow_data_pdos[slow_data_step];
               requestPdo(entry.pdo, entry.what);
@@ -815,7 +846,8 @@ namespace comfoair {
               Serial.println("ComfoAir: Slow data request cycle complete");
             }
           }
-        } else if (slow_data_request_initialized && now_ms - last_slow_data_request >= 600000) {  // 10 min
+        } else if (slow_data_request_initialized && now_ms - last_slow_data_request >= 600000 &&  // 10 min
+                   slowDataMayPoll(now_ms)) {
           // Time to start a new cycle
           Serial.println("ComfoAir: Starting slow data request cycle (non-blocking)...");
           const SlowDataPdo& entry = slow_data_pdos[0];

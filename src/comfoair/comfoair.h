@@ -136,6 +136,13 @@ namespace comfoair {
       // Non-blocking slow data request state machine
       uint8_t slow_data_step = 0;
       unsigned long last_slow_data_step_time = 0;
+      // The cycle waits while a command of ours is being checked against the
+      // unit, at most SLOW_DATA_MAX_HOLD_MS per request (slowDataMayPoll())
+      static const unsigned long SLOW_DATA_MAX_HOLD_MS = 30000;
+      bool slow_data_holding = false;
+      unsigned long slow_data_hold_since = 0;
+      bool commandBeingChecked() const;
+      bool slowDataMayPoll(unsigned long now_ms);
   };
 }
 
