@@ -734,6 +734,10 @@ namespace comfoair {
 
   // One PDO per 2 s slot in the slow-changing cycle. PDO 49 and PDO 56 are
   // separate entries here; requestOperatingMode() sends both for mode checks.
+  // Power consumption (128) and avoided heating (213) are here although they
+  // usually change often: the unit sends a value only when it changes, so a
+  // steady one (constant speed; no heat recovered in summer) would leave its
+  // PERFORMANCE tile at "--" after a restart until it changes.
   static const SlowDataPdo slow_data_pdos[] = {
     {192, "Filter days"},  // remaining days until filter replacement
     {212, "Target temperature"},
@@ -743,8 +747,10 @@ namespace comfoair {
     {67, "Temperature profile"},
     {65, "Fan speed"},
     {227, "Bypass state"},  // opening (%)
+    {128, "Power consumption"},  // W, now
     {129, "Power consumption YTD"},
     {130, "Power consumption total"},
+    {213, "Avoided heating actual"},  // W, now
     {214, "Avoided heating YTD"},
     {215, "Avoided heating total"},
     {216, "Avoided cooling actual"},
@@ -778,8 +784,9 @@ namespace comfoair {
       static int can_rx_count = 0;
       
       // Request slow-changing data periodically (every 10 minutes): control and
-      // energy values, all temperature and humidity sensors, and total energy
-      // counters. The first cycle starts ~8 s after boot, one PDO every 2 s.
+      // energy values, the current power and avoided heating, all temperature
+      // and humidity sensors, and total energy counters. The first cycle starts
+      // ~8 s after boot, one PDO every 2 s.
       static unsigned long last_slow_data_request = 0;
       static bool slow_data_request_initialized = false;
       
