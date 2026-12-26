@@ -41,14 +41,10 @@ namespace comfoair {
       void setDeviceTime(uint32_t device_seconds);
       
       // Data request methods (RTR)
-      void requestFilterDays();        // PDOID 192 - Filter days remaining
-      void requestTargetTemp();        // PDOID 212 - Target temperature
-      void requestBypassStatus();      // PDOID 66  - Bypass activation mode
       void requestOperatingMode();     // PDOID 49 + 56 - Operating mode and ventilation mode
       void requestTempProfile();       // PDOID 67  - Temperature profile
       void requestFanSpeed();          // PDOID 65  - Fan speed (preset 0-3)
-      void requestBypassState();       // PDOID 227 - Bypass opening (%)
-      void requestEnergyYtd(bool avoided_heating);  // PDOID 214 (true) or 129 (false)
+      void requestPdo(uint16_t pdo, const char* what);  // RTR for any standard PDO
       
     private:
       CAN_FRAME canMessage;
@@ -140,6 +136,13 @@ namespace comfoair {
       // Non-blocking slow data request state machine
       uint8_t slow_data_step = 0;
       unsigned long last_slow_data_step_time = 0;
+      // The cycle waits while a command of ours is being checked against the
+      // unit, at most SLOW_DATA_MAX_HOLD_MS per request (slowDataMayPoll())
+      static const unsigned long SLOW_DATA_MAX_HOLD_MS = 30000;
+      bool slow_data_holding = false;
+      unsigned long slow_data_hold_since = 0;
+      bool commandBeingChecked() const;
+      bool slowDataMayPoll(unsigned long now_ms);
   };
 }
 
