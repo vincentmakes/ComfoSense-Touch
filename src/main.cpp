@@ -509,7 +509,7 @@ static void io_expander_write(uint8_t reg, uint8_t val) {
 }
 
 // ============================================================================
-// BACKLIGHT CONTROL — version-aware
+// BACKLIGHT CONTROL - version-aware
 // V3: Toggle BL_EN bit (bit 1) in TCA9554 output register
 // V4: Write PWM duty to CH32V003 register 0x05
 // INVERTED: Higher duty = more FB pull-down = DIMMER
@@ -543,7 +543,7 @@ static void control_backlight(bool on) {
 }
 
 // ============================================================================
-// IO EXPANDER INITIALIZATION — version-aware
+// IO EXPANDER INITIALIZATION - version-aware
 // V3: TCA9554 reset sequence with staged power-on
 // V4: CH32V003 direction config + all outputs high + PWM init
 // ============================================================================
@@ -559,7 +559,7 @@ static void init_expander() {
     // 0xE1 = 0b11100001 = EXIO1,2,3,5 as outputs, EXIO4,6,7,8 as inputs
     io_expander_write(TCA9554_REG_CONFIG, 0xE1);
     
-    // Power-on sequence (same as before — proven working on V3)
+    // Power-on sequence (same as before - proven working on V3)
     io_expander_write(TCA9554_REG_OUTPUT, 0x00);  // All low - reset INCLUDING touch
     delay(50);
     io_expander_write(TCA9554_REG_OUTPUT, 0x08);   // LCD reset high (bit 2... wait)
@@ -581,13 +581,13 @@ static void init_expander() {
     // ensuring TP_RST goes HIGH (releasing GT911) at the exact moment
     // the direction register enables it.
     
-    // Step 1: Set output state FIRST — all HIGH except buzzer (BEE_EN LOW)
+    // Step 1: Set output state FIRST - all HIGH except buzzer (BEE_EN LOW)
     // Setting BEE_EN LOW before direction register enables it as output
     // prevents any buzzer activation during init
     io_expander_write(CH32V003_REG_OUTPUT, 0xBF);  // 0xFF with bit 6 (BEE) OFF
     current_io_output_state = 0xBF;
     
-    // Step 2: THEN set direction — which pins are outputs
+    // Step 2: THEN set direction - which pins are outputs
     // 0x7A = EXIO1(TP_RST), EXIO3(LCD_RST), EXIO4(SDCS), EXIO5(SYS_EN), EXIO6(BEE) as outputs
     io_expander_write(CH32V003_REG_DIR, CH32V003_DIR_MASK);
     
@@ -618,7 +618,7 @@ static void touch_read_state(lv_indev_t *indev, lv_indev_data_t *data) {
   static unsigned long last_touch_seen = 0;
   static unsigned long touch_start_time = 0;
   
-  // ⚡ OPTIMIZED TIMING - Faster response!
+  // TIMING - Faster response!
   static const unsigned long RELEASE_DELAY_MS = 20;      // Reduced from 30ms
   static const unsigned long MIN_PRESS_DURATION_MS = 50; // Reduced from 80ms
   
@@ -641,7 +641,7 @@ static void touch_read_state(lv_indev_t *indev, lv_indev_data_t *data) {
       last_y = y[0];
     }
     
-    // NEW: Notify screen manager of touch (for NTM wake)
+    // Notify screen manager of touch (for NTM wake)
     if (screenMgr) {
       screenMgr->onTouchDetected();
     }
@@ -838,10 +838,10 @@ void setup() {
   // Silence CH32V003 buzzer IMMEDIATELY on power-up!
   // The CH32V003 powers up with all outputs HIGH, including BEE_EN (bit 6),
   // which drives the buzzer. The factory firmware silences it instantly because
-  // setup() goes straight to I2C writes. We must do the same — before Serial,
+  // setup() goes straight to I2C writes. We must do the same - before Serial,
   // before delay, before ANYTHING. This adds ~5ms at boot.
   // ========================================================================
-  // Attempt 1 — immediate (CH32V003 may still be booting)
+  // Attempt 1 - immediate (CH32V003 may still be booting)
   Wire.begin(15, 7);
   Wire.beginTransmission(0x24);
   Wire.write(0x02); Wire.write(0xBF);  // Output: all HIGH except bit 6 (buzzer OFF)
@@ -853,7 +853,7 @@ void setup() {
 
   delay(50);  // Give CH32V003 time to finish its own boot
 
-  // Attempt 2 — CH32V003 likely ready by now
+  // Attempt 2 - CH32V003 likely ready by now
   Wire.begin(15, 7);
   Wire.beginTransmission(0x24);
   Wire.write(0x02); Wire.write(0xBF);
@@ -865,7 +865,7 @@ void setup() {
 
   delay(50);
 
-  // Attempt 3 — final safety
+  // Attempt 3 - final safety
   Wire.begin(15, 7);
   Wire.beginTransmission(0x24);
   Wire.write(0x02); Wire.write(0xBF);
@@ -914,11 +914,11 @@ void setup() {
     if (isTouchLCDv4()) {
       // ================================================================
       // V4: MUST match factory init sequence EXACTLY
-      // Factory order: CH32V003 init → touch init → display init
+      // Factory order: CH32V003 init -> touch init -> display init
       // Critical: Touch BEFORE display. gfx->begin() may interfere.
       // ================================================================
       
-      // Step 1: CH32V003 init — match factory registers exactly
+      // Step 1: CH32V003 init - match factory registers exactly
       // Factory uses 100kHz, writes output THEN direction, mask 0x3A
       Wire.begin(EXPA_I2C_SDA, EXPA_I2C_SCL);  // 100kHz default like factory
       delay(50);
@@ -933,8 +933,8 @@ void setup() {
       Serial.println("  IO Expander: CH32V003 @ 0x24 (V4)");
       Serial.printf("  Output: 0xBF → Direction: 0x3A (factory + buzzer off)\n");
       
-      // Step 2: Touch init — BEFORE display, matching factory
-      // Factory does: Wire.begin → delay(100) → i2c_scan → setPins(-1,-1) → begin
+      // Step 2: Touch init - BEFORE display, matching factory
+      // Factory does: Wire.begin -> delay(100) -> i2c_scan -> setPins(-1,-1) -> begin
       Wire.begin(EXPA_I2C_SDA, EXPA_I2C_SCL);  // Re-init like factory does
       delay(100);  // Factory delay
       
@@ -1022,7 +1022,7 @@ void setup() {
           full_cfg[3] = 0xE0; full_cfg[4] = 0x01;  // 480
           // Offset 5 = Touch_Number (0x804C)
           full_cfg[5] = 5;
-          // Offset 6 = Module_Switch1 (0x804D) — set INT trigger mode
+          // Offset 6 = Module_Switch1 (0x804D) - set INT trigger mode
           if (full_cfg[6] == 0) full_cfg[6] = 0x0D;  // X2Y | INT rising
           
           // Calculate checksum over bytes 0-183 (config area 0x8047-0x80FE)
@@ -1056,7 +1056,7 @@ void setup() {
                         cfg_header[0], rx, ry, cfg_header[5], checksum);
         }
         
-        // Touch test — 3 seconds with detailed logging
+        // Touch test - 3 seconds with detailed logging
         // First clear any stale status from begin()
         Wire.beginTransmission(gt_a);
         Wire.write(0x81); Wire.write(0x4E); Wire.write(0x00);
@@ -1111,7 +1111,7 @@ void setup() {
       // Set backlight and buzzer NOW (after touch init is safe)
       io_expander_write(CH32V003_REG_PWM, V4_PWM_DEFAULT_DUTY);  // Backlight on (inverted)
       // CRITICAL: Ensure buzzer bit is LOW in output BEFORE changing direction
-      // to include BEE_EN as output — prevents any buzzer pulse
+      // to include BEE_EN as output - prevents any buzzer pulse
       current_io_output_state &= ~(1 << V4_BIT_BEE_EN);  // Buzzer off in output first
       io_expander_write(CH32V003_REG_OUTPUT, current_io_output_state);
       // Now safe to make BEE_EN an output pin
@@ -1120,7 +1120,7 @@ void setup() {
       Serial.println("Creating RGB panel objects...");
       
     } else {
-      // V3: Original sequence — init_expander then display
+      // V3: Original sequence - init_expander then display
       init_expander();
     
       Serial.println("Creating RGB panel objects...");
@@ -1184,7 +1184,7 @@ void setup() {
     lv_display_set_flush_cb(disp, lvgl_flush_cb);
     lv_display_set_buffers(disp, lv_buf1, lv_buf2, lv_buf_pixels * sizeof(lv_color_t), LV_DISPLAY_RENDER_MODE_PARTIAL);
     
-    // V4 needs 180° rotation — handle in LVGL, not Arduino_GFX
+    // V4 needs 180° rotation - handle in LVGL, not Arduino_GFX
     // LVGL rotation works correctly with partial rendering (no dark line artifacts)
     if (getDisplayRotation() == 2) {
       lv_display_set_rotation(disp, LV_DISPLAY_ROTATION_180);
@@ -1271,7 +1271,7 @@ void setup() {
     comfo->setTimeManager(timeMgr);
   }
   
-  // Link data managers to ComfoAir (for CAN → display routing in normal mode)
+  // Link data managers to ComfoAir (for CAN -> display routing in normal mode)
   comfo->setSensorDataManager(sensorData);
   comfo->setFilterDataManager(filterData);
   comfo->setErrorDataManager(errorData);
@@ -1315,7 +1315,7 @@ void setup() {
   controlMgr->setup();
   
   // ========================================================================
-  // SCREEN MANAGER — pass version-aware IO write function
+  // SCREEN MANAGER - pass version-aware IO write function
   // ========================================================================
   if (hasDisplay()) {
     screenMgr->begin(control_backlight, io_expander_write);
@@ -1530,15 +1530,15 @@ void loop() {
   // Language chosen on the settings screen: to NVS 3 s after the last tap
   saveLanguageIfDue();
 
-  // Early MQTT drain — process pending messages BEFORE LVGL blocks (10-50ms redraws)
+  // Early MQTT drain - process pending messages BEFORE LVGL blocks (10-50ms redraws)
   // Only needed with display; headless loop is fast enough with the single mqtt->loop() below
   if (hasDisplay() && wifi && wifi->isConnected() && mqtt) mqtt->loop();
 
   // ============================================================================
-  // CONDITIONAL DISPLAY UPDATES (only on Touch LCD board — V3 or V4)
+  // CONDITIONAL DISPLAY UPDATES (only on Touch LCD board - V3 or V4)
   // ============================================================================
   if (hasDisplay()) {
-    // ✅ PRIORITY 1: LVGL timer handler (MUST be called frequently)
+    // PRIORITY 1: LVGL timer handler (MUST be called frequently)
     lv_timer_handler();
 
     // Page change asked for by a swipe, idle / night mode return to the main screen
@@ -1547,21 +1547,21 @@ void loop() {
     updateDeviceInfo();
     updateNetworkScreen();   // NETWORK page: its requests, then what it shows
     
-    // ✅ PRIORITY 2: Process display refreshes (instant for button presses)
+    // PRIORITY 2: Process display refreshes (instant for button presses)
     GUI_process_display_refresh();
     
-    // ✅ PRIORITY 3: Touch polling every 5ms (CRITICAL for responsiveness)
+    // PRIORITY 3: Touch polling every 5ms (CRITICAL for responsiveness)
     unsigned long now = millis();
-    if (now - last_touch_read >= 5) {  // ← 5ms = 200Hz polling
+    if (now - last_touch_read >= 5) {  // <- 5ms = 200Hz polling
       if (global_touch_indev) {
         lv_indev_read(global_touch_indev);
       }
       last_touch_read = now;
     }
     
-    // ✅ NEW: Screen manager loop (handles NTM state transitions)
+    // Screen manager loop (handles NTM state transitions)
     if (screenMgr) screenMgr->loop();
-        // ✅ BUZZER SAFETY NET (V4 only) — uncomment to enable
+        // BUZZER SAFETY NET (V4 only) - uncomment to enable
     // Re-asserts BEE_EN=LOW every 5 seconds. If the emergency boot silencing
     // failed (CH32V003 not ready, I2C glitch), this guarantees recovery.
     // Since the buzzer is never intentionally activated, this is always safe.
@@ -1581,13 +1581,13 @@ void loop() {
   // CAN PROCESSING (only in non-remote client mode, not on a disabled bridge)
   // ============================================================================
   if (!comfoair::clientMode() && !comfoair::bridgeOff()) {
-    // No throttle — comfo->loop() drains all queued RX frames in a while loop.
+    // No throttle - comfo->loop() drains all queued RX frames in a while loop.
     // The old 10ms throttle let the 32-frame TWAI RX queue overflow during
     // LVGL redraws (10-50ms), dropping CAN frames from the MVHR.
     if (comfo) comfo->loop();
   }
   
-  // ✅ PRIORITY 5: Manager loops (these handle batched updates)
+  // PRIORITY 5: Manager loops (these handle batched updates)
   // Display-dependent managers only run if display exists
   if (hasDisplay()) {
     if (sensorData) sensorData->loop();      // Batches display updates to 5 sec
@@ -1597,7 +1597,7 @@ void loop() {
   }
   if (controlMgr) controlMgr->loop();  // Works in both modes
   
-  // ✅ PRIORITY 6: Network services (lower priority)
+  // PRIORITY 6: Network services (lower priority)
   if (wifi) wifi->loop();
   
   // Web log / update page: needs the network stack, which exists only once

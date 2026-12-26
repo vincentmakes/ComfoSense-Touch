@@ -17,7 +17,7 @@ static volatile bool refresh_requested = false;
 
 
 // ============================================================================
-// OPTIMIZED DEBOUNCE - Faster double-tap capability
+// DEBOUNCE - Faster double-tap capability
 // ============================================================================
 
 static unsigned long last_plus_press = 0;
@@ -26,7 +26,7 @@ static unsigned long last_boost_press = 0;
 static unsigned long last_auto_press = 0;
 static unsigned long last_dropdown_change = 0;
 
-// ⚡ OPTIMIZED: 100ms debounce
+// 100ms debounce
 static const unsigned long BUTTON_DEBOUNCE_MS = 50;
 
 static bool is_too_soon(unsigned long* last_press_time) {

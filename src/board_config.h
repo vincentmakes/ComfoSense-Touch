@@ -44,26 +44,26 @@ enum BoardType {
 #define TCA9554_REG_CONFIG  0x03   // Configuration: 0=output, 1=input
 
 // V3 EXIO bit positions (in TCA9554 output register)
-#define V3_BIT_TP_RST       0   // EXIO1 — touch reset
-#define V3_BIT_BL_EN        1   // EXIO2 — backlight enable
-#define V3_BIT_LCD_RST      2   // EXIO3 — LCD reset
-#define V3_BIT_SDCS         3   // EXIO4 — SD card CS
-#define V3_BIT_DIMMING      4   // EXIO5 — AP3032 FB (software PWM dimming)
-#define V3_BIT_BEE_EN       5   // EXIO6 — buzzer enable
-#define V3_BIT_RTC_INT      6   // EXIO7 — RTC interrupt
+#define V3_BIT_TP_RST       0   // EXIO1 - touch reset
+#define V3_BIT_BL_EN        1   // EXIO2 - backlight enable
+#define V3_BIT_LCD_RST      2   // EXIO3 - LCD reset
+#define V3_BIT_SDCS         3   // EXIO4 - SD card CS
+#define V3_BIT_DIMMING      4   // EXIO5 - AP3032 FB (software PWM dimming)
+#define V3_BIT_BEE_EN       5   // EXIO6 - buzzer enable
+#define V3_BIT_RTC_INT      6   // EXIO7 - RTC interrupt
 
 // =============================================================================
 // V4: CH32V003 REGISTER MAP
 // Source: ESPhome PR #10071 (waveshare_io_ch32v003 component)
 //         + factory firmware binary string analysis
 // =============================================================================
-// REGISTER MAP — confirmed by Waveshare factory demo (Arduino-v3.3.2):
-//   Wire.write(0x02); Wire.write(0xFF);   → OUTPUT register (all pins HIGH)
-//   Wire.write(0x03); Wire.write(0x3A);   → DIRECTION register (output mask)
+// REGISTER MAP - confirmed by Waveshare factory demo (Arduino-v3.3.2):
+//   Wire.write(0x02); Wire.write(0xFF);   -> OUTPUT register (all pins HIGH)
+//   Wire.write(0x03); Wire.write(0x3A);   -> DIRECTION register (output mask)
 #define CH32V003_REG_OUTPUT 0x02   // GPIO output state
 #define CH32V003_REG_DIR    0x03   // Direction: 1=output, 0=input (INVERTED vs TCA!)
 #define CH32V003_REG_INPUT  0x04   // GPIO input state
-#define CH32V003_REG_PWM    0x05   // Backlight PWM duty (0–255, safe max 247)
+#define CH32V003_REG_PWM    0x05   // Backlight PWM duty (0-255, safe max 247)
 #define CH32V003_REG_ADC    0x06   // Battery ADC (2 bytes, little-endian, 10-bit)
 #define CH32V003_REG_INT    0x07   // Interrupt status
 
@@ -71,14 +71,14 @@ enum BoardType {
 
 // V4 EXIO bit positions (in CH32V003 output register 0x03)
 // WARNING: These are DIFFERENT from V3! Do NOT use V3 bits on V4 hardware!
-#define V4_BIT_CHARGER      0   // EXIO0 — battery charger signal (input)
-#define V4_BIT_TP_RST       1   // EXIO1 — touch reset
-#define V4_BIT_TP_INT       2   // EXIO2 — touch interrupt (NOT backlight!)
-#define V4_BIT_LCD_RST      3   // EXIO3 — LCD reset
-#define V4_BIT_SDCS         4   // EXIO4 — SD card CS
-#define V4_BIT_SYS_EN       5   // EXIO5 — system enable (NOT dimming!)
-#define V4_BIT_BEE_EN       6   // EXIO6 — buzzer enable
-#define V4_BIT_RTC_INT      7   // EXIO7 — RTC interrupt (input)
+#define V4_BIT_CHARGER      0   // EXIO0 - battery charger signal (input)
+#define V4_BIT_TP_RST       1   // EXIO1 - touch reset
+#define V4_BIT_TP_INT       2   // EXIO2 - touch interrupt (NOT backlight!)
+#define V4_BIT_LCD_RST      3   // EXIO3 - LCD reset
+#define V4_BIT_SDCS         4   // EXIO4 - SD card CS
+#define V4_BIT_SYS_EN       5   // EXIO5 - system enable (NOT dimming!)
+#define V4_BIT_BEE_EN       6   // EXIO6 - buzzer enable
+#define V4_BIT_RTC_INT      7   // EXIO7 - RTC interrupt (input)
 
 // V4 direction mask: outputs = EXIO1,3,4,5,6; inputs = EXIO0,2,7
 // Bit pattern (1=output): 0b01111010 = 0x7A
@@ -137,7 +137,7 @@ inline BoardType detectBoard() {
     }
     
     if (gt911_error == 0 || tca_lcd_error == 0) {
-        // GT911 or TCA9554 found on Touch LCD pins → V3
+        // GT911 or TCA9554 found on Touch LCD pins -> V3
         Serial.println("✅ ESP32-S3-Touch-LCD-4.0 V3 detected (TCA9554 @ 0x20)");
         return BOARD_TOUCH_LCD_V3;
     }
@@ -213,7 +213,7 @@ inline void initBoardConfig() {
 // QUERY FUNCTIONS
 // =============================================================================
 
-// Display availability — true for BOTH V3 and V4 Touch LCD boards
+// Display availability - true for BOTH V3 and V4 Touch LCD boards
 inline bool hasDisplay() {
     return (g_board_type == BOARD_TOUCH_LCD_V3 || 
             g_board_type == BOARD_TOUCH_LCD_V4);
@@ -233,7 +233,7 @@ inline const char* getBoardName() {
     }
 }
 
-// V4 has hardware PWM dimming built into the CH32V003 — no software PWM needed
+// V4 has hardware PWM dimming built into the CH32V003 - no software PWM needed
 inline bool hasHardwarePWM()      { return isTouchLCDv4(); }
 // V3 requires software PWM bit-banging via I2C (needs R36+R40 soldered)
 inline bool supportsSoftwarePWM() { return isTouchLCDv3(); }
@@ -299,7 +299,7 @@ inline int getDisplayRotation() {
 #define CAN_TX_PIN     getCAN_TX()
 #define CAN_RX_PIN     getCAN_RX()
 
-// Legacy compat — old code uses TCA9554_ADDR directly but io_expander_write() 
+// Legacy compat - old code uses TCA9554_ADDR directly but io_expander_write() 
 // now routes to the correct address. Keep this for any remaining direct refs.
 #define TCA9554_ADDR   getIOExpanderAddr()
 
@@ -307,7 +307,7 @@ inline int getDisplayRotation() {
 #define TCA_REG_OUTPUT TCA9554_REG_OUTPUT
 #define TCA_REG_CONFIG TCA9554_REG_CONFIG
 
-// Legacy EXIO defines (V3 meaning — only used in V3 code paths)
+// Legacy EXIO defines (V3 meaning - only used in V3 code paths)
 #define EXIO_TP_RST    1    // Touch reset
 #define EXIO_BL_EN     2    // Backlight enable
 #define EXIO_LCD_RST   3    // LCD reset

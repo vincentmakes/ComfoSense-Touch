@@ -36,7 +36,7 @@ void FilterDataManager::loop() {
 }
 
 void FilterDataManager::updateFilterDays(int days) {
-    // ✅ DEDUPLICATION: Ignore if same value received within 5 seconds
+    // DEDUPLICATION: Ignore if same value received within 5 seconds
     // This prevents issues when MVHR sends multiple responses to RTR
     static int last_days_value = -1;
     static unsigned long last_update_time = 0;
@@ -97,7 +97,7 @@ void FilterDataManager::updateDisplay() {
                   filter_days_remaining,
                   has_data ? "(CAN)" : "(DUMMY)");
     
-    // **Use Strategy 5 pattern:**
+    // Use Strategy 5 pattern:
     // 1. Set the text ("Filter change\nin XX days", in the screen's language)
     GUI_set_filter_days(filter_days_remaining);
     

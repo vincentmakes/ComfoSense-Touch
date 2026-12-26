@@ -77,7 +77,7 @@ private:
     // ignores MQTT speed commands for 2 s after such a change (unit wins).
     static const unsigned long AUTO_SETTLE_MS = 3500;
     
-    // Ã¢Å“â€¦ LOCAL BOOST TIMER (managed entirely by ESP32)
+    // LOCAL BOOST TIMER (managed entirely by ESP32)
     bool boost_timer_active;           // Is boost timer running?
     unsigned long boost_end_time;      // millis() when boost should end
     unsigned long last_timer_update;   // Last time we updated the display
@@ -105,8 +105,8 @@ private:
     
     // Internal helper functions
     void processPendingCommands();
-    void updateBoostTimer();  // Ã¢Å“â€¦ NEW: Check and update boost timer every loop
-    void endBoost(bool may_return_to_schedule = true);  // Ã¢Å“â€¦ NEW: End boost and return to previous speed
+    void updateBoostTimer();  // Check and update boost timer every loop
+    void endBoost(bool may_return_to_schedule = true);  // End boost and return to previous speed
     void updateDisplay();     // Update fan speed display and timer
     
     // Send command (via CAN or MQTT depending on configuration)

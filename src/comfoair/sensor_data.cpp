@@ -151,7 +151,7 @@ void SensorDataManager::updateDisplay() {
         return;
     }
     
-    //  **STRATEGY 5 PATTERN** with 2-second batching
+    //  STRATEGY 5 PATTERN with 2-second batching
     // 1. Set the text
     lv_label_set_text(GUI_Label__screen__insideTemp, inside_temp_str);
     lv_label_set_text(GUI_Label__screen__outsideTemp, outside_temp_str);

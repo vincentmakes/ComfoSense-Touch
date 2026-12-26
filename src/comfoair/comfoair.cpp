@@ -63,7 +63,7 @@ static_assert(sizeof(((comfoair::DecodedMessage*)0)->name) - 1 <= comfoair::topi
               "a decoded name fits in a topic buffer");
 char mqttTopicValBuf[sizeof(((comfoair::DecodedMessage*)0)->val) + 12];
 
-// Track last published MQTT values — only publish on change to reduce broker load
+// Track last published MQTT values - only publish on change to reduce broker load
 // Zero heap allocation: fixed arrays with strcmp (no std::map/std::string)
 #define MAX_PUBLISHED_TOPICS 24
 struct LastPublishedEntry {
@@ -106,7 +106,7 @@ namespace comfoair {
   }
 
   // ============================================================================
-  // â† NEW FUNCTION
+  // Link the error data manager
   // ============================================================================
   void ComfoAir::setErrorDataManager(ErrorDataManager* manager) {
     errorManager = manager;
@@ -590,7 +590,7 @@ namespace comfoair {
   }
 
   // ============================================================================
-  // ✅ NEW: Request operating mode
+  // Request operating mode
   // ============================================================================
   void ComfoAir::requestOperatingMode() {
     if (clientMode()) {
@@ -832,7 +832,7 @@ namespace comfoair {
       {
         unsigned long now_ms = millis();
         if (slow_data_step > 0) {
-          // State machine in progress — send next request after 2s gap
+          // State machine in progress - send next request after 2s gap
           if (now_ms - last_slow_data_step_time >= 2000 && slowDataMayPoll(now_ms)) {
             if (slow_data_step < slow_data_pdo_count) {
               const SlowDataPdo& entry = slow_data_pdos[slow_data_step];
@@ -894,11 +894,11 @@ namespace comfoair {
         logCommandReply(this->canMessage);
         noteForeignCommand(this->canMessage);
         
-        // âœ… CRITICAL: Zero out the decoded message structure before decoding
+        // CRITICAL: Zero out the decoded message structure before decoding
         memset(&this->decodedMessage, 0, sizeof(DecodedMessage));
         
         if (this->comfoMessage.decode(&this->canMessage, &this->decodedMessage)) {
-          // âœ… Make local copies IMMEDIATELY after decode to prevent corruption
+          // Make local copies IMMEDIATELY after decode to prevent corruption
           char decoded_name[40];
           char decoded_val[sizeof(this->decodedMessage.val)];
           strncpy(decoded_name, this->decodedMessage.name, 39);
@@ -907,21 +907,21 @@ namespace comfoair {
           decoded_val[sizeof(decoded_val) - 1] = '\0';
           
           /*
-          Serial.print("  â†’ ");
+          Serial.print("  -> ");
           Serial.print(decoded_name);
           Serial.print(" = ");
           Serial.println(decoded_val);
           */
           /* DEBUG: Print manager status and message details
-          Serial.printf("  â†’ Manager status: sensorManager=%s, filterManager=%s, controlManager=%s\n",
+          Serial.printf("  -> Manager status: sensorManager=%s, filterManager=%s, controlManager=%s\n",
                         sensorManager ? "LINKED" : "NULL",
                         filterManager ? "LINKED" : "NULL",
                         controlManager ? "LINKED" : "NULL");
-          Serial.printf("  â†’ Message name: '%s' (length=%d)\n", 
+          Serial.printf("  -> Message name: '%s' (length=%d)\n", 
                         this->decodedMessage.name, 
                         strlen(this->decodedMessage.name));
           */
-          // **Check for device time response**
+          // Check for device time response
           if (strcmp(decoded_name, "device_time") == 0) {
             uint32_t device_seconds = strtoul(decoded_val, NULL, 10);
             Serial.printf(" Device time: %u seconds since 2000\n", device_seconds);
@@ -929,11 +929,11 @@ namespace comfoair {
           }
           
           /*DEBUG: Print manager status and message details 
-          Serial.printf("  â†’ Manager status: sensorManager=%s, filterManager=%s, controlManager=%s\n",
+          Serial.printf("  -> Manager status: sensorManager=%s, filterManager=%s, controlManager=%s\n",
                         sensorManager ? "LINKED" : "NULL",
                         filterManager ? "LINKED" : "NULL",
                         controlManager ? "LINKED" : "NULL");
-          Serial.printf("  â†’ Message name: '%s' (length=%d)\n", 
+          Serial.printf("  -> Message name: '%s' (length=%d)\n", 
                         decoded_name, 
                         strlen(decoded_name));
                         */
@@ -942,7 +942,7 @@ namespace comfoair {
           // performance values, see publishMainState() / publishPerformance()
           stateCache.remember(decoded_name, decoded_val);
 
-          // Publish to MQTT — only when value CHANGES (reduces broker load ~95%)
+          // Publish to MQTT - only when value CHANGES (reduces broker load ~95%)
           // Uses fixed arrays (zero heap allocation) to avoid ESP32 malloc fragmentation
           // that was causing TWAI RX queue overflow and dropped CAN frames.
           // Heartbeat: reset count every 10s to force-republish ALL values.
@@ -950,17 +950,17 @@ namespace comfoair {
             unsigned long now_pub = millis();
             if (now_pub - lastHeartbeatTime >= HEARTBEAT_INTERVAL_MS) {
               lastHeartbeatTime = now_pub;
-              lastPublishedCount = 0;  // Reset → forces republish of all values
+              lastPublishedCount = 0;  // Reset -> forces republish of all values
             }
 
-            // Linear scan of fixed array (tiny — ~20 entries max)
+            // Linear scan of fixed array (tiny, ~20 entries max)
             bool found = false;
             bool changed = true;
             for (uint8_t i = 0; i < lastPublishedCount; i++) {
               if (strcmp(lastPublished[i].name, decoded_name) == 0) {
                 found = true;
                 if (strcmp(lastPublished[i].value, decoded_val) == 0) {
-                  changed = false;  // Same value — skip publish
+                  changed = false;  // Same value - skip publish
                 } else {
                   strncpy(lastPublished[i].value, decoded_val, sizeof(lastPublished[i].value) - 1);
                   lastPublished[i].value[sizeof(lastPublished[i].value) - 1] = '\0';
@@ -996,8 +996,8 @@ namespace comfoair {
               mqtt->writeToTopic(mqttTopicMsgBuf, mqttTopicValBuf, retain);
             }
           }
-          // âœ… DEBUG: Check routing logic
-         // Serial.println("  â†’ Checking sensor data routing...");
+          // DEBUG: Check routing logic
+         // Serial.println("  -> Checking sensor data routing...");
           
           // Route sensor data
           if (sensorManager) {
@@ -1018,7 +1018,7 @@ namespace comfoair {
               sensorManager->updateOutsideHumidity(atof(decoded_val));
             }
             else {
-              //Serial.printf("  âœ— NO MATCH: '%s' is not a sensor data message\n", decoded_name);
+              //Serial.printf("  NO MATCH: '%s' is not a sensor data message\n", decoded_name);
             }
           } else {
             // Serial.println("  sensorManager is NULL!"); // Note: sensorManager is NULL in bridge mode (headless) - this is expected
@@ -1077,7 +1077,7 @@ namespace comfoair {
           }
           
           // ============================================================================
-          // â† NEW: Route error/alarm messages
+          // Route error/alarm messages
           // ============================================================================
           if (errorManager) {
             // Determine if error is active based on value string

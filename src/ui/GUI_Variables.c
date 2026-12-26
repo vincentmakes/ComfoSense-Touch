@@ -30,7 +30,7 @@ lv_obj_t*  GUI_Image__screen__fanspeed3;
 lv_obj_t*  GUI_Image__screen__fanspeedboost;
 lv_obj_t*  GUI_Dropdown__screen__modedropdown;
 lv_obj_t*  GUI_Button__screen__centerfan;
-lv_obj_t*  GUI_Label__screen__boosttimer;  // NEW: Boost timer label
+lv_obj_t*  GUI_Label__screen__boosttimer;  // Boost timer label
 
 lv_obj_t* GUI_Screen__advanced;              // performance screen
 

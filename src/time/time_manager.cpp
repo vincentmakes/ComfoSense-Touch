@@ -204,7 +204,7 @@ void TimeManager::updateDisplay() {
     char time_str[16];
     clockText(timeinfo, time_str, sizeof(time_str));
 
-    // ✅ **STRATEGY 5 PATTERN** (but optimized to reduce refresh frequency)
+    // STRATEGY 5 PATTERN (but optimized to reduce refresh frequency)
     // 1. Set the text (the date in the screen's language, set only when it changes)
     lv_label_set_text(GUI_Label__screen__time, time_str);
     GUI_set_date(timeinfo.tm_mday, timeinfo.tm_mon + 1, timeinfo.tm_year + 1900);

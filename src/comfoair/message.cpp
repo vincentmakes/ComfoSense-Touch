@@ -106,7 +106,7 @@ namespace comfoair {
   }
 
   bool ComfoMessage::sendCommand(char const * command) {
-    // FIXED: Use stack-allocated vector (no heap allocation/leak)
+    // Use stack-allocated vector (no heap allocation/leak)
     #define CMDIF(name) if (strcmp(command, #name) == 0) { \
                           std::vector<uint8_t> cmd( CMD_ ## name ); \
                           return this->send(cmd.size(), cmd.data()); \
@@ -366,7 +366,7 @@ namespace comfoair {
     this->sequence++;
     this->sequence = this->sequence & 0x3;
     message.extended = true;
-    message.rtr = false;  // âœ… Safety: Ensure RTR is always cleared for regular commands
+    message.rtr = false;  // Safety: Ensure RTR is always cleared for regular commands
     bool ok = true;  // false if any fragment could not be queued for transmission
     if (length > 8) {
       CanAddress addr = CanAddress(0x11, 0x1, 0, 1, 0, 1, this->sequence);
@@ -448,7 +448,7 @@ namespace comfoair {
   }
 
   // ============================================================================
-  // ✅ NEW: Request Operating Mode (PDOID 49)
+  // Request Operating Mode (PDOID 49)
   // ============================================================================
   bool ComfoMessage::requestOperatingMode() {
     return requestPdo(49, "Operating mode");

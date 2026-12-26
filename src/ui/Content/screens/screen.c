@@ -317,7 +317,7 @@ void GUI_initScreen__screen () {
      lv_obj_set_pos( GUI_Button__screen__centerfan, -91, 11 );
      lv_obj_set_size( GUI_Button__screen__centerfan, 30, 30 );
 
-      // NEW: Boost timer label centered on centerfan button
+      // Boost timer label centered on centerfan button
       GUI_Label__screen__boosttimer = lv_label_create( GUI_Button__screen__centerfan );
       lv_obj_set_align( GUI_Label__screen__boosttimer, LV_ALIGN_CENTER );
       lv_obj_set_size( GUI_Label__screen__boosttimer, LV_SIZE_CONTENT, LV_SIZE_CONTENT );

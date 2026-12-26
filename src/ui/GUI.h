@@ -49,7 +49,7 @@ extern lv_obj_t*  GUI_Image__screen__fanspeed3;
 extern lv_obj_t*  GUI_Image__screen__fanspeedboost;
 extern lv_obj_t*  GUI_Dropdown__screen__modedropdown;
 extern lv_obj_t*  GUI_Button__screen__centerfan;
-extern lv_obj_t*  GUI_Label__screen__boosttimer;  // NEW: Label for boost timer display
+extern lv_obj_t*  GUI_Label__screen__boosttimer;  // Label for boost timer display
 
 // Performance screen (swipe left from the main screen)
 extern lv_obj_t* GUI_Screen__advanced;
