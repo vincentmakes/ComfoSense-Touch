@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Sections named "in the README" in older entries are now in the documentation
 ([docs-comfosense.verdet.me](https://docs-comfosense.verdet.me)).
 
-## [2.3.0] - 2026-12-26
+## [2.5.0] - 2026-12-26
 
 A temporary speed is shown on the mode button as on the unit's own display:
 MANUAL with a small clock, and one press goes back to the schedule. See "Auto

@@ -15,7 +15,7 @@ The button at the top left of the screen shows the mode and a press switches to 
 
 ![Main screen with a temporary speed: MANUAL with a clock](../images/screen-main-temporary.png){ width="300" }
 
-!!! note "Since 2.3.0"
+!!! note "Since 2.5.0"
     The look with the clock. Before, the button kept showing AUTO with a temporary speed, and going back to the schedule took two presses.
 
 The unit reports two different things, and only the first one is the mode:
