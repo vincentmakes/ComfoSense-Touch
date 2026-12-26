@@ -85,8 +85,8 @@ network is unchanged.
 | `GET /api/devices` | `{"self":{"id","name","role","rev","fw","ip","host"},"others":[{…},…]}` (same fields; `role` `bridge` / `client`). `others`: the other devices on the same MQTT broker and topic prefix, at most 8, in the order they were first seen; empty while MQTT is not connected. |
 | `GET /api/join` | `{"state":"trying"}`, `{"state":"ok","ip":"192.168.1.42"}`, `{"state":"failed"}`, or `{"state":"idle"}` (no join test since the start). |
 | `GET /app` | The web app (`Content-Encoding: gzip`), and its other files at the paths of `APP_ASSETS` (`src/portal/app_page.h`; cached for good, each path has a hash of the file). A bridge only: 404 on a remote client, as the next two. |
-| `GET /api/live` | What the screen's MAIN and PERFORMANCE pages show: `{"fw","name","lang","speed","boost","boost_min","mode","profile","in_temp_x10","in_hum","out_temp_x10","out_hum","filter_days","filter_line","filter_warn","error","time","date","wifi","screen","unit","perf":{…}}`. A value that is not known has no key; while `unit` is false (nothing heard of the ventilation unit) none of its values has one. `?lang=xx`: language of `date` and `filter_line`, else the device's. |
-| `POST /api/app/press` | Form body: `b` = `minus`, `plus`, `boost`, `mode` (with `v` = `auto` / `manual`, the wanted mode) or `profile` (with `v` = `0` normal, `1` cool, `2` warm), optional `lang` as above. Answer 200 = the JSON of `/api/live` after the press; 400 `{"ok":false}` for anything else. |
+| `GET /api/live` | What the screen's MAIN and PERFORMANCE pages show: `{"fw","name","lang","speed","boost","boost_min","mode","mode_temp","profile","in_temp_x10","in_hum","out_temp_x10","out_hum","filter_days","filter_line","filter_warn","error","time","date","wifi","screen","unit","perf":{…}}`. `mode`: the word on the mode button, `"auto"`, `"manual"` or `""` (MODE, not reported yet). `mode_temp` (always sent): true = MANUAL with the clock, the unit is in auto mode with a speed set by hand for a while (minus, plus, BOOST, or at the unit); `mode` is then `"manual"`. A value that is not known has no key; while `unit` is false (nothing heard of the ventilation unit) none of its values has one. `?lang=xx`: language of `date` and `filter_line`, else the device's. |
+| `POST /api/app/press` | Form body: `b` = `minus`, `plus`, `boost`, `mode` (with `v` = `auto` / `manual`, the wanted mode, never a toggle: `auto` does nothing while `mode` is `"auto"`, `manual` nothing while it is `"manual"` without `mode_temp`; with `mode_temp`, `auto` goes back to the schedule and `manual` makes manual mode last) or `profile` (with `v` = `0` normal, `1` cool, `2` warm), optional `lang` as above. Answer 200 = the JSON of `/api/live` after the press; 400 `{"ok":false}` for anything else. |
 | `POST /api/restart` | `{"ok":true}`, then the device restarts. |
 | `POST /api/erase` | `{"ok":true}`, erases the settings and restarts. |
 
@@ -162,6 +162,10 @@ to the device only.
 - Outside the square, not scaled with it: the page switch (`#switch`, house =
   MAIN, gauge = PERFORMANCE), under the square in an upright window, to its
   right in a wide one; then the links and the credit line.
+- Mode button: AUTO sends `v=manual`, every other look (MANUAL with or without
+  the clock, MODE) `v=auto`. The clock (`#clock`) is the drawing of
+  `mode_clock_draw_cb()` in `screen.c`, shown while `mode_temp`; it takes no
+  press.
 - Page switch, swipe, arrow keys: change of page. Keys `+ - b m p` on MAIN.
 - Differences from the screen: no page dots (the switch replaces them); the
   fan's arcs are dim while the speed is not known.
@@ -173,6 +177,19 @@ to the device only.
 node portal/tools/mock_device.mjs --scenario box     # then open http://127.0.0.1:8080/app (home: German)
 node portal/tools/test_app.mjs [folder] [filter]     # all tests; with a folder also screenshots, compared with the firmware's renders
 curl -d '{"unit":false}' http://127.0.0.1:8080/__test/live   # change what the stand-in reports (LIVE in mock_device.mjs)
+curl -d '{"mode":"manual","mode_temp":true}' http://127.0.0.1:8080/__test/live   # MANUAL with the clock
+```
+
+`test_app.mjs` compares MANUAL with the clock too when the folder holds the
+renders `firmware-temp-<lang>.png`. To make one with the screen renderer
+(`scripts/screen-render/`), run a script with these lines:
+
+```
+1000 call sample_state
+1000 call wifi 3
+1000 call temp
+1100 shot firmware-temp-en.ppm
+1100 end
 ```
 
 ## Devices card

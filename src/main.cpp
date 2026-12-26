@@ -269,11 +269,15 @@ void comfoair::portalApplySettings(const comfoair::PortalApply& a) {
 // ============================================================================
 static int appShownMode() {
   switch (controlMgr->getShownMode()) {
-    case comfoair::ControlManager::SHOWN_MODE_AUTO:
-    case comfoair::ControlManager::SHOWN_MODE_TEMP: return comfoair::APP_MODE_AUTO;  // the unit is in auto mode
+    case comfoair::ControlManager::SHOWN_MODE_AUTO: return comfoair::APP_MODE_AUTO;
+    case comfoair::ControlManager::SHOWN_MODE_TEMP:   // MANUAL with the clock, see appShownTemp()
     case comfoair::ControlManager::SHOWN_MODE_MANUAL: return comfoair::APP_MODE_MANUAL;
     default: return comfoair::APP_MODE_UNKNOWN;
   }
+}
+
+static bool appShownTemp() {
+  return controlMgr->getShownMode() == comfoair::ControlManager::SHOWN_MODE_TEMP;
 }
 
 void comfoair::appFillLive(comfoair::AppLive& out, const char* lang_code) {
@@ -298,6 +302,7 @@ void comfoair::appFillLive(comfoair::AppLive& out, const char* lang_code) {
     out.boost = controlMgr->isBoostActive();
     out.boost_min = controlMgr->getRemainingBoostMinutes();
     out.mode = appShownMode();
+    out.mode_temp = appShownTemp();
     // Not reported yet (255): normal, as the screen's button shows it
     uint8_t profile = controlMgr->getCurrentTempProfile();
     out.profile = profile <= 2 ? profile : 0;
@@ -350,7 +355,7 @@ void comfoair::appPress(const comfoair::AppPress& p) {
     case comfoair::APP_BOOST: control_manager_activate_boost(); break;
     case comfoair::APP_PROFILE: control_manager_set_temp_profile((uint8_t)p.value); break;
     case comfoair::APP_MODE:
-      if (comfoair::appModeToggleNeeded(appShownMode(), p.value)) controlMgr->setMode(p.value != 0);
+      if (comfoair::appModeToggleNeeded(appShownMode(), appShownTemp(), p.value)) controlMgr->setMode(p.value != 0);
       break;
   }
 }

@@ -7,7 +7,10 @@
 // mock serves the header's bytes). With a folder: screenshots of both pages at
 // 480 x 480 with the sample values, and how far they are from the firmware's
 // own renders (website/assets/screens/); a figure to compare builds with, not
-// a check: the browser draws letters differently. Exits 1 when a test fails.
+// a check: the browser draws letters differently. MANUAL with the clock is
+// compared too when the folder holds the renders firmware-temp-<lang>.png
+// (scripts/screen-render, a script with "call sample_state", "call wifi 3",
+// "call temp"; see portal/README.md). Exits 1 when a test fails.
 import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -147,6 +150,70 @@ test("mode button: AUTO, MANUAL, MODE", async () => {
   eq((await pressed()).join(" "), "b=mode&v=manual b=mode&v=auto b=mode&v=auto", "wanted modes");
 });
 
+// The look of the mode button: word, background, letters, clock
+const modeLook = (page) => page.evaluate(() => [mode.textContent.trim(), getComputedStyle(mode).backgroundColor, getComputedStyle(mode.querySelector("text")).fill,
+  document.getElementById("clock").getBoundingClientRect().width ? "clock" : "no clock"].join(" "));
+const LOOK = { auto: "AUTO rgb(255, 200, 2) rgb(0, 0, 0) no clock", temp: "MANUAL rgb(0, 33, 56) rgb(255, 255, 255) clock",
+  manual: "MANUAL rgb(0, 33, 56) rgb(255, 255, 255) no clock", unknown: "MODE rgb(0, 33, 56) rgb(255, 255, 255) no clock" };
+
+test("mode button: MANUAL with the clock after minus, plus or BOOST in auto mode, one press back to AUTO", async () => {
+  const page = await open(), seen = [];
+  const press = async (id, want) => { await page.click("#" + id); await busy(page); eq(await modeLook(page), LOOK[want], "after " + [...seen, id].join(", ")); seen.push(id); };
+  eq(await modeLook(page), LOOK.auto, "start");
+  for (const id of ["minus", "plus"]) { await press(id, "temp"); await press("mode", "auto"); }
+  await press("boost", "temp"); eq(await fan(page), "b", "boost");
+  await press("mode", "auto"); eq(await fan(page), "2", "boost ended"); eq(await text(page, "left"), "", "no minutes");
+  await press("boost", "temp"); await press("plus", "temp"); eq(await fan(page), "2", "a step ends the boost, the clock stays");
+  await press("mode", "auto"); await press("mode", "manual");
+  for (const id of ["plus", "minus", "boost"]) await press(id, "manual");   // lasting manual: never a clock
+  eq((await pressed()).filter((b) => b.startsWith("b=mode")).join(" "), "b=mode&v=auto b=mode&v=auto b=mode&v=auto b=mode&v=auto b=mode&v=manual", "wanted modes");
+});
+
+test("mode button: the wanted mode in every look, by press and by key; the clock takes no press", async () => {
+  const page = await open();
+  const looks = { auto: { mode: "auto" }, temp: { mode: "manual", mode_temp: true }, manual: { mode: "manual" }, unknown: { mode: "" } };
+  const want = [];
+  for (const [name, state] of Object.entries(looks)) for (const how of ["press", "key"]) {
+    await setLive(state);
+    await page.waitForFunction(([m, t]) => live.mode === m && live.mode_temp === t, [state.mode, !!state.mode_temp]);
+    eq(await modeLook(page), LOOK[name], name);
+    if (how === "press") await page.click("#mode"); else await page.keyboard.press("m");
+    await busy(page);
+    want.push("b=mode&v=" + (name === "auto" ? "manual" : "auto"));
+    eq((await pressed()).join(" "), want.join(" "), name + " by " + how);
+    eq(await modeLook(page), LOOK[name === "auto" ? "manual" : "auto"], "after " + name + " by " + how);
+  }
+  await setLive(looks.temp); await page.waitForFunction(() => live.mode_temp);
+  const c = await page.evaluate(() => { const g = document.getElementById("clock"), a = g.getBoundingClientRect(), b = g.getBBox(); return { x: a.x + a.width / 2, y: a.y + a.height / 2, box: [b.x, b.y, b.width, b.height].join() }; });
+  await page.mouse.click(c.x, c.y); await sleep(200);
+  eq((await pressed()).length, want.length, "a press on the clock does nothing");
+  eq(await page.evaluate(() => document.getElementById("clock").textContent), "", "no text");
+  eq(c.box, "145.5,98.5,21,21", "place on the screen, without the ring's half line (x 144 to 168, y 97 to 121)");
+  await setDown("drop"); await page.waitForFunction(() => live === null);
+  eq(await modeLook(page), LOOK.unknown, "no answer: MODE, no clock");
+});
+
+test("stand-in: the press rules of the device in every look", async () => {
+  await device("/__test/scenario", { name: "box" });
+  const send = async (b, v) => { const r = await fetch(BASE + "/api/app/press", { method: "POST", headers: { "X-Requested-With": "ComfoSense" }, body: new URLSearchParams(v ? { b, v } : { b }) }); return look(await r.json()); };
+  const look = (s) => [s.mode || "-", s.mode_temp, s.speed, s.boost].join(" ");
+  const state = async () => look(await device("/api/live"));
+  const keys = Object.keys(await device("/api/live")); eq(keys[keys.indexOf("mode") + 1], "mode_temp", "key after mode");
+  eq(await send("mode", "auto"), "auto false 2 false", "auto wanted in AUTO"); eq(await send("plus"), "manual true 3 false", "plus");
+  eq(await send("mode", "manual"), "manual false 3 false", "manual wanted with the clock: lasting manual");
+  eq(await send("mode", "manual"), "manual false 3 false", "manual again"); eq(await send("mode", "auto"), "auto false 3 false", "auto wanted in MANUAL");
+  eq(await send("plus"), "auto false 3 false", "plus at 3: nothing is sent, no clock"); eq(await send("minus"), "manual true 2 false", "minus");
+  eq(await send("mode", "auto"), "auto false 2 false", "auto wanted with the clock");
+  eq(await send("boost"), "manual true 3 true", "boost"); eq(await send("profile", "1"), "auto false 2 false", "a boost from the schedule ends on it");
+  eq(await send("minus"), "manual true 1 false", "minus"); eq(await send("boost"), "manual true 3 true", "boost with the clock");
+  eq(await send("profile", "0"), "manual true 1 false", "ends at the speed set by hand"); eq(await send("mode", "auto"), "auto false 1 false", "auto");
+  eq(await send("boost"), "manual true 3 true", "boost"); eq(await send("mode", "manual"), "manual false 3 true", "to lasting manual: the boost runs on");
+  eq(await send("profile", "0"), "manual false 1 false", "and ends in manual");
+  await setLive({ mode: "" }); eq(await send("plus"), "- false 2 false", "MODE: no clock before the unit's first report");
+  await setLive({ mode: "manual", mode_temp: true }); eq(await state(), "manual true 2 false", "set by a test");
+  await setLive({ mode: "manual" }); eq(await state(), "manual false 2 false", "mode alone: no clock");
+});
+
 test("profile list: open, choose, a press outside closes it and still acts", async () => {
   const page = await open();
   const isOpen = () => page.locator("#list").isVisible();
@@ -171,7 +238,7 @@ test("profile list: open, choose, a press outside closes it and still acts", asy
 test("keys, ignored with Ctrl / Meta / Alt and on the other page", async () => {
   const page = await open();
   for (const k of ["+", "=", "-", "_", "B", "b", "m", "M", "p", "P"]) { await page.keyboard.press(k); await busy(page); }
-  const all = "b=plus b=plus b=minus b=minus b=boost b=boost b=mode&v=manual b=mode&v=auto b=profile&v=1 b=profile&v=2";
+  const all = "b=plus b=plus b=minus b=minus b=boost b=boost b=mode&v=auto b=mode&v=manual b=profile&v=1 b=profile&v=2";
   eq((await pressed()).join(" "), all, "presses");
   for (const mod of ["Control", "Meta", "Alt"]) for (const k of ["b", "m", "-"]) await page.keyboard.press(mod + "+" + k);
   await page.keyboard.press("ArrowRight");
@@ -491,6 +558,22 @@ test("a remote client has none of it; Host and header rules; bad presses", async
   eq((await (await fetch(BASE + "/api/live?lang=xx")).json()).lang, "de", "unknown lang: the device's");
 });
 
+// How far a screenshot is from a render, both 480 x 480: mean difference, share of
+// pixels far off, both without the place of the page dots; most: the largest difference in the clock's square
+const distance = (page, shot, ref, dots) => page.evaluate(async ([a, b, dots]) => {
+    const px = async (s) => { const i = new Image(); i.src = "data:image/png;base64," + s; await i.decode();
+      const c = new OffscreenCanvas(480, 480).getContext("2d"); c.drawImage(i, 0, 0); return c.getImageData(0, 0, 480, 480).data; };
+    const p = await px(a), q = await px(b); let sum = 0, far = 0, most = 0;
+    for (let i = 0; i < p.length; i += 4) {
+      const x = i / 4 % 480, y = Math.floor(i / 4 / 480);
+      if (x >= dots[0] && x < dots[2] && y >= dots[1] && y < dots[3]) continue;
+      const e = [0, 1, 2].map((k) => Math.abs(p[i + k] - q[i + k]));
+      sum += e[0] + e[1] + e[2]; if (Math.max(...e) > 64) far++;
+      if (x >= 143 && x < 169 && y >= 96 && y < 122) most = Math.max(most, ...e);
+    }
+    return { most, mean: sum / 3 / 480 / 480, far: far / 480 / 480 * 100 };
+  }, [shot.toString("base64"), ref.toString("base64"), dots]);
+
 // The firmware's renders show the warning icon and four page dots. The app has no dots: their place is not counted
 if (SHOTS) test("screenshots and their distance from the firmware's renders", async () => {
   const page = await open({ name: "home", opts: { live: { error: true } } });
@@ -501,20 +584,22 @@ if (SHOTS) test("screenshots and their distance from the firmware's renders", as
     eq([box.width, box.height].join(), "480,480", "size");
     const shot = await page.screenshot({ path: path.join(SHOTS, `${name}-${lang}.png`), clip: box });
     const ref = fs.readFileSync(path.join(ROOT, "website", "assets", "screens", `${name}-${lang}.png`));
-    const d = await page.evaluate(async ([a, b, dots]) => {
-      const px = async (s) => { const i = new Image(); i.src = "data:image/png;base64," + s; await i.decode();
-        const c = new OffscreenCanvas(480, 480).getContext("2d"); c.drawImage(i, 0, 0); return c.getImageData(0, 0, 480, 480).data; };
-      const p = await px(a), q = await px(b); let sum = 0, far = 0;
-      for (let i = 0; i < p.length; i += 4) {
-        const x = i / 4 % 480, y = Math.floor(i / 4 / 480);
-        if (x >= dots[0] && x < dots[2] && y >= dots[1] && y < dots[3]) continue;
-        const e = [0, 1, 2].map((k) => Math.abs(p[i + k] - q[i + k]));
-        sum += e[0] + e[1] + e[2]; if (Math.max(...e) > 64) far++;
-      }
-      return { mean: sum / 3 / 480 / 480, far: far / 480 / 480 * 100 };
-    }, [shot.toString("base64"), ref.toString("base64"), name === "main" ? [205, 368, 275, 388] : [398, 16, 466, 36]]);
+    const d = await distance(page, shot, ref, name === "main" ? [205, 368, 275, 388] : [398, 16, 466, 36]);
     console.log(`      ${name}-${lang}: mean difference ${d.mean.toFixed(2)} of 255, ${d.far.toFixed(2)} % of the pixels differ by more than 64 (without the place of the page dots, which only the firmware has)`);
     ok(d.mean < 6, `${name}-${lang}: far from the firmware's render`);
+  }
+  // MANUAL with the clock
+  await page.keyboard.press("ArrowLeft"); await page.mouse.move(1, 1);
+  for (const lang of LANGS) {
+    await setLive({ lang, mode: "manual", mode_temp: true });
+    await page.waitForFunction((l) => document.documentElement.lang === l && live.mode_temp, lang);
+    const shot = await page.screenshot({ path: path.join(SHOTS, `main-temp-${lang}.png`), clip: await page.locator("#fit").boundingBox() });
+    const file = path.join(SHOTS, `firmware-temp-${lang}.png`);
+    if (!fs.existsSync(file)) { console.log(`      main-temp-${lang}: not compared, no ${file}`); continue; }
+    const d = await distance(page, shot, fs.readFileSync(file), [205, 368, 275, 388]);
+    console.log(`      main-temp-${lang}: mean difference ${d.mean.toFixed(2)} of 255, ${d.far.toFixed(2)} % of the pixels differ by more than 64; clock: at most ${d.most} of 255`);
+    // Only the smoothed edges differ (up to 80); one pixel aside gives 255
+    ok(d.mean < 6, `main-temp-${lang}: far from the firmware's render`); ok(d.most <= 96, `main-temp-${lang}: the clock differs from the firmware's`);
   }
 });
 

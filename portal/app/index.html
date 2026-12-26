@@ -99,6 +99,8 @@ button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
 #wifi * { opacity: .3; }
 #wifi circle { fill: #fff; stroke: none; }
 #wifi .on { opacity: 1; }
+#clock { fill: none; stroke: #fff; stroke-width: 3; }
+#clock path { stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .g { fill: none; stroke-width: 12; stroke-linecap: round; }
 
 footer { flex: none; padding: 12px 12px 14px; text-align: center; font: 12px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; color: var(--soft); }
@@ -119,6 +121,7 @@ footer a:focus-visible { outline: 2px solid var(--cyan); }
     <text x="81" y="62" id="date"></text>
     <g id="wifi" transform="translate(-.4 -.4)"><circle cx="179.4" cy="56.4" r="4"/><path d="M170.8 48.8A13 13 0 0 1 188.2 48.8"/><path d="M164.1 41.4A23 23 0 0 1 194.9 41.4"/><path d="M157.4 34A33 33 0 0 1 201.6 34"/></g>
     <g id="warn"><path d="M301 29.2L312.3 50.9H289.7Z" fill="#ffbf0b" stroke="#000" stroke-width="2.6" stroke-linejoin="round"/><path d="M301 35.2V44.2M301 46V48.4" stroke="#000" stroke-width="2"/></g>
+    <g id="clock" style="display:none"><circle cx="156" cy="109" r="10.5"/><path d="M156 102V109H161"/></g>
     <text x="390" y="41" id="filter1"></text><text x="390" y="58" id="filter2"></text>
     <path d="M178 184.1L229.5 140.3A18.7 18.7 0 0 1 253.8 140.4L357.2 229A14.6 14.6 0 0 1 347.7 254.7L333.9 254.7L333.9 337.5A10.1 10.1 0 0 1 323.9 347.6L159.4 347.6A10.7 10.7 0 0 1 148.7 336.9L148.7 333.3" fill="none" stroke="#fff" stroke-width="6.3"/>
     <path d="M170 174.4L200 181.3V188H170ZM142 336.7L158 338.9V330H142Z"/>
@@ -260,6 +263,8 @@ function show() {
   const mode = str(s, "mode");
   put($("mode").querySelector("text"), S(mode === "auto" ? "AUTO" : mode === "manual" ? "MANUAL" : "MODE"));
   $("mode").classList.toggle("auto", mode === "auto");
+  // MANUAL with the clock: auto mode, a speed set by hand for a while (mode_clock_draw_cb() in screen.c)
+  $("clock").style.display = s && s.mode_temp === true ? "" : "none";
   const profile = num(s, "profile"), names = ["PROFILE_NORMAL", "PROFILE_COOL", "PROFILE_WARM"];
   put($("prof").querySelector("text"), names[profile] ? S(names[profile]) : NO);
   for (const el of all("#list button")) el.setAttribute("aria-selected", String(Number(el.dataset.v) === profile));
@@ -350,7 +355,7 @@ const act = {
   minus: () => press($("minus"), "minus"),
   plus: () => press($("plus"), "plus"),
   boost: () => press($("boost"), "boost"),
-  // Not while one is on its way: the other mode is known from its answer
+  // Not while one is on its way: the other mode is known from its answer. From MANUAL, also with the clock, to auto
   mode: () => $("mode").classList.contains("busy") || press($("mode"), "mode", str(live, "mode") === "auto" ? "manual" : "auto"),
   prof: () => list($("list").hidden),
 };

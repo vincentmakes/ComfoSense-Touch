@@ -7,7 +7,7 @@
 //
 //   writeLiveJson()       GET /api/live, and the answer of a press
 //   parseAppPress()       the fields b and v of POST /api/app/press
-//   appModeToggleNeeded() "mode" press: is ControlManager::toggleMode() due
+//   appModeToggleNeeded() "mode" press: is ControlManager::setMode() due
 
 #include <math.h>
 #include <stddef.h>
@@ -20,12 +20,13 @@ namespace comfoair {
 
 using portal::JsonWriter;
 
-// What the mode button shows
+// The word the mode button shows. A temporary speed in auto mode shows MANUAL
+// with a clock (ModeButton::LOOK_TEMP): APP_MODE_MANUAL and mode_temp.
 enum { APP_MODE_UNKNOWN = 0, APP_MODE_AUTO = 1, APP_MODE_MANUAL = 2 };
 
 // Buffer for writeLiveJson(), final '\0' included. JsonWriter writes nothing
 // more when a buffer is full and its ok() is then false.
-// Worst case: 1588 characters + '\0' (app_logic_test.cpp), with every number
+// Worst case: 1606 characters + '\0' (app_logic_test.cpp), with every number
 // at the widest an int can be, and every text as long as below and made of
 // bytes that each become a 6 character escape. fw 15, name CONFIG_NAME_MAX,
 // lang 2, time 5 bytes; filter_line and date fit the buffers below.
@@ -41,6 +42,7 @@ struct AppLive {            // filled by appFillLive() in main.cpp
   bool boost;
   int boost_min;
   int mode;                 // APP_MODE_UNKNOWN / APP_MODE_AUTO / APP_MODE_MANUAL
+  bool mode_temp;           // the clock next to MANUAL
   int profile;
   bool has_in_temp, has_in_hum, has_out_temp, has_out_hum;
   float in_temp, in_hum, out_temp, out_hum;
@@ -81,6 +83,7 @@ inline void writeLiveJson(JsonWriter& w, const AppLive& s) {
    .flag("boost", s.boost)
    .field("boost_min", s.boost_min)
    .field("mode", s.mode == APP_MODE_AUTO ? "auto" : s.mode == APP_MODE_MANUAL ? "manual" : "")
+   .flag("mode_temp", s.mode_temp)
    .field("profile", s.profile);
   if (s.unit && s.has_in_temp)  w.field("in_temp_x10", appTenths(s.in_temp));
   if (s.unit && s.has_in_hum)   w.field("in_hum", appRound(s.in_hum, 1.0f, 0, 255));
@@ -154,9 +157,12 @@ inline bool parseAppPress(const char* b, const char* v, AppPress* out) {
 }
 
 // Mode press: the button does not show the wanted mode yet (MODE, not known
-// yet, never does). Two presses that both want "manual" toggle only once.
-inline bool appModeToggleNeeded(int shown_mode, int wanted_manual) {
-  return shown_mode != (wanted_manual ? APP_MODE_MANUAL : APP_MODE_AUTO);
+// yet, never does). MANUAL with the clock is neither: "auto" goes back to the
+// schedule, "manual" becomes the lasting manual mode. Two presses that both
+// want the same mode send it only once.
+inline bool appModeToggleNeeded(int shown_mode, bool shown_temp, int wanted_manual) {
+  if (wanted_manual) return shown_mode != APP_MODE_MANUAL || shown_temp;
+  return shown_mode != APP_MODE_AUTO;
 }
 
 }  // namespace comfoair

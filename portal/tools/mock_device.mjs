@@ -10,7 +10,8 @@
 //   POST /__test/scenario  {"name":"first|home|box|client", ...options}  start again
 //   POST /__test/live      {field: value, ...}  changes the app's state (LIVE below; null =
 //                          not known, "perf": null or {field: value}, "unit": false = nothing heard of
-//                          the ventilation unit), "lang" the device's language
+//                          the ventilation unit), "lang" the device's language. The mode button:
+//                          "mode" alone, or {"mode": "manual", "mode_temp": true} with the clock
 //   POST /__test/down      {"mode":"drop"|"hang"|false}            stop / start answering
 //   GET  /__test/log       requests seen, settings stored (passwords included)
 // Options: rev ("Rev 3" / "Rev 4", screen boards), restart_on_save (every save needs a restart), vanish_after_join
@@ -66,7 +67,7 @@ export function appBytes() {
 // The app's sample values: those of the screen pictures (website/assets/screens/)
 const LANGS = ["en", "de", "fr", "it", "nl", "es"];
 const LIVE = {
-  speed: 2, mode: "auto", profile: 0, in_temp_x10: 215, in_hum: 45, out_temp_x10: 83, out_hum: 62, filter_days: 87,
+  speed: 2, mode: "auto", mode_temp: false, profile: 0, in_temp_x10: 215, in_hum: 45, out_temp_x10: 83, out_hum: 62, filter_days: 87,
   error: false, time: "14:32", date: true, wifi: 3, unit: true,
   perf: { supply_duty: 42, exhaust_duty: 39, supply_flow: 204, exhaust_flow: 198, supply_rpm: 1920, exhaust_rpm: 2030,
           power: 38, specific_power_x100: 19, flow_balance: 3, bypass_open: 0, heat_recovery: 87, supply_air_temp_x10: 194,
@@ -81,6 +82,7 @@ const BOOST_MS = 20 * 60000;
 function changeLive(s, change) {
   const { lang, perf, ...rest } = change;
   if (lang) s.c.lang = lang;
+  if ("mode" in rest) s.live.mode_temp = false;   // unless given too
   Object.assign(s.live, rest);
   if (perf === null) s.live.perf = {};
   else if (perf) s.live.perf = Object.assign({}, s.live.perf, perf);
@@ -90,13 +92,14 @@ function changeLive(s, change) {
 // src/portal/app_logic.h); a value that is not known (null) has no key
 function liveState(s, wanted) {
   const v = s.live, lang = LANGS.includes(wanted) ? wanted : s.c.lang, l = LANGS.indexOf(lang);
-  if (v.boost && Date.now() >= v.boost.until) endBoost(v);
+  if (v.boost && Date.now() >= v.boost.until) endBoost(v, true);
   const known = (o) => Object.fromEntries(Object.entries(o).filter(([, x]) => x !== null && x !== undefined));
   // No value of the ventilation unit for 15 minutes ("unit": false): none of them is known
   const u = (x) => (v.unit ? x : null), days = u(v.filter_days);
   return known({
     fw: s.fw, name: s.c.name, lang, speed: v.speed, boost: !!v.boost,
-    boost_min: v.boost ? Math.ceil((v.boost.until - Date.now()) / 60000) : 0, mode: v.mode, profile: v.profile,
+    boost_min: v.boost ? Math.ceil((v.boost.until - Date.now()) / 60000) : 0, mode: v.mode, mode_temp: v.mode_temp,
+    profile: v.profile,
     in_temp_x10: u(v.in_temp_x10), in_hum: u(v.in_hum), out_temp_x10: u(v.out_temp_x10), out_hum: u(v.out_hum), filter_days: days,
     filter_line: days === null ? null : `${FILTER[l][0]} ${days} ${FILTER[l][days === 1 ? 1 : 2]}`,
     filter_warn: days !== null && days <= s.c.filter_days, error: v.error, time: v.time || "",
@@ -106,20 +109,37 @@ function liveState(s, wanted) {
 }
 
 // A press: the rules of ControlManager (control_manager.cpp) as far as the page
-// can see them, at a unit that accepts every command. false = 400
-const endBoost = (v) => { v.speed = v.boost.prev; v.boost = null; };
+// can see them, at a unit that accepts every command. false = 400.
+// The mode button (mode_button.h): `mode` is its word, `mode_temp` the clock.
+// A speed set by hand in auto mode gives MANUAL with the clock; lasting manual
+// and MODE stay as they are. (A real unit then also takes its schedule's speed
+// after "auto"; the stand-in has no schedule and keeps the speed.)
+const setMode = (v, mode) => { v.mode = mode; v.mode_temp = false; };
+const speedByHand = (v) => { if (v.mode === "auto") { v.mode = "manual"; v.mode_temp = true; } };
+// A boost started on the schedule hands back to it, unless a step ended it or
+// the unit was switched to manual meanwhile; else the speed from before is sent
+function endBoost(v, may_return_to_schedule) {
+  const b = v.boost;
+  v.speed = b.prev; v.boost = null;
+  if (may_return_to_schedule && b.on_schedule && v.mode_temp) setMode(v, "auto");
+  else speedByHand(v);
+}
 function appPress(v, b, x) {
   if (b === "minus" || b === "plus") {
-    if (v.boost) endBoost(v);      // a step only ends the boost
-    else v.speed = Math.max(0, Math.min(3, v.speed + (b === "plus" ? 1 : -1)));
+    const speed = Math.max(0, Math.min(3, v.speed + (b === "plus" ? 1 : -1)));
+    if (v.boost) endBoost(v, false);      // a step only ends the boost
+    else if (speed !== v.speed) { v.speed = speed; speedByHand(v); }   // at 0 or 3 nothing is sent
   } else if (b === "boost") {
     if (v.boost) v.boost.until += BOOST_MS;
-    else { v.boost = { until: Date.now() + BOOST_MS, prev: v.speed }; v.speed = 3; }
+    else { v.boost = { until: Date.now() + BOOST_MS, prev: v.speed, on_schedule: v.mode === "auto" }; v.speed = 3; speedByHand(v); }
   } else if (b === "mode" && (x === "auto" || x === "manual")) {
-    if (v.mode !== x && x === "auto" && v.boost) endBoost(v);
-    v.mode = x;
+    // appModeToggleNeeded() of app_logic.h; to auto drops a boost, to manual keeps it
+    if (x === "auto" ? v.mode !== "auto" : v.mode !== "manual" || v.mode_temp) {
+      if (x === "auto" && v.boost) { v.speed = v.boost.prev; v.boost = null; }
+      setMode(v, x);
+    }
   } else if (b === "profile" && /^[012]$/.test(x || "")) {
-    if (v.boost) endBoost(v);
+    if (v.boost) endBoost(v, true);
     v.profile = Number(x);
   } else return false;
   return true;
