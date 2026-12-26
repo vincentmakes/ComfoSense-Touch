@@ -8,6 +8,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Sections named "in the README" in older entries are now in the documentation
 ([docs-comfosense.verdet.me](https://docs-comfosense.verdet.me)).
 
+## [2.3.0] - 2026-12-26
+
+A temporary speed is shown on the mode button as on the unit's own display:
+MANUAL with a small clock, and one press goes back to the schedule. See "Auto
+and Manual Mode" in the documentation.
+
+### Added
+- **MANUAL with a clock** on the mode button: the unit is in auto mode with a
+  speed set by hand, which it ends by itself (after 2 hours by default).
+  Before, the button kept showing AUTO although the unit's display showed
+  MANUAL with a clock. Shown whoever set the speed: the screen, the web app, a
+  remote client, the ComfoSense C or Home Assistant.
+  Fixes [#55](https://github.com/vincentmakes/ComfoSense-Touch/issues/55).
+- The same look and the same press in the web app of the bridge;
+  `GET /api/live` has a new key `mode_temp` (see `portal/README.md`).
+
+### Changed
+- **One press goes back to the schedule:** with the clock shown, a press on
+  the mode button sends `auto` and the temporary speed is dropped. Before, it
+  took two presses (MANUAL, then AUTO). For a lasting MANUAL from there, press
+  twice (AUTO, then MANUAL); the first press ends the temporary speed or the
+  boost.
+- **Minus, plus or BOOST in AUTO** show the clock at once. For about 4 seconds
+  a report from before the press is not shown; after that the button shows
+  what the unit last reported.
+- **A BOOST started in AUTO** shows the clock while it runs. As before it
+  returns to the schedule when it was started from the schedule. A press on
+  the mode button during it ends the boost and returns to the schedule.
+
+Unchanged: minus, plus and BOOST never change the unit's mode, AUTO and MANUAL
+without the clock work as before, and so does a BOOST in lasting MANUAL. No new
+MQTT topic or command, nothing to change in Home Assistant. A remote client
+shows the clock with any bridge from v1.6.0; with an older one, which does not
+publish `ventilation_mode`, the button works as before, without the clock.
+
+The rules were tested on a PC and the look in the PC screen renderer, not yet
+on a real unit.
+
 ## [2.2.0] - 2026-12-24
 
 The bridge has a web app: the MAIN and PERFORMANCE pages of the touch screen

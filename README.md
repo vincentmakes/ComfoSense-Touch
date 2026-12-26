@@ -48,6 +48,8 @@ For the Zehnder ComfoAir Q series (Q350, Q450, Q600). Tested on a Q350.
 
 ## What's new
 
+**v2.3.0:** With a temporary speed (minus, plus or BOOST in AUTO) the mode button shows MANUAL with a small clock, as the unit's own display does, and one press goes back to the schedule. Also on a remote client and in the web app. See [Auto and manual mode](https://docs-comfosense.verdet.me/user-guide/auto-manual/).
+
 **v2.2.0:** The bridge shows the MAIN and PERFORMANCE pages of the screen as a web page too, at `http://comfosense-bridge.local/app`, for a phone, a tablet or a computer on the home network: live values and the same buttons, also for a bridge box without a screen. No MQTT and no Home Assistant needed. See [Web app](https://docs-comfosense.verdet.me/user-guide/web-app/).
 
 **v2.1.0:** Updating is one press: the setup page of the device shows the installed and the latest version and updates it from the phone or computer, settings kept. The [install page](https://comfosense-touch.verdet.me/install/) can also update or repair a device over USB and keep its settings. Every device now has its own name on the network (`comfosense-bridge.local`, `comfosense-<code>.local`) and an optional name such as Living room, and each setup page lists the other devices with a link. See [Web log and OTA](https://docs-comfosense.verdet.me/user-guide/web-log-ota/).

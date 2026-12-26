@@ -1,6 +1,6 @@
 # Main Screen
 
-The top bar, the sensor data and the controls of the main screen. The mode button at the top left is described in [Auto and manual mode](auto-manual.md).
+The top bar, the sensor data and the controls of the main screen. The mode button at the top left is described in [Auto and manual mode](auto-manual.md). MANUAL with a small clock next to it means a temporary speed in auto mode: one press goes back to the schedule.
 
 ## Top bar
 The top bar of the main screen shows the time and date, the Wi-Fi icon and the filter warning. The Wi-Fi icon shows the signal strength: the dot and 1, 2 or 3 arcs are lit at -80, -70 and -60 dBm or better (checked every 5 seconds, with 3 dB of margin before it drops a step, so it does not flicker at a boundary). While Wi-Fi is not connected, the dot and the arcs are all dim.
