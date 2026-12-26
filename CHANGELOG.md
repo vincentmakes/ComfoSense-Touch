@@ -8,6 +8,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Sections named "in the README" in older entries are now in the documentation
 ([docs-comfosense.verdet.me](https://docs-comfosense.verdet.me)).
 
+## [2.3.1] - 2026-12-26
+
+### Changed
+- **The bridge asks the unit for more values every 10 minutes** (the first
+  time about 8 seconds after it starts): besides the values asked so far, the
+  current power consumption and avoided heating, the temperatures and
+  humidities and the energy totals. 28 values, one every 2 seconds. The unit
+  sends a value only when it changes, so after a restart a steady one stayed
+  empty for a long time: the supply air temperature, or "Consumption" and
+  "Specific power" on the PERFORMANCE page at a constant fan speed. They now
+  show within about a minute after the start. In Home Assistant these sensors
+  get a value about every 10 minutes.
+- **These requests wait while a command is being checked.** After a speed or
+  mode command the bridge asks the unit whether it took it. Until that is
+  settled (a few seconds) the 10-minute requests pause and then go on where
+  they stopped.
+
 ## [2.3.0] - 2026-12-25
 
 A bridge box can be disabled on its setup page and stays powered: it leaves
