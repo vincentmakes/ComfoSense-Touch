@@ -11,6 +11,7 @@
 
 #include <Arduino.h>
 #include "driver/twai.h"
+#include "driver/gpio.h"
 #include "../board_config.h"  // Centralized board detection and pin config
 
 // CAN_FRAME structure compatible with old esp32_can library
@@ -27,9 +28,9 @@ typedef struct {
 } CAN_FRAME;
 
 // The driver is installed and started by begin() only (bridge mode). Until
-// then (always in remote client mode) read(), sendFrame() and the health
+// then (always in remote client mode and on a disabled bridge) read(), sendFrame() and the health
 // check do nothing and return false: no call touches the TWAI driver or the
-// CAN pins.
+// CAN pins (except holdIdle(), which only parks the TX pin).
 class TWAIWrapper {
 private:
     bool initialized;
@@ -112,6 +113,20 @@ public:
         initialized = true;
         Serial.println("✅ TWAI Driver started successfully");
         return true;
+    }
+    
+    // Bridge disabled on the setup page, instead of begin(): the box is silent
+    // as if unplugged. Without the driver nothing is sent and nothing is
+    // acknowledged; TX is held high (recessive) so that the board's isolator
+    // and transceiver never see a floating or low TXD line, which could drive
+    // the bus. The level is set before the pin becomes an output: no low
+    // (dominant) pulse in between. RX is left alone, initialized stays false.
+    void holdIdle() {
+        gpio_num_t tx = getCAN_TX();
+        gpio_set_level(tx, 1);
+        pinMode((uint8_t)tx, OUTPUT);
+        digitalWrite((uint8_t)tx, HIGH);
+        Serial.printf("[TWAI] Driver not started, TX=GPIO%d held recessive\n", (int)tx);
     }
     
     // Set debugging mode (for compatibility - does nothing)

@@ -1004,6 +1004,55 @@ static void testFormJoinRestart() {
   CHECK(!r.ok && !r.answer_join && !r.answer_restart && !r.owe_restart);
 }
 
+static void testBridgeSwitch() {
+  DeviceConfig box = homeCfg();
+  box.dim_on = false;
+  const DeviceConfig marker = freshCfg();
+  DeviceConfig out;
+
+  TEST("bridgeSwitch(): box, \"0\" = disabled, \"1\" = enabled, nothing else changed");
+  out = marker;
+  CHECK(bridgeSwitch(false, box, "0", out));
+  CHECK(out.bridge_off);
+  DeviceConfig off = box;
+  off.bridge_off = true;
+  CHECK(memcmp(&out, &off, sizeof(out)) == 0);
+  CHECK(bridgeSwitch(false, off, "0", out) && out.bridge_off);   // again
+  CHECK(bridgeSwitch(false, off, "1", out) && !out.bridge_off);
+  CHECK(memcmp(&out, &box, sizeof(out)) == 0);
+  CHECK(bridgeSwitch(false, box, "1", out) && !out.bridge_off);
+
+  TEST("bridgeSwitch(): refused, out untouched");
+  const char* bad[] = { "", "2", "on", "00", "01", "1 ", " 0", "true", NULL };
+  for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+    out = marker;
+    CHECK(!bridgeSwitch(false, box, bad[i], out));
+    CHECK(memcmp(&out, &marker, sizeof(out)) == 0);
+  }
+  CHECK(!bridgeSwitch(true, box, "0", out));     // a display
+  DeviceConfig client = box;
+  client.client_mode = true;
+  CHECK(!bridgeSwitch(false, client, "0", out));
+  CHECK(!bridgeSwitch(true, client, "0", out));
+  CHECK(!bridgeSwitch(false, freshCfg(), "0", out));   // never set up
+  CHECK(!bridgeSwitch(false, freshCfg(), "1", out));
+  CHECK(memcmp(&out, &marker, sizeof(out)) == 0);
+
+  TEST("Save: never changes bridge_off, no restart because of it");
+  Form f = homeForm();
+  FormResult r = run(f, off, homeScreen(), false);
+  CHECK(r.ok && r.cfg.bridge_off && !r.restart && !r.join && !r.answer_restart && !r.owe_restart);
+  f.set("bridge_off", "0").set("on", "1");
+  r = run(f, off, homeScreen(), false);
+  CHECK(r.ok && r.cfg.bridge_off && !r.restart);
+  f.set("bridge_off", "1").set("on", "0");
+  r = run(f, box, homeScreen(), false);
+  CHECK(r.ok && !r.cfg.bridge_off && !r.restart);
+  f.set("mqtt_host", "my broker");
+  r = run(f, off, homeScreen(), false);
+  CHECK(!r.ok && r.cfg.bridge_off);
+}
+
 static void testOwedRestartDue() {
   TEST("owedRestartDue(): join OK -> 5 s after OK was first seen");
   CHECK(!owedRestartDue(JOIN_PHASE_OK, 0, true));
@@ -1092,6 +1141,7 @@ int main() {
   testFormName();
   testFormErrors();
   testFormJoinRestart();
+  testBridgeSwitch();
   testOwedRestartDue();
   testRedirect();
   printf("\n%d checks, %d failures\n", checks, failures);

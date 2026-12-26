@@ -39,6 +39,10 @@ static void ipText(IPAddress ip, char* buf, size_t size) {
   snprintf(buf, size, "%u.%u.%u.%u", ip[0], ip[1], ip[2], ip[3]);
 }
 
+// The web app shows and commands the unit: only on a running bridge. A remote
+// client and a disabled bridge have no such page (404).
+static bool servesApp() { return !clientMode() && !bridgeOff(); }
+
 Portal::Portal()
     : server_(nullptr), wifi_(nullptr), mqtt_(nullptr), time_(nullptr), screen_(nullptr),
       presence_(nullptr),
@@ -73,9 +77,9 @@ void Portal::setup(WebServer& server) {
   server.on("/api/join", HTTP_GET, [this]() { handleJoin(); });
   server.on("/api/restart", HTTP_POST, [this]() { handleRestart(); });
   server.on("/api/erase", HTTP_POST, [this]() { handleErase(); });
+  server.on("/api/bridge", HTTP_POST, [this]() { handleBridge(); });
   server.on("/api/devices", HTTP_GET, [this]() { handleDevices(); });
-  if (!clientMode()) {
-    // Web app: on the bridge only (a remote client answers 404)
+  if (servesApp()) {
     server.on("/app", HTTP_GET, [this]() { handleApp(); });
     server.on("/api/live", HTTP_GET, [this]() { handleAppLive(); });
     server.on("/api/app/press", HTTP_POST, [this]() { handleAppPress(); });
@@ -137,7 +141,7 @@ bool Portal::captiveRedirect() {
   ipText(server_->client().localIP(), addr, sizeof(addr));
   bool on_ap = ap[0] && strcmp(addr, ap) == 0;
   const char* target = portalRedirect(server_->uri().c_str(), host_ok, portal_open,
-                                      on_ap, server_->hasArg("log"), !clientMode());
+                                      on_ap, server_->hasArg("log"), servesApp());
   if (!target) return false;
   if (!addr[0]) return false;
   char url[48];
@@ -210,6 +214,7 @@ void Portal::handleState() {
    .field("id", deviceId())
    .key("c").beginObject()
      .field("name", c.dev_name)
+     .flag("bridge_off", c.bridge_off)
      .flag("wifi_on", c.wifi_on)
      .field("ssid", c.wifi_ssid)
      .flag("wifi_pass_set", c.wifi_pass[0] != '\0')
@@ -472,6 +477,31 @@ void Portal::handleErase() {
   if (!allow(true)) return;
   sendOk();
   restartSoon(true);
+}
+
+// Bridge box on / off (rules: bridgeSwitch()); read at boot, so it restarts
+void Portal::handleBridge() {
+  if (!allow(true)) return;
+  String on = server_->arg("on");
+  // Not sent, or with a NUL byte in it (would be cut short): missing
+  bool has_on = server_->hasArg("on") && on.length() == strlen(on.c_str());
+  DeviceConfig next;
+  if (!bridgeSwitch(hasDisplay(), config(), has_on ? on.c_str() : NULL, next)) {
+    JsonWriter w(json_buf, sizeof(json_buf));
+    w.beginObject().flag("ok", false).endObject();
+    sendJson(400, w);
+    return;
+  }
+  // Not configSave(): it takes the new value over even when the write failed
+  if (!configSaveBridgeOff(next.bridge_off)) {
+    JsonWriter w(json_buf, sizeof(json_buf));
+    w.beginObject().flag("ok", false).key("errors").beginArray().endArray().endObject();
+    sendJson(500, w);
+    return;
+  }
+  sendOk();
+  Serial.printf("Portal: bridge %s on the setup page\n", next.bridge_off ? "disabled" : "enabled");
+  restartSoon(false);
 }
 
 // The setup page's Devices card: this device and the others heard on MQTT

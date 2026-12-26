@@ -25,6 +25,7 @@ static const char* KEY_NTM_PERM = "ntm_perm";
 static const char* KEY_NTM_WAKE = "ntm_wake_s";
 static const char* KEY_DIM_ON = "dim_on";
 static const char* KEY_DEV_NAME = "dev_name";    // optional name of the device (setup page)
+static const char* KEY_BRIDGE_OFF = "br_off";    // bridge box disabled (setup page)
 
 // Not in ALL_KEYS: kept by configErase() (the password printed or noted
 // for the device stays the same)
@@ -34,13 +35,17 @@ static const char* const ALL_KEYS[] = {
   KEY_CFG_OK, KEY_WIFI_ON, KEY_WIFI_SSID, KEY_WIFI_PASS, KEY_MODE, KEY_MQTT_ON,
   KEY_MQTT_HOST, KEY_MQTT_PORT, KEY_MQTT_USER, KEY_MQTT_PASS, KEY_MQTT_PREFIX,
   KEY_TZ, KEY_FILTER_DAYS, KEY_NTM_PERM, KEY_NTM_WAKE, KEY_DIM_ON, KEY_DEV_NAME,
+  KEY_BRIDGE_OFF,
 };
 
 static DeviceConfig g_config;
 static bool g_has_display = false;
 static bool g_cfg_ok_stored = false;
+static bool g_bridge_off = false;   // as read at boot, see bridgeOff()
 
 const DeviceConfig& config() { return g_config; }
+
+bool bridgeOff() { return g_bridge_off; }
 
 static void buildDefaults(DeviceConfig& c) {
   ConfigDefaults d;
@@ -144,6 +149,7 @@ void configLoad(bool has_display) {
     if (readUShort(prefs, KEY_NTM_WAKE, c.ntm_wake_s)) stored++;
     if (readBool(prefs, KEY_DIM_ON, c.dim_on)) stored++;
     if (readString(prefs, KEY_DEV_NAME, c.dev_name, sizeof(c.dev_name))) stored++;
+    if (readBool(prefs, KEY_BRIDGE_OFF, c.bridge_off)) stored++;
     prefs.end();
   } else {
     Serial.println("[CFG] Could not open NVS - using the build's settings");
@@ -151,6 +157,7 @@ void configLoad(bool has_display) {
 
   configSanitize(c, has_display);
   g_config = c;
+  g_bridge_off = c.bridge_off;
   logReplaced("MQTT_HOST", host_stored, built.mqtt_host, c.mqtt_host);
   logReplaced("MQTT_PREFIX", prefix_stored, built.mqtt_prefix, c.mqtt_prefix);
   logReplaced("TIMEZONE", tz_stored, built.tz, c.tz);
@@ -159,7 +166,7 @@ void configLoad(bool has_display) {
   const char* defaults_from = BUILD_HAS_SECRETS_H ? "secrets.h" : "built-in defaults";
   Serial.printf("[CFG] %s, Wi-Fi %s \"%s\" (password %s), MQTT %s %s:%u (user %s, password %s), "
                 "prefix %s, from %s + %d saved values%s\n",
-                c.client_mode ? "remote client" : "bridge",
+                c.client_mode ? "remote client" : c.bridge_off ? "bridge (disabled)" : "bridge",
                 c.wifi_on ? "on" : "off", c.wifi_ssid, c.wifi_pass[0] ? "set" : "not set",
                 c.mqtt_on ? "on" : "off", c.mqtt_host[0] ? c.mqtt_host : "(none)",
                 (unsigned)c.mqtt_port, c.mqtt_user[0] ? "set" : "not set",
@@ -218,6 +225,7 @@ bool configSave(const DeviceConfig& cfg) {
   ok &= saveUShort(prefs, KEY_NTM_WAKE, c.ntm_wake_s, o.ntm_wake_s);
   ok &= saveBool(prefs, KEY_DIM_ON, c.dim_on, o.dim_on);
   ok &= saveString(prefs, KEY_DEV_NAME, c.dev_name, o.dev_name);
+  ok &= saveBool(prefs, KEY_BRIDGE_OFF, c.bridge_off, o.bridge_off);
   // Last: a save cut short by a failed write leaves the device unconfigured
   if (ok && !g_cfg_ok_stored) {
     ok = prefs.putBool(KEY_CFG_OK, true) == 1;
@@ -227,6 +235,19 @@ bool configSave(const DeviceConfig& cfg) {
 
   g_config = c;
   Serial.printf("[CFG] Settings %s\n", ok ? "saved" : "NOT saved (NVS write failed)");
+  return ok;
+}
+
+bool configSaveBridgeOff(bool off) {
+  Preferences prefs;
+  if (!prefs.begin(PREFS_NAMESPACE, false)) {
+    Serial.println("[CFG] Could not open NVS - bridge switch not saved");
+    return false;
+  }
+  bool ok = prefs.putBool(KEY_BRIDGE_OFF, off) == 1;
+  prefs.end();
+  if (ok) g_config.bridge_off = off;
+  Serial.printf("[CFG] Bridge switch %s\n", ok ? "saved" : "NOT saved (NVS write failed)");
   return ok;
 }
 

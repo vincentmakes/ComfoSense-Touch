@@ -80,6 +80,26 @@ jobs:
         run: bash scripts/ci/repo_checks.sh
       - name: Release files script (factory image checks)
         run: python3 scripts/release/test_make_factory.py
+      - name: Version and changelog check of pull requests (tests)
+        run: bash scripts/ci/test_version_check.sh
+
+  version-changelog:
+    name: Version and changelog entry (pull requests that change the firmware)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The merge commit of the pull request and its two parents:
+          # HEAD^1 is the base branch, HEAD^2 the pull request.
+          fetch-depth: 2
+      - name: Firmware changed, so CHANGELOG.md has an entry and the version is not a released one
+        run: |
+          if ! git rev-parse -q --verify 'HEAD^2' >/dev/null; then
+            echo "::error::Expected the merge commit of the pull request (HEAD has one parent)."
+            exit 1
+          fi
+          bash scripts/ci/version_check.sh 'HEAD^1' HEAD
 
   docs:
     name: Documentation site (mkdocs build --strict)

@@ -357,6 +357,155 @@ test("erase dialog: confirm, device comes back unconfigured", async () => {
   ok(!(await visible(page, "#wifi-pass-saved")), "no stored password");
 });
 
+// The bridge box that was set up, disabled and enabled again
+const BOX = { set_up: true };
+const chips = (page) => page.$$eval("#chips .chip", (l) => l.map((e) => e.textContent));
+const bridgePosts = async () => (await deviceLog()).requests.filter((r) => r.path === "/api/bridge");
+async function bridgeShown(page, off, lang) {
+  const k = off ? "bridge_on" : "bridge_off", c = await chips(page), note = await visible(page, "#bridge-note");
+  ok(await visible(page, "#bridge"), "button shown");
+  eq(await page.textContent("#bridge"), tx(k, lang), "button text");
+  eq(await page.getAttribute("#bridge", "class") || "", off ? "primary" : "", "button style");
+  eq(note, off, "note");
+  if (off) eq(await page.textContent("#bridge-note"), tx("bridge_off_note", lang), "note text");
+  eq(c.includes(tx("chip_bridge_off", lang)), off, "chip Bridge disabled");
+  eq(c.includes(tx("chip_mqtt_ok", lang)), !off, "chip MQTT connected");
+  ok(!c.includes(tx("chip_mqtt_no", lang)), "no chip MQTT not connected");
+  eq(await visible(page, "#app-link"), !off, "Web app link");
+}
+
+test("bridge box: disable the bridge, then enable it", async () => {
+  const page = await open("box", { opts: BOX });
+  await bridgeShown(page, false, "en");
+  eq(await page.textContent("#bridge"), "Disable the bridge", "English text");
+  await page.click("#bridge");
+  eq(await page.textContent("#dlg-t"), "Disable the bridge?", "title");
+  eq(await page.textContent("#dlg-b"), tx("bridge_off_body", "en"), "body");
+  eq(await page.textContent("#dlg-yes"), tx("bridge_off", "en"), "yes button");
+  await page.click("#dlg-no");
+  ok(!(await visible(page, "#dlg")), "dialog closed");
+  eq((await bridgePosts()).length, 0, "Cancel sends nothing");
+  for (const off of [true, false]) {
+    await page.click("#bridge");
+    if (!off) { eq(await page.textContent("#dlg-t"), "Enable the bridge?", "title"); eq(await page.textContent("#dlg-b"), "The device restarts.", "body"); }
+    await page.click("#dlg-yes");
+    await waitMsg(page, tx("msg_restart", "en"), 3000);
+    for (const id of ["#save", "#bridge", "#restart", "#erase"]) ok(await page.isDisabled(id), id + " locked while it restarts");
+    const sent = await bridgePosts();
+    eq(sent.length, off ? 1 : 2, "sent once");
+    eq(sent[sent.length - 1].body, off ? "on=0" : "on=1", "body sent");
+    eq(sent[sent.length - 1].headers["x-requested-with"], "ComfoSense", "POST header");
+    await page.waitForEvent("load", { timeout: 20000 });
+    await ready(page);
+    eq((await deviceLog()).restarts, off ? 1 : 2, "the device restarted");
+    await bridgeShown(page, off, "en");
+  }
+});
+
+test("bridge box: refused or no answer, the button is usable again", async () => {
+  const page = await open("box", { opts: BOX });
+  await page.route("**/api/bridge", (r) => r.fulfill({ status: 400, contentType: "application/json", body: '{"ok":false}' }), { times: 1 });
+  await page.click("#bridge"); await page.click("#dlg-yes");
+  await waitMsg(page, tx("msg_no_answer", "en"), 3000);
+  ok(!(await page.isDisabled("#bridge")), "usable after a refusal");
+  await page.evaluate(() => setMsg("", null, false));
+  await setDown("drop");
+  await page.click("#bridge"); await page.click("#dlg-yes");
+  await waitMsg(page, tx("msg_no_answer", "en"), 3000);
+  ok(!(await page.isDisabled("#bridge")), "usable after no answer");
+  await bridgeShown(page, false, "en");
+});
+
+test("bridge box: the setting cannot be written, the old choice stays", async () => {
+  for (const off of [false, true]) {
+    const page = await open("box", { opts: Object.assign({ bridge_fail: true, bridge_off: off }, BOX) });
+    await page.click("#bridge"); await page.click("#dlg-yes");
+    await waitMsg(page, tx("msg_no_answer", "en"), 3000);
+    eq((await bridgePosts()).length, 1, "sent once");
+    ok(!(await page.isDisabled("#bridge")), "usable after the failure");
+    await bridgeShown(page, off, "en");
+    await page.reload(); await ready(page);
+    await bridgeShown(page, off, "en");
+    eq((await deviceLog()).restarts, 0, "no restart");
+    if (!off) await closePage();
+  }
+});
+
+test("bridge box: button and chip follow the page language", async () => {
+  const page = await open("box", { opts: Object.assign({ bridge_off: true, others: OTHERS }, BOX) });
+  await bridgeShown(page, true, "en");
+  for (const lang of ["de", "fr", "it", "nl", "es", "en"]) {
+    await page.selectOption("#ui-lang", String(LANGS.indexOf(lang)));
+    await bridgeShown(page, true, lang);
+  }
+  ok(!(await visible(page, "#sec-devs")), "no other devices listed");
+  // A save on the disabled box changes the name, not the switch
+  await page.fill("#name", "Attic");
+  await page.click("#save");
+  await waitMsg(page, tx("msg_saved", "en"), 3000);
+  const st = (await deviceLog()).stored;
+  eq(st.name, "Attic", "name stored"); eq(st.bridge_off, true, "still disabled");
+  await closePage();
+  const p2 = await open("box", { opts: BOX });
+  await p2.selectOption("#ui-lang", "1");
+  await bridgeShown(p2, false, "de");
+});
+
+test("bridge button: only on a bridge box that was set up", async () => {
+  for (const name of ["home", "first", "client", "box"]) {   // box: at its first start
+    const page = await open(name);
+    ok(!(await visible(page, "#bridge")), name + ": no button");
+    ok(!(await visible(page, "#bridge-note")), name + ": no note");
+    if (name !== "box") await closePage();
+  }
+});
+
+test("web log page of a bridge box: enabled, disabled", async () => {
+  for (const off of [false, true]) {
+    const page = await open("box", { opts: Object.assign({ bridge_off: off }, BOX) });
+    await page.goto(BASE + "/?log=1");
+    await waitText(page, "#who", (off ? "Bridge (disabled)" : "Bridge") + " \u00b7 comfosense-bridge.local");
+    eq(await visible(page, "#app"), !off, "Web app link");
+    if (!off) await closePage();
+  }
+});
+
+test("mock contract: /api/bridge follows the device's rules", async () => {
+  const post = async (body, headers) => { const r = await fetch(BASE + "/api/bridge", { method: "POST", body,
+    headers: Object.assign({ "X-Requested-With": "ComfoSense", "Content-Type": "application/x-www-form-urlencoded" }, headers) }); return r.status; };
+  const get = async (p) => { const r = await fetch(BASE + p); await r.arrayBuffer(); return r.status; };
+  for (const [name, opts] of [["home"], ["client"], ["first"], ["box"]]) { await setScenario(name, opts); eq(await post("on=0"), 400, name + ": refused"); }
+  await setScenario("box", Object.assign({ others: OTHERS }, BOX));
+  for (const body of ["", "on=", "on=2", "on=true", "off=1"]) eq(await post(body), 400, `"${body}" refused`);
+  eq(await post("on=0", { "X-Requested-With": "x" }), 403, "without the header");
+  eq((await deviceLog()).stored.bridge_off, false, "nothing changed");
+  eq(await get("/app"), 200, "/app while enabled");
+  await setScenario("box", Object.assign({ others: OTHERS, bridge_off: true }, BOX));
+  for (const p of ["/app", "/api/live"]) eq(await get(p), 404, p + " while disabled");
+  const press = await fetch(BASE + "/api/app/press", { method: "POST", body: "b=plus", headers: { "X-Requested-With": "ComfoSense", "Content-Type": "application/x-www-form-urlencoded" } });
+  eq(press.status, 404, "press while disabled");
+  const s = await device("/api/state");
+  eq(s.c.bridge_off, true, "bridge_off in the state"); eq(s.mqtt_ok, false, "no MQTT");
+  eq((await device("/api/devices")).others.length, 0, "no others");
+});
+
+// The header at the window's width: nothing sticks out, is cut or lies on something else
+const headerProblems = (page) => page.evaluate(() => {
+  const out = [], h = document.querySelector("header"), box = h.getBoundingClientRect(), name = (e) => e.id || e.tagName;
+  if (document.documentElement.scrollWidth > window.innerWidth) out.push("wider than the window");
+  const shown = [...h.querySelectorAll("*")].filter((e) => !e.closest("svg") && e.getBoundingClientRect().width);
+  for (const e of shown) {
+    const r = e.getBoundingClientRect();
+    if (r.left < box.left - 0.5 || r.right > box.right + 0.5 || r.top < box.top - 0.5 || r.bottom > box.bottom + 0.5) out.push("sticks out: " + name(e));
+    if (e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== "inline") out.push("cut: " + name(e));
+  }
+  const parts = shown.filter((e) => e.matches("h1, select, nav a")).map((e) => [name(e), e.getBoundingClientRect()]);
+  parts.forEach(([a, p], i) => parts.slice(i + 1).forEach(([b, q]) => {
+    if (p.left < q.right - 0.5 && q.left < p.right - 0.5 && p.top < q.bottom - 0.5 && q.top < p.bottom - 0.5) out.push(a + " over " + b);
+  }));
+  return out;
+});
+
 test("six languages: every text there, never wider than 320 px", async () => {
   const states = [
     ["home", null], ["first", null], ["box", null],
@@ -364,10 +513,13 @@ test("six languages: every text there, never wider than 320 px", async () => {
     ["home", async (p) => { await p.click("label[for=mode_client]"); }],
     ["first", async (p) => { await p.fill("#mqtt_prefix", "a b"); await p.fill("#mqtt_port", ""); await p.click("#save"); }],
     ["home", async (p) => { await p.click("#erase"); }],
+    ["box", null, { set_up: true }],
+    ["box", null, { set_up: true, bridge_off: true }],
+    ["box", async (p) => { await p.click("#bridge"); }, { set_up: true }],
   ];
   for (const lang of LANGS) {
-    for (const [sc, act] of states) {
-      const page = await open(sc, { viewport: { width: 320, height: 640 } });
+    for (const [sc, act, opts] of states) {
+      const page = await open(sc, { viewport: { width: 320, height: 640 }, opts });
       await page.selectOption("#ui-lang", String(LANGS.indexOf(lang)));
       if (act) await act(page);
       eq(await page.getAttribute("html", "lang"), lang, "html lang");
@@ -376,6 +528,7 @@ test("six languages: every text there, never wider than 320 px", async () => {
       const bad = await page.evaluate(([keys, want]) => {
         const out = [];
         for (const e of document.querySelectorAll("[data-t]")) if (!e.textContent.trim() || e.textContent !== want[e.dataset.t]) out.push("empty or wrong: " + e.dataset.t);
+        for (const e of document.querySelectorAll("[data-ta]")) for (const a of ["aria-label", "title"]) if (!e.getAttribute(a) || e.getAttribute(a) !== want[e.dataset.ta]) out.push(a + " empty or wrong: " + e.dataset.ta);
         const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
         for (let n; (n = walk.nextNode());) if (keys.includes(n.textContent.trim())) out.push("raw key: " + n.textContent.trim());
         for (const o of document.querySelectorAll("option")) if (!o.textContent.trim() || keys.includes(o.textContent.trim())) out.push("option: " + o.value);
@@ -393,6 +546,8 @@ test("six languages: every text there, never wider than 320 px", async () => {
         return out;
       }, [rawKeys, want]);
       ok(bad.length === 0, `${lang} / ${sc}${act ? " (changed)" : ""}: ${bad.join("; ")}`);
+      const cut = await headerProblems(page);
+      ok(cut.length === 0, `${lang} / ${sc}, header: ${cut.join("; ")}`);
       eq(await page.textContent("#save"), tx("save", lang), `${lang}: Save text`);
       await closePage();
     }
@@ -549,7 +704,7 @@ test("links to the web app: on a bridge only (setup page, web log page)", async 
     const page = await open(name);
     eq(await visible(page, "#app-link"), shown, name + ": setup page");
     if (shown) {
-      eq(await page.textContent("#app-link"), "Web app", name + ": text");
+      eq(await page.getAttribute("#app-link", "aria-label"), "Web app", name + ": name");
       await page.click("#app-link"); await page.waitForSelector("#stage");
       eq(new URL(page.url()).pathname, "/app", name + ": same tab, path /app");
     }
@@ -557,11 +712,63 @@ test("links to the web app: on a bridge only (setup page, web log page)", async 
     await page.waitForFunction(() => document.getElementById("who").textContent !== "");
     eq(await visible(page, "#app"), shown, name + ": web log page");
     if (shown) {
-      eq(await page.textContent("#app"), "Web app", name + ": text on the web log page");
+      eq(await page.getAttribute("#app", "aria-label"), "Web app", name + ": name on the web log page");
       await page.click("#app"); await page.waitForSelector("#stage");
       eq(new URL(page.url()).pathname, "/app", name + ": web log page's link");
     }
     if (name !== "client") await closePage();
+  }
+});
+
+test("icon links to the other pages: in the header, named, large enough, free (setup page, web log page)", async () => {
+  // [scenario, options, a running bridge: only that one has the web app]
+  const cases = [["home", {}, true], ["box", BOX, true], ["first", {}, true], ["client", {}, false], ["box", Object.assign({ bridge_off: true }, BOX), false]];
+  for (const width of [320, 390, 1100]) {
+    for (const [sc, opts, app] of cases) {
+      const page = await open(sc, { viewport: { width, height: 800 }, opts });
+      await page.selectOption("#ui-lang", "0");
+      for (const log of [false, true]) {
+        if (log) { await page.goto(BASE + "/?log=1"); await page.waitForFunction(() => document.getElementById("who").textContent !== ""); }
+        const at = `${sc}${opts.bridge_off ? " (disabled)" : ""}, ${width} px, ${log ? "web log page" : "setup page"}: `;
+        const other = log ? ["/setup", "Settings (setup page)"] : ["/?log=1", tx("log_link", "en")];
+        const want = (app ? [["/app", "Web app"]] : []).concat([other]);
+        eq(await page.locator("nav").count(), 1, at + "one group of links");
+        const got = await page.evaluate(() => {
+          const nav = document.querySelector("header nav");
+          const links = [...nav.querySelectorAll("a")].filter((a) => a.getBoundingClientRect().width);
+          const n = nav.getBoundingClientRect(), h = document.querySelector("header").getBoundingClientRect();
+          const panel = document.createElement("i"); panel.style.color = "var(--panel)"; document.body.append(panel);
+          const PANEL = getComputedStyle(panel).color; panel.remove();
+          return { bg: getComputedStyle(nav).backgroundColor, w: n.width, h: n.height,
+            fromRight: Math.round(h.right - n.right), cards: document.querySelectorAll("section a[href='/app'], section a[href='/setup'], section a[href='/?log=1']").length,
+            links: links.map((a) => {
+              const r = a.getBoundingClientRect(), hit = [[0.5, 0.5], [0.2, 0.5], [0.8, 0.5], [0.5, 0.1], [0.5, 0.9]]
+                .every(([x, y]) => a.contains(document.elementFromPoint(r.left + r.width * x, r.top + r.height * y)));
+              const s = a.querySelector("svg").getBoundingClientRect(), cs = getComputedStyle(a), rad = cs.borderTopLeftRadius;
+              const px = a.getAttribute("href") === "/app" ? 24 : 28;   // the project's icon has thicker lines
+              return { href: a.getAttribute("href"), name: a.getAttribute("aria-label"), title: a.title, text: a.textContent.trim(), svgs: a.querySelectorAll("svg").length,
+                w: r.width, h: r.height, x: r.left, hit, px, iw: s.width, ih: s.height,
+                round: cs.borderRadius === rad && parseFloat(rad) >= (rad.endsWith("%") ? 50 : r.width / 2), panel: cs.backgroundColor === PANEL,
+                mid: Math.abs(s.left + s.width / 2 - r.left - r.width / 2) < 1 && Math.abs(s.top + s.height / 2 - r.top - r.height / 2) < 1 };
+            }) };
+        });
+        eq(JSON.stringify(got.links.map((l) => [l.href, l.name])), JSON.stringify(want), at + "links and names in their order");
+        got.links.forEach((l, i) => {
+          eq(l.title, l.name, at + "title"); eq(l.text, "", at + "no text"); eq(l.svgs, 1, at + "one drawing");
+          eq(`${l.w} x ${l.h}`, "44 x 44", `${at}${l.name}: size`);
+          ok(l.round, `${at}${l.name}: a circle`); ok(l.panel, `${at}${l.name}: its own background`);
+          ok(l.hit, `${at}${l.name}: something lies over it`); eq(`${l.iw} x ${l.ih}`, `${l.px} x ${l.px}`, `${at}${l.name}: icon size`); ok(l.mid, `${at}${l.name}: icon in the middle`);
+          if (i) eq(l.x - got.links[i - 1].x, 44 + 8, at + "left to right, 8 px apart");
+        });
+        eq(got.bg, "rgba(0, 0, 0, 0)", at + "no shared background"); eq(got.w, 52 * want.length - 8, at + "as wide as its buttons"); eq(got.h, 44, at + "height of the group");
+        eq(got.fromRight, 8, at + "at the right of the header"); eq(got.cards, 0, at + "no such link in a card");
+        const bad = await headerProblems(page);
+        ok(bad.length === 0, at + bad.join("; "));
+      }
+      // The gear leads back
+      await page.click("header a[href='/setup']"); await ready(page);
+      await closePage();
+    }
   }
 });
 
@@ -599,7 +806,7 @@ test("web log page: log, device line, look of the setup page", async () => {
       markup: l.children.length, credit: document.querySelector(".credit").textContent };
   });
   for (const k of ["bg", "font", "card", "radius", "btn", "btnRadius"]) eq(log[k], setup[k], "same " + k + " as the setup page");
-  eq(log.logBg, "rgb(0, 0, 0)", "log on black"); eq(log.logColor, "rgb(0, 255, 0)", "log in green");
+  eq(log.logBg, "rgb(0, 0, 0)", "log on black"); eq(log.logColor, "rgb(0, 199, 255)", "log in cyan");
   eq(log.h, 400, "log 400 px high");
   ok(log.w >= log.page - 60, "log across the page (" + log.w + " of " + log.page + " px)");
   eq(log.wide, log.page, "no sideways scroll");
@@ -1114,7 +1321,7 @@ test("device name: saved, too long refused, kept after an update run", async () 
   await page.selectOption("#ui-lang", "0");
   eq(await page.textContent("label[for=name]"), tx("dev_name", "en"), "label");
   eq(await page.textContent("#name-hint"), tx("name_hint", "en"), "hint");
-  ok(await page.evaluate(() => { const s = document.getElementById("sec-device"); return s.querySelector("h2").nextElementSibling.getAttribute("for") === "name"; }), "first thing of the Device section");
+  ok(await page.evaluate(() => { const s = document.getElementById("sec-device"); return s.querySelector("h2 ~ :not([hidden])").getAttribute("for") === "name"; }), "first thing of the Device section");
   // Too long in bytes (13 accented letters = 26 bytes): marked, nothing sent
   await page.fill("#name", "é".repeat(13));
   await page.click("#save");
