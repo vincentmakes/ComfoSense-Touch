@@ -27,7 +27,10 @@
 // lists: [{id, name, role, rev, fw, ip, host}], default none, shown while mqtt_ok),
 // dev_name (the stored device name), mode ("client": a remote client; scenario
 // client = home as a remote client), live (as POST /__test/live, from the start),
-// press_ms (delay before the answer of a press).
+// press_ms (delay before the answer of a press), set_up (true: a bridge box that was
+// set up, on the home network; without it the scenario box is at its first start),
+// bridge_off (true: the bridge box is disabled: no MQTT, no web app),
+// bridge_fail (true: POST /api/bridge cannot write the setting: 500, nothing changed).
 // A join fails when the Wi-Fi password starts with "wrong".
 import http from "node:http";
 import fs from "node:fs";
@@ -145,7 +148,7 @@ function defaults(screen) {
     wifi_on: true, ssid: "", wifi_pass: "", mode: "bridge", mqtt_on: true, mqtt_host: "", mqtt_port: 1883,
     mqtt_user: "", mqtt_pass: "", mqtt_prefix: "comfoair", tz: "CET-1CEST,M3.5.0,M10.5.0/3", lang: "en",
     dim_on: screen, brightness: 60, night_on: false, night_start: 1320, night_end: 360, night_always: false,
-    wake_s: 30, filter_days: 21, name: "",
+    wake_s: 30, filter_days: 21, name: "", bridge_off: false,
   };
 }
 
@@ -168,6 +171,11 @@ function scenario(name, opts) {
     if (opts && opts.prefix) s.c.mqtt_prefix = opts.prefix;
     if (opts && opts.state) Object.assign(s, opts.state);
   }
+  if (name === "box" && opts && opts.set_up) {
+    Object.assign(s, { configured: true, ap: false, wifi_joined: true, ip: "192.168.1.42", rssi: -55, mqtt_ok: true, time: "net" }, opts.state);
+    Object.assign(s.c, { ssid: "MyHome", wifi_pass: "home-secret-1", mqtt_host: "192.168.1.10", mqtt_user: "ha", mqtt_pass: "mqtt-secret-1" });
+  }
+  if (opts && opts.bridge_off) s.c.bridge_off = true;
   if (opts && opts.live) changeLive(s, opts.live);
   if (opts && typeof opts.dev_name === "string") s.c.name = opts.dev_name;   // the stored device name
   if (opts && opts.mode) s.c.mode = opts.mode;
@@ -297,6 +305,8 @@ function uploadedFile(raw, type) {
   return null;
 }
 
+// MQTT is not running on a disabled bridge
+const mqttOk = (s) => s.mqtt_ok && !s.c.bridge_off;
 // mDNS name: fixed at boot (a mode change restarts)
 const hostOf = (s) => (s.c.mode === "client" ? `comfosense-${s.id}.local` : "comfosense-bridge.local");
 function selfDevice(s) {
@@ -310,7 +320,7 @@ function publicState(s) {
   delete c.wifi_pass; delete c.mqtt_pass;
   for (const k of ["night_start", "night_end", "brightness", "wake_s", "filter_days", "mqtt_port"]) c[k] = Number(c[k]);
   return { fw: s.fw, screen: s.screen, rev: s.rev, configured: s.configured, ap: s.ap, wifi_joined: s.wifi_joined,
-           ip: s.wifi_joined ? s.ip : "", rssi: s.wifi_joined ? s.rssi : 0, mqtt_ok: s.mqtt_ok, time: s.time,
+           ip: s.wifi_joined ? s.ip : "", rssi: s.wifi_joined ? s.rssi : 0, mqtt_ok: mqttOk(s), time: s.time,
            host: hostOf(s), id: s.id, c };
 }
 
@@ -328,10 +338,12 @@ export function startMock({ port = 0, name = "first", opts = {}, quiet = true } 
     res.writeHead(code, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "Content-Length": b.length });
     res.end(b);
   };
-  const restartSoon = () => { setTimeout(() => { s.downUntil = Date.now() + s.opts.restart_ms; s.restarts++; }, 1500); };
+  // The device that was asked restarts, not the one a next test started meanwhile
+  const restartIn = (ms) => { const d = s; setTimeout(() => { d.downUntil = Date.now() + d.opts.restart_ms; d.restarts++; }, ms); };
+  const restartSoon = () => restartIn(1500);
   // A restart owed by a save waits for its join test: 5 s after OK, at once
   // after a failure while the setup Wi-Fi is closed (owedRestartDue())
-  const owedRestart = (ms) => { s.owed = false; setTimeout(() => { s.downUntil = Date.now() + s.opts.restart_ms; s.restarts++; }, ms); };
+  const owedRestart = (ms) => { s.owed = false; restartIn(ms); };
   const joinState = () => {
     const j = s.join;
     if (!j) return { state: "idle", ip: "" };
@@ -375,10 +387,10 @@ export function startMock({ port = 0, name = "first", opts = {}, quiet = true } 
       if (down === "drop") return req.socket.destroy();
       if (down === "hang") { hanging.add(req.socket); req.socket.on("close", () => hanging.delete(req.socket)); return; }
 
-      // Host rule of the device (portalHostAllowed()), checked here for /update and the app's routes only:
+      // Host rule of the device (portalHostAllowed()), checked here for /update, /api/bridge and the app's routes only:
       // its station address, its setup Wi-Fi address, its own mDNS name, comfoesp32.local, with or
       // without :80; for the stand-in also the address it listens on
-      if (["/update", "/api/live", "/api/app/press"].includes(p) && ![`127.0.0.1:${port0()}`, ...[s.ip, "192.168.4.1", "comfoesp32.local", hostOf(s)].filter(Boolean).flatMap((h) => [h, h + ":80"])]
+      if (["/update", "/api/bridge", "/api/live", "/api/app/press"].includes(p) && ![`127.0.0.1:${port0()}`, ...[s.ip, "192.168.4.1", "comfoesp32.local", hostOf(s)].filter(Boolean).flatMap((h) => [h, h + ":80"])]
             .includes(req.headers.host || "")) {
         res.writeHead(403, { "Content-Type": "text/plain" }); return res.end("Forbidden");
       }
@@ -410,8 +422,8 @@ export function startMock({ port = 0, name = "first", opts = {}, quiet = true } 
         restartSoon();
         res.writeHead(200, { "Content-Type": "text/plain" }); return res.end("Restarting...");
       }
-      // The web app: a bridge only, a remote client has none of it (404 below)
-      if (s.c.mode !== "client") {
+      // The web app: a running bridge only, a remote client and a disabled bridge have none of it (404 below)
+      if (s.c.mode !== "client" && !s.c.bridge_off) {
         if (req.method === "GET" && p === "/app") {
           res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Content-Encoding": "gzip", "Cache-Control": "no-store", "Content-Length": app.gz.length });
           return res.end(app.gz);
@@ -430,7 +442,7 @@ export function startMock({ port = 0, name = "first", opts = {}, quiet = true } 
       }
       if (req.method === "GET" && p === "/api/state") return send(res, 200, publicState(s));
       // The others only while MQTT is connected (the device's rule)
-      if (req.method === "GET" && p === "/api/devices") return send(res, 200, { self: selfDevice(s), others: s.mqtt_ok ? (s.opts.others || []) : [] });
+      if (req.method === "GET" && p === "/api/devices") return send(res, 200, { self: selfDevice(s), others: mqttOk(s) ? (s.opts.others || []) : [] });
       if (p === "/api/scan" && req.method === "POST") {
         // No scan during a join test (the device refuses it: empty list)
         const joining = s.join && Date.now() < s.join.until;
@@ -474,8 +486,16 @@ export function startMock({ port = 0, name = "first", opts = {}, quiet = true } 
         return answer(s.opts.update === "fail" ? "FAIL" : "OK");
       }
       if (p === "/api/restart" && req.method === "POST") { restartSoon(); return send(res, 200, { ok: true }); }
+      // Bridge box on / off: the rule of bridgeSwitch() (src/portal/portal_logic.h)
+      if (p === "/api/bridge" && req.method === "POST") {
+        const on = new URLSearchParams(/^application\/x-www-form-urlencoded/.test(req.headers["content-type"] || "") ? body : "").get("on");
+        if (s.screen || !s.configured || s.c.mode !== "bridge" || (on !== "0" && on !== "1")) return send(res, 400, { ok: false });
+        if (s.opts.bridge_fail) return send(res, 500, { ok: false, errors: [] });
+        s.c.bridge_off = on === "0"; restartSoon();
+        return send(res, 200, { ok: true });
+      }
       if (p === "/api/erase" && req.method === "POST") {
-        const opts0 = s.opts, n = s.screen ? "first" : "box", erased = s.erased + 1;
+        const { set_up, bridge_off, ...opts0 } = s.opts, n = s.screen ? "first" : "box", erased = s.erased + 1;
         s = scenario(n, opts0); s.erased = erased; restartSoon();
         return send(res, 200, { ok: true });
       }

@@ -29,6 +29,7 @@ struct DeviceConfig {
   uint16_t ntm_wake_s;
   bool dim_on;
   char dev_name[25];        // optional name of this device ("" = none), UTF-8, at most 24 bytes
+  bool bridge_off;          // bridge box only: disabled on the setup page, no CAN and no MQTT
 };
 
 // Compile-time values handed to configFromDefaults()
@@ -226,6 +227,9 @@ inline void configSanitize(DeviceConfig& c, bool has_display) {
     c.wifi_on = true;
     c.mqtt_on = true;
   }
+
+  // Only a box without a screen can be disabled (POST /api/bridge)
+  if (has_display || c.client_mode) c.bridge_off = false;
 }
 
 // Fills c from compile-time values. Not sanitized: configLoad() does that
@@ -260,7 +264,8 @@ inline bool configNeedsRestart(const DeviceConfig& old_cfg, const DeviceConfig& 
          strcmp(old_cfg.mqtt_user, now.mqtt_user) != 0 ||
          strcmp(old_cfg.mqtt_pass, now.mqtt_pass) != 0 ||
          strcmp(old_cfg.mqtt_prefix, now.mqtt_prefix) != 0 ||
-         old_cfg.dim_on != now.dim_on;
+         old_cfg.dim_on != now.dim_on ||
+         old_cfg.bridge_off != now.bridge_off;
 }
 
 } // namespace comfoair
