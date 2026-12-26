@@ -5,7 +5,9 @@ pieces drawn by js/sim.js = the frame the firmware renders, pixel for pixel.
 Usage: python3 tools/check_sim_pixels.py [--lvgl DIR] [--work DIR] [--jobs N]
 
 For the states of render_sim.proof_states() (every speed x mode x profile x
-language, boost timers, the open list, every pressed piece in several states,
+language, MANUAL with the clock of a temporary speed in every language with and
+without a boost, with the mode button pressed and with the list open; boost
+timers, the open list, every pressed piece in several states,
 the settings page at several brightness values, switch positions and night
 windows; the NETWORK page in every language with Wi-Fi on / off x the portal
 closed or open at every minute value (10 .. 1), with and without the message
@@ -85,7 +87,7 @@ window.runCheck = async (states) => {
   for (const st of states) {
     sim.reset();
     const s = sim.state;
-    s.speed = st.speed; s.mode = st.mode; s.profile = st.profile; s.listOpen = st.list;
+    s.speed = st.speed; s.mode = st.mode; s.temp = st.temp; s.profile = st.profile; s.listOpen = st.list;
     s.boost = st.boost === null ? null : { until: NOW + st.boost * 60000, prev: 2 };
     s.brightness = st.bri;
     s.night.on = st.on; s.night.start = st.start; s.night.end = st.end;

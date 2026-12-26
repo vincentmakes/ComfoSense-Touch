@@ -38,6 +38,8 @@ const COMMON_KEYS = [
   'fan0', 'fan1', 'fan2', 'fan3', 'fanboost',
   ...range(1, 99).map((m) => 'timer' + p2(m)),
   'minus_p', 'plus_p', 'boost_p',
+  // the clock right of the mode button (a temporary speed)
+  'modeclock',
   ...range(5, 100).map((v) => 'pct' + p3(v)),
   ...range(5, 100).map((v) => 'sl' + p3(v)),
   'sw_on', 'sw_off',
@@ -95,7 +97,7 @@ const MANIFEST = {
     },
   },
   draw: { timeEndDx: TIME_END_DX },
-  start: { speed: 2, mode: 'auto', profile: 0, brightness: 60, night: { on: true, start: 1320, end: 360 }, wifi: true },
+  start: { speed: 2, mode: 'auto', temp: false, profile: 0, brightness: 60, night: { on: true, start: 1320, end: 360 }, wifi: true },
 };
 const START = JSON.parse(JSON.stringify(MANIFEST.start));
 
@@ -156,7 +158,7 @@ group('module: no globals touched, no window / document needed', (check) => {
   const sim = newSim();
   check(eq(MANIFEST.start, START), 'manifest.start was changed by createSim');
   check(eq({ ...sim.state, night: { ...sim.state.night } },
-    { speed: 2, boost: null, mode: 'auto', profile: 0, listOpen: false, brightness: 60,
+    { speed: 2, boost: null, mode: 'auto', temp: false, schedule: null, profile: 0, listOpen: false, brightness: 60,
       night: { on: true, start: 1320, end: 360 }, wifi: true, portal: null, msg: false, pressed: null }), 'start state ' + show(sim.state));
 });
 
@@ -177,7 +179,7 @@ group('fan speed: minus / plus, limits at 0 and 3', (check) => {
 
 group('boost: start, displayed minutes, end by time', (check) => {
   const sim = newSim();
-  click(sim, 'main', 'minus');                      // speed 1
+  click(sim, 'main', 'minus');                      // speed 1, by hand: the clock
   const t0 = 1000000;
   const r = click(sim, 'main', 'boost', t0);
   check(r.changed && r.say === 'Boost, 20 minutes', 'boost say ' + show(r));
@@ -188,7 +190,7 @@ group('boost: start, displayed minutes, end by time', (check) => {
     [19 * MIN - 1, 2], [19 * MIN, 1], [20 * MIN - 1, 1], [20 * MIN, 0]];
   for (const [dt, want] of cases) check(sim.minutesLeft(t0 + dt) === want, 'minutesLeft(+' + dt + ') = ' + sim.minutesLeft(t0 + dt) + ', want ' + want);
   check(!sim.tick(t0 + 30000), 'tick within the first minute changes nothing');
-  check(drawnKeys(sim, 'main').join() === 'base,wifiicon_on,fanboost,timer20,mode_auto,profile0', 'picture at +30 s ' + drawnKeys(sim, 'main'));
+  check(drawnKeys(sim, 'main').join() === 'base,wifiicon_on,fanboost,timer20,mode_manual,modeclock,profile0', 'picture at +30 s ' + drawnKeys(sim, 'main'));
   check(sim.tick(t0 + MIN), 'tick at +1 min changes the picture');
   check(drawnKeys(sim, 'main')[3] === 'timer19', 'timer19 at +1 min');
   check(!sim.tick(t0 + MIN + 5000), 'no change within the minute');
@@ -197,7 +199,7 @@ group('boost: start, displayed minutes, end by time', (check) => {
   check(!sim.tick(t0 + 20 * MIN - 1) && sim.state.boost, 'still running 1 ms before the end');
   check(sim.tick(t0 + 20 * MIN), 'end of boost changes the picture');
   check(sim.state.boost === null && sim.state.speed === 1, 'after the end: speed from before ' + show(sim.state));
-  check(drawnKeys(sim, 'main').join() === 'base,wifiicon_on,fan1,mode_auto,profile0', 'picture after the end');
+  check(drawnKeys(sim, 'main').join() === 'base,wifiicon_on,fan1,mode_manual,modeclock,profile0', 'picture after the end: still the clock');
 });
 
 group('boost: extension by a second press, 99 cap on the display', (check) => {
@@ -222,7 +224,7 @@ group('boost: extension by a second press, 99 cap on the display', (check) => {
   check(sim2.tick(t0 + 100 * MIN) && sim2.state.boost === null && sim2.state.speed === 2, 'ends at 100 min');
 });
 
-group('boost: ended by minus, plus, auto, profile; not by manual', (check) => {
+group('boost: ended by minus, plus, auto, profile; goes on in manual', (check) => {
   for (const btn of ['minus', 'plus']) {
     const sim = newSim();
     click(sim, 'main', 'minus');                    // speed 1
@@ -240,13 +242,23 @@ group('boost: ended by minus, plus, auto, profile; not by manual', (check) => {
     check(r.say === 'Mode auto, boost ended, fan speed 2', 'auto say ' + show(r));
   }
   {
+    // started in auto: the clock is shown, so the press is not "manual" but "auto"
     const sim = newSim();
     click(sim, 'main', 'boost', 0);
-    const r = click(sim, 'main', 'mode', 1000);     // -> manual
-    check(sim.state.mode === 'manual' && sim.state.boost && sim.state.speed === 3, 'manual keeps the boost ' + show(sim.state));
-    check(r.say === 'Mode manual', 'manual say');
+    const r = click(sim, 'main', 'mode', 1000);
+    check(sim.state.mode === 'auto' && !sim.state.temp && sim.state.boost === null && sim.state.speed === 2,
+      'the press ends the boost, back to the schedule ' + show(sim.state));
+    check(r.say === 'Mode auto, boost ended, fan speed 2', 'say ' + show(r));
+  }
+  {
+    const sim = newSim();
+    click(sim, 'main', 'mode', 0);                  // lasting MANUAL
+    click(sim, 'main', 'boost', 0);
+    check(sim.state.mode === 'manual' && sim.state.boost && sim.state.speed === 3, 'boost in manual ' + show(sim.state));
+    keepAlive(sim, 16 * MIN);
     sim.tick(20 * MIN);
-    check(sim.state.boost === null && sim.state.speed === 2, 'that boost still ends by time');
+    check(sim.state.boost === null && sim.state.speed === 2 && sim.state.mode === 'manual' && !sim.state.temp,
+      'that boost ends by time, still manual ' + show(sim.state));
   }
   for (const item of [1, 0]) {
     const sim = newSim();
@@ -268,6 +280,137 @@ group('mode toggle', (check) => {
   r = click(sim, 'main', 'mode');
   check(sim.state.mode === 'auto' && r.say === 'Mode auto', 'manual -> auto');
   check(sim.state.speed === 2, 'speed unchanged by the mode');
+});
+
+// mode_button.h LOOK_TEMP: MANUAL and the clock
+const look = (sim) => drawnKeys(sim, 'main').filter((k) => k.startsWith('mode')).join('+');
+const CLOCK = 'mode_manual+modeclock';
+
+group('clock look: minus / plus / BOOST in auto show it, nothing at the limits', (check) => {
+  for (const [btn, speed, said] of [['minus', 1, 'Fan speed 1'], ['plus', 3, 'Fan speed 3'], ['boost', 3, 'Boost, 20 minutes']]) {
+    const sim = newSim();
+    const r = click(sim, 'main', btn, 0);
+    check(sim.state.mode === 'auto' && sim.state.temp && sim.state.schedule === 2 && sim.state.speed === speed, btn + ' ' + show(sim.state));
+    check(r.changed && r.say === said, btn + ': the spoken text as before ' + show(r));
+    check(look(sim) === CLOCK, btn + ' drawn ' + look(sim));
+  }
+  for (const [btn, speed] of [['minus', 0], ['plus', 3]]) {
+    const sim = createSim({ ...MANIFEST, start: { ...START, speed } });
+    const r = click(sim, 'main', btn, 0);
+    check(!sim.state.temp && sim.state.speed === speed && r.say === undefined && look(sim) === 'mode_auto', btn + ' at the limit: AUTO stays ' + show(sim.state));
+  }
+  // the picture order, and the pressed look: the MANUAL one, the clock stays
+  const sim = newSim();
+  click(sim, 'main', 'plus', 0);
+  check(drawnKeys(sim, 'main').join() === 'base,wifiicon_on,fan3,mode_manual,modeclock,profile0', 'picture ' + drawnKeys(sim, 'main'));
+  sim.down('main', ...centre(rectOf('main', 'mode')), 0);
+  check(drawnKeys(sim, 'main').join() === 'base,wifiicon_on,fan3,mode_manual,modeclock,profile0,mode_manual_p', 'pressed ' + drawnKeys(sim, 'main'));
+  check(sim.cancel() === true && sim.state.temp, 'a drag: no click, the clock stays');
+  // a manifest that starts with the clock
+  const st = createSim({ ...MANIFEST, start: { ...START, temp: true } });
+  check(look(st) === CLOCK && st.nextChange(0) === Infinity, 'start with the clock ' + look(st));
+});
+
+group('clock look: one press goes back to auto and the speed from before', (check) => {
+  const sim = newSim();
+  click(sim, 'main', 'minus', 0);
+  click(sim, 'main', 'minus', 0);                   // 2 -> 1 -> 0: the first speed counts
+  let r = click(sim, 'main', 'mode', 0);
+  check(sim.state.mode === 'auto' && !sim.state.temp && sim.state.schedule === null && sim.state.speed === 2, 'back to 2 ' + show(sim.state));
+  check(r.changed && r.say === 'Mode auto, fan speed 2', 'say ' + show(r));
+  check(look(sim) === 'mode_auto', 'AUTO drawn ' + look(sim));
+  // from there a press is lasting MANUAL again
+  r = click(sim, 'main', 'mode', 0);
+  check(sim.state.mode === 'manual' && r.say === 'Mode manual' && look(sim) === 'mode_manual', 'then manual ' + show(r));
+  // a speed stepped back to the schedule's is still set by hand
+  const s2 = newSim();
+  click(s2, 'main', 'plus', 0); click(s2, 'main', 'minus', 0);
+  check(s2.state.speed === 2 && look(s2) === CLOCK, 'plus, minus: speed 2, still the clock');
+  // boost on top of a speed set by hand: the press ends it, the schedule's speed (not the one before the boost)
+  const s3 = newSim();
+  click(s3, 'main', 'minus', 0); click(s3, 'main', 'boost', 0);
+  r = click(s3, 'main', 'mode', 1000);
+  check(s3.state.boost === null && !s3.state.temp && s3.state.speed === 2, 'boost ended ' + show(s3.state));
+  check(r.say === 'Mode auto, boost ended, fan speed 2', 'say ' + show(r));
+});
+
+group('clock look: how a boost ends', (check) => {
+  // started on the schedule: runs out -> schedule, no clock
+  let sim = newSim();
+  click(sim, 'main', 'boost', 0);
+  click(sim, 'main', 'boost', 0);                   // extended: still from the schedule
+  for (let m = 4; m < 40; m += 4) keepAlive(sim, m * MIN);
+  sim.tick(40 * MIN - 1);
+  check(sim.state.boost && look(sim) === CLOCK, 'the clock while it runs');
+  check(sim.tick(40 * MIN) && sim.state.boost === null && !sim.state.temp && sim.state.schedule === null && sim.state.speed === 2,
+    'ran out: schedule ' + show(sim.state));
+  check(look(sim) === 'mode_auto', 'AUTO drawn ' + look(sim));
+  // started with the clock shown: runs out -> the speed before, still the clock
+  sim = newSim();
+  click(sim, 'main', 'minus', 0); click(sim, 'main', 'boost', 0);
+  for (let m = 4; m < 20; m += 4) keepAlive(sim, m * MIN);
+  sim.tick(20 * MIN);
+  check(sim.state.boost === null && sim.state.speed === 1 && sim.state.schedule === 2 && look(sim) === CLOCK, 'ran out: speed 1, clock ' + show(sim.state));
+  // ended by minus / plus: the speed before, the clock stays also from the schedule
+  for (const btn of ['minus', 'plus']) {
+    sim = newSim();
+    click(sim, 'main', 'boost', 0);
+    const r = click(sim, 'main', btn, 0);
+    check(sim.state.boost === null && sim.state.speed === 2 && look(sim) === CLOCK && r.say === 'Boost ended, fan speed 2', btn + ' ' + show(sim.state));
+    // and the next boost is no longer one from the schedule
+    click(sim, 'main', 'boost', 0);
+    sim.down('main', ...centre(rectOf('main', 'minus')), 0);
+    sim.tick(20 * MIN);
+    check(sim.state.boost === null && look(sim) === CLOCK, btn + ', boost again, ran out: clock ' + show(sim.state));
+  }
+  // ended by a profile: as when it runs out (endBoost())
+  sim = newSim();
+  click(sim, 'main', 'boost', 0);
+  sim.key('main', 'p', 0);
+  check(sim.state.boost === null && look(sim) === 'mode_auto' && sim.state.speed === 2, 'profile, from the schedule: AUTO ' + show(sim.state));
+  sim = newSim();
+  click(sim, 'main', 'minus', 0); click(sim, 'main', 'boost', 0);
+  sim.key('main', 'p', 0);
+  check(sim.state.boost === null && look(sim) === CLOCK && sim.state.speed === 1, 'profile, with the clock: clock ' + show(sim.state));
+});
+
+group('clock look: never in lasting manual; a profile alone does not touch it', (check) => {
+  const sim = newSim();
+  click(sim, 'main', 'mode', 0);
+  for (const btn of ['plus', 'minus', 'minus', 'boost', 'boost', 'minus', 'boost', 'plus']) {
+    click(sim, 'main', btn, 0);
+    check(!sim.state.temp && sim.state.schedule === null && look(sim) === 'mode_manual', btn + ' in manual ' + show(sim.state));
+  }
+  sim.key('main', 'p', 0);
+  check(look(sim) === 'mode_manual', 'profile in manual');
+  const r = click(sim, 'main', 'mode', 0);
+  check(sim.state.speed === 1 && r.say === 'Mode auto' && look(sim) === 'mode_auto', 'manual -> auto: speed as it is ' + show(r));
+  sim.key('main', 'p', 0);
+  check(look(sim) === 'mode_auto', 'profile in auto: no clock');
+  click(sim, 'main', 'plus', 0);
+  sim.key('main', 'p', 0);
+  check(look(sim) === CLOCK && sim.state.speed === 2, 'profile with the clock: it stays');
+});
+
+group('clock look: keys + - b m, idle reset, not pressable', (check) => {
+  const sim = newSim();
+  for (const k of ['+', '-', 'b']) {
+    sim.reset();
+    sim.key('main', k, 0);
+    check(look(sim) === CLOCK, k + ' ' + look(sim));
+    const r = sim.key('main', 'm', 0);
+    check(look(sim) === 'mode_auto' && sim.state.speed === 2 && sim.state.boost === null, k + ' m ' + show(sim.state));
+    check(r.say === (k === 'b' ? 'Mode auto, boost ended, fan speed 2' : 'Mode auto, fan speed 2'), k + ' m say ' + show(r));
+  }
+  // idle: also when only the clock differs from the start
+  sim.reset();
+  sim.key('main', '+', 0); sim.key('main', '-', 0);
+  check(sim.state.speed === 2 && sim.nextChange(0) === 5 * MIN, 'only the clock differs: the reset is due ' + sim.nextChange(0));
+  check(sim.tick(5 * MIN) && !sim.state.temp && sim.state.schedule === null && look(sim) === 'mode_auto', 'reset clears it ' + show(sim.state));
+  // the clock takes no press of its own (right of the mode button)
+  sim.key('main', '+', 0);
+  const [x, y, w] = rectOf('main', 'mode');
+  check(sim.hit('main', x + w + 12, y + 12) === null, 'nothing pressable right of the button');
 });
 
 group('profile list: open, select, close', (check) => {
@@ -471,9 +614,10 @@ group('press, cancel, release', (check) => {
   check(sim.down('main', 240, 250, 0) === false && sim.state.pressed === null, 'down on nothing');
   r = sim.up('main', 240, 250, 0);
   check(!r.changed, 'up on nothing');
+  sim.reset();
   const [mx, my] = centre(rectOf('main', 'mode'));
   sim.down('main', mx, my, 0);
-  check(drawnKeys(sim, 'main').join() === 'base,wifiicon_on,fan3,mode_auto,profile0,mode_auto_p', 'mode pressed ' + drawnKeys(sim, 'main'));
+  check(drawnKeys(sim, 'main').join() === 'base,wifiicon_on,fan2,mode_auto,profile0,mode_auto_p', 'mode pressed ' + drawnKeys(sim, 'main'));
   sim.cancel();
   check(sim.down('main', ...centre(DOTS[1]), 0) === false, 'a dot has no pressed look');
   check(sim.cancel() === false, 'cancel without a pressed piece');
@@ -487,8 +631,8 @@ group('press, cancel, release', (check) => {
 group('idle reset after 5 minutes', (check) => {
   const sim = newSim();
   const t0 = 100000;
+  click(sim, 'main', 'mode', t0);                   // manual
   click(sim, 'main', 'plus', t0);
-  click(sim, 'main', 'mode', t0);
   click(sim, 'main', 'item1', t0);                  // list closed: nothing
   click(sim, 'main', 'profile', t0);
   click(sim, 'settings', 'switch', t0);             // closes the list too
@@ -502,12 +646,12 @@ group('idle reset after 5 minutes', (check) => {
   check(r === true, 'reset changes the picture');
   check(typeof r === 'boolean', 'tick returns only a boolean (no page / language wish)');
   check(eq({ ...sim.state, night: { ...sim.state.night } },
-    { speed: 2, boost: null, mode: 'auto', profile: 0, listOpen: false, brightness: 60,
+    { speed: 2, boost: null, mode: 'auto', temp: false, schedule: null, profile: 0, listOpen: false, brightness: 60,
       night: { on: true, start: 1320, end: 360 }, wifi: true, portal: null, msg: false, pressed: null }), 'back to start ' + show(sim.state));
   check(!sim.tick(t0 + 20 * MIN), 'nothing later');
   // A key counts as input
   sim.key('main', '+', 0);
-  sim.key('main', 'm', 4 * MIN);
+  sim.key('main', 'p', 4 * MIN);
   check(!sim.tick(8 * MIN) && sim.state.speed === 3, 'key restarted the idle time');
   check(sim.tick(9 * MIN) && sim.state.speed === 2, 'reset 5 min after the last key');
   // Not while a finger is down
@@ -530,7 +674,10 @@ group('keys on the main page', (check) => {
   r = sim.key('main', 'b', 0);
   check(sim.state.boost && sim.state.boost.until === 20 * MIN && r.say === 'Boost, 20 minutes', 'b ' + show(r));
   r = sim.key('main', 'm', 0);
-  check(sim.state.mode === 'manual' && sim.state.boost, 'm to manual keeps the boost');
+  check(sim.state.mode === 'auto' && !sim.state.boost && r.say === 'Mode auto, boost ended, fan speed 2', 'm during a boost: back to auto ' + show(r));
+  r = sim.key('main', 'm', 0);
+  check(sim.state.mode === 'manual' && r.say === 'Mode manual', 'm in auto: manual ' + show(r));
+  sim.key('main', 'b', 0);
   r = sim.key('main', 'p', 0);
   check(sim.state.profile === 1 && !sim.state.listOpen && sim.state.boost === null && r.say === 'Profile cool, boost ended, fan speed 2', 'p ' + show(r));
   sim.key('main', 'p', 0);
@@ -564,7 +711,7 @@ group('draw: piece order for a few states', (check) => {
   check(drawnKeys(sb, 'main')[3] === 'timer20', 'no now: the latest time seen (the press)');
   sb.tick(3 * MIN);
   check(drawnKeys(sb, 'main')[3] === 'timer17', 'no now: the latest tick');
-  check(drawnKeys(sb, 'main', 'en', 30 * MIN).join() === 'base,wifiicon_on,fanboost,mode_auto,profile0', 'past the end, not ticked: no timer piece');
+  check(drawnKeys(sb, 'main', 'en', 30 * MIN).join() === 'base,wifiicon_on,fanboost,mode_manual,modeclock,profile0', 'past the end, not ticked: no timer piece');
   // Boost, manual, profile 1 pressed, list open
   const t0 = 0;
   click(sim, 'main', 'mode', t0);
@@ -626,11 +773,11 @@ group('draw: every key the module can draw is a contract key', (check) => {
   }
   Object.assign(s, { wifi: true, msg: false, portal: null, pressed: null });
   for (const speed of [0, 1, 2, 3]) {
-    for (const mode of ['auto', 'manual']) {
+    for (const [mode, temp] of [['auto', false], ['auto', true], ['manual', false]]) {
       for (const profile of [0, 1, 2]) {
         for (const listOpen of [false, true]) {
           for (const pressed of [null, ...pressable.main]) {
-            Object.assign(s, { speed, mode, profile, listOpen, pressed, boost: null });
+            Object.assign(s, { speed, mode, temp, profile, listOpen, pressed, boost: null });
             sim.draw(ctx, 'main', 'en', IMAGES);
           }
         }
@@ -659,7 +806,7 @@ group('draw: every key the module can draw is a contract key', (check) => {
   const unused = [...CONTRACT_KEYS].filter((k) => !asked.has(k));
   check(extra.length === 0, 'keys not in the contract: ' + extra.slice(0, 10).join(', '));
   check(unused.length === 0, 'contract keys never drawn: ' + unused.slice(0, 10).join(', '));
-  check(CONTRACT_KEYS.size === 5 + 99 + 3 + 96 + 96 + 2 + 96 + 4 + 4 + 16 + 9 + 7 + 10 + 5, 'contract key count ' + CONTRACT_KEYS.size);
+  check(CONTRACT_KEYS.size === 5 + 99 + 3 + 1 + 96 + 96 + 2 + 96 + 4 + 4 + 16 + 9 + 7 + 10 + 5, 'contract key count ' + CONTRACT_KEYS.size);
 });
 
 group('slider cancel: the value from before sliderStart', (check) => {
@@ -955,12 +1102,12 @@ group('texts: a translated table, English for a key it lacks', (check) => {
     'sim.page.settings': 'Einstellungen',
   };
   const sim = createSim(MANIFEST, { texts });
-  let r = sim.key('main', '+', 0);
+  let r = sim.key('main', 'm', 0);
+  check(r.say === 'Mode manual', 'a key the table lacks: English ' + show(r));
+  r = sim.key('main', '+', 0);
   check(r.say === 'L\u00fcftungsstufe 3', '+ ' + show(r));
   r = sim.key('main', 'b', 0);
   check(r.say === 'BOOST, 20 Minuten', 'b ' + show(r));
-  r = sim.key('main', 'm', 0);
-  check(r.say === 'Mode manual', 'a key the table lacks: English ' + show(r));
   r = sim.key('main', 'p', 0);
   check(r.say === 'Profile k\u00fchl, boost ended, fan speed 3', 'a sentence the table lacks: English, with the translated name ' + show(r));
   sim.key('main', 'p', 0);
@@ -971,7 +1118,7 @@ group('texts: a translated table, English for a key it lacks', (check) => {
   check(r.page === 'settings' && r.say === 'Seite Einstellungen', 'page wish ' + show(r));
   // the rules are the same: same state as an English simulation after the same input
   const en = newSim();
-  for (const k of ['+', 'b', 'm', 'p', 'p', 'p', 'p']) en.key('main', k, 0);
+  for (const k of ['m', '+', 'b', 'p', 'p', 'p', 'p']) en.key('main', k, 0);
   check(eq(en.state, sim.state), 'same state as in English');
   // a second simulation without texts stays English (no shared table)
   check(newSim().key('main', '+', 0).say === 'Fan speed 3', 'other simulation: English');

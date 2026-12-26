@@ -41,12 +41,16 @@ const PROFILE_NAMES = ['normal', 'cool', 'warm'];
 // GUI_Navigation.c GUI_Page_t: the order of the pages and their dots
 const PAGES = ['main', 'performance', 'settings', 'network'];
 
+// The mode button's picture (control_manager.cpp GUI_update_mode_button_from_cpp()):
+// a temporary speed shows the MANUAL button, the clock beside it is its own piece
+const modeFace = (s) => (s.temp ? 'manual' : s.mode);
+
 // Pressable things and their pressed piece (none: no pressed look on the device)
 const PRESSED_PIECE = {
   minus: () => 'minus_p',
   plus: () => 'plus_p',
   boost: () => 'boost_p',
-  mode: (s) => 'mode_' + s.mode + '_p',
+  mode: (s) => 'mode_' + modeFace(s) + '_p',
   profile: (s) => 'profile' + s.profile + '_p',
   startMinus: () => 'startMinus_p',
   startPlus: () => 'startPlus_p',
@@ -92,6 +96,11 @@ export function createSim(manifest, options) {
       speed: start.speed,
       boost: null,
       mode: start.mode,
+      // mode_button.h LOOK_TEMP: mode auto with a speed set by hand (MANUAL and
+      // the clock). `schedule`: the speed shown before, which stands in for the
+      // unit's schedule (the demo has none); null without the clock
+      temp: start.temp === true,
+      schedule: start.temp === true ? start.speed : null,
       profile: start.profile,
       listOpen: false,
       brightness: start.brightness,
@@ -126,41 +135,73 @@ export function createSim(manifest, options) {
     return Math.min(BOOST_SHOWN_MAX, Math.floor((state.boost.until - now + 59999) / 60000));
   }
 
-  // control_manager.cpp endBoost() / toggleMode(): the speed from before the boost
-  function endBoost() {
-    state.speed = state.boost.prev;
-    state.boost = null;
+  // mode_button.h onSpeedCommand(): a speed set by hand (minus, plus, BOOST)
+  // while AUTO is shown adds the clock; never in lasting MANUAL. Call it
+  // before the speed changes
+  function speedByHand() {
+    if (state.mode !== 'auto' || state.temp) return;
+    state.temp = true;
+    state.schedule = state.speed;
   }
 
-  // control_manager.cpp activateBoost(): start (remember the speed, speed 3)
-  // or extend the end by BOOST_DURATION_MS
+  // control_manager.cpp returnToSchedule(): "auto", the clock is gone and the
+  // schedule has the speed again
+  function returnToSchedule() {
+    if (state.schedule !== null) state.speed = state.schedule;
+    state.temp = false;
+    state.schedule = null;
+  }
+
+  // control_manager.cpp endBoost(may_return_to_schedule): the speed from before
+  // the boost; one started on the schedule (boost_started_on_schedule) goes back
+  // to the schedule, except when minus / plus ended it
+  function endBoost(mayReturnToSchedule = true) {
+    const { prev, onSchedule } = state.boost;
+    state.speed = prev;
+    state.boost = null;
+    if (mayReturnToSchedule && onSchedule) returnToSchedule();
+  }
+
+  // control_manager.cpp activateBoost(): start (remember the speed and
+  // whether the schedule had it, speed 3) or extend the end by BOOST_DURATION_MS
   function boost(now) {
     if (state.boost) {
       state.boost.until += BOOST_MS;
     } else {
-      state.boost = { until: now + BOOST_MS, prev: state.speed };
+      state.boost = { until: now + BOOST_MS, prev: state.speed, onSchedule: state.mode === 'auto' && !state.temp };
+      speedByHand();
       state.speed = 3;
     }
     return say('sim.boost', { min: Math.floor((state.boost.until - now + 59999) / 60000) });
   }
 
   // control_manager.cpp increaseFanSpeed() / decreaseFanSpeed(): during a
-  // boost the press only ends it (endBoost(false), no step); else 0..3,
-  // nothing at the limits
+  // boost the press only ends it (endBoost(false), no step, the clock stays);
+  // else 0..3, nothing at the limits (no clock either)
   function step(delta) {
     if (state.boost) {
-      endBoost();
+      endBoost(false);
       return say('sim.boost_ended', { speed: state.speed });
     }
     const next = state.speed + delta;
     if (next < 0 || next > 3) return undefined;
+    speedByHand();
     state.speed = next;
     return say('sim.speed', { speed: next });
   }
 
-  // control_manager.cpp toggleMode(): to auto drops a running boost (previous
-  // speed); to manual keeps it running
+  // control_manager.cpp toggleMode() / setMode(), mode_button.h pressSendsAuto():
+  // with the clock back to the schedule, its speed and no boost; MANUAL -> auto
+  // drops a running boost (previous speed); AUTO -> manual (never during a
+  // boost: that shows the clock or lasting MANUAL)
   function toggleMode() {
+    if (state.temp) {
+      const boosted = state.boost !== null;
+      state.boost = null;
+      returnToSchedule();
+      if (boosted) return say('sim.mode_auto_boost_ended', { speed: state.speed });
+      return say('sim.mode_auto_speed', { speed: state.speed });
+    }
     if (state.mode === 'manual') {
       state.mode = 'auto';
       if (state.boost) {
@@ -327,7 +368,10 @@ export function createSim(manifest, options) {
       } else {
         push('fan' + s.speed);
       }
-      push('mode_' + s.mode, 'profile' + s.profile);
+      push('mode_' + modeFace(s));
+      // screen.c GUI_set_mode_clock(): right of the button, not pressable
+      if (s.temp) push('modeclock');
+      push('profile' + s.profile);
       if (s.pressed && PRESSED_PIECE[s.pressed]) push(PRESSED_PIECE[s.pressed](s));
       if (s.listOpen) {
         push('list' + s.profile);
@@ -540,7 +584,7 @@ export function createSim(manifest, options) {
   // Same values as the start state (the press does not count)
   function atStart() {
     const s = state, st = startState();
-    return s.speed === st.speed && !s.boost && s.mode === st.mode && s.profile === st.profile && !s.listOpen
+    return s.speed === st.speed && !s.boost && s.mode === st.mode && s.temp === st.temp && s.profile === st.profile && !s.listOpen
       && s.brightness === st.brightness && s.night.on === st.night.on && s.night.start === st.night.start
       && s.night.end === st.night.end && s.wifi === st.wifi && !s.portal && !s.msg;
   }

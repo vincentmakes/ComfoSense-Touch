@@ -149,7 +149,7 @@ SIM_SCREEN = 480  # the device demo's screen, 480 x 480 pixels
 # Pieces and hit areas js/sim.js needs on a page (pieceList(), hitTest()),
 # beyond the dots: a page whose pieces are missing fails here, not in the browser
 PAGE_PIECES = {
-    'main': ['wifiicon_on', 'wifiicon_off'],
+    'main': ['wifiicon_on', 'wifiicon_off', 'modeclock'],
     'settings': ['devinfo_on', 'devinfo_off'],
     'network': ['net_on', 'net_off', 'nettime_net', 'nettime_unit', 'portal']
                + ['closes%02d' % m for m in range(1, 11)]

@@ -56,6 +56,7 @@ export const EN = {
   "sim.boost_ended": "Boost ended, fan speed {speed}",
   "sim.speed": "Fan speed {speed}",
   "sim.mode_auto": "Mode auto",
+  "sim.mode_auto_speed": "Mode auto, fan speed {speed}",
   "sim.mode_auto_boost_ended": "Mode auto, boost ended, fan speed {speed}",
   "sim.mode_manual": "Mode manual",
   "sim.profile": "Profile {profile}",

@@ -267,6 +267,7 @@
     "sim.boost_ended": "BOOST terminato, livello di ventilazione {speed}",
     "sim.speed": "Livello di ventilazione {speed}",
     "sim.mode_auto": "Modalità AUTO",
+    "sim.mode_auto_speed": "Modalità AUTO, livello di ventilazione {speed}",
     "sim.mode_auto_boost_ended": "Modalità AUTO, BOOST terminato, livello di ventilazione {speed}",
     "sim.mode_manual": "Modalità MANUALE",
     "sim.profile": "Profilo {profile}",
