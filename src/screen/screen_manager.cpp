@@ -32,8 +32,8 @@ namespace comfoair {
 ScreenManager::ScreenManager() 
     : backlight_control(nullptr),
       io_write(nullptr),
-      io_output_state(0x0E),   // V3 default: backlight+LCD+touch on (0b00001110)
-                                // V4: overwritten during begin() to 0xFF
+      io_output_state(0x0E),   // V3 default: backlight on, LCD reset + SD CS high (0b00001110)
+                                // V4: overwritten during begin() to 0xBF
       dimming_enabled(false),
       use_hardware_pwm(false),
       exio_pwm_pin(EXIO_PWM),

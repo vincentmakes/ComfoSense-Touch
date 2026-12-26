@@ -140,7 +140,7 @@ public:
     }
     
     // Read a CAN frame (convert TWAI message to CAN_FRAME)
-    // IMPROVED: Direct queue polling instead of relying solely on alerts
+    // Direct queue polling instead of relying solely on alerts
     bool read(CAN_FRAME &frame) {
         if (!initialized) return false;
         

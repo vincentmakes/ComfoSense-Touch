@@ -49,7 +49,7 @@ void SensorDataManager::loop() {
     }
     
     // Demo mode: periodically update display with dummy data
-    if (now - last_display_update >= 10000) { //changed from 10000 to 100
+    if (now - last_display_update >= 10000) {
         updateDisplay();
         last_display_update = now;
     }
@@ -128,7 +128,8 @@ void SensorDataManager::useDummyData() {
 }
 
 void SensorDataManager::updateDisplay() {
-    // CRITICAL: Only update display if it exists (prevents crash on headless boards)
+    // CRITICAL: Only update display if it exists: hasDisplay() is checked below,
+    // after the log line (prevents crash on headless boards)
 
     // Format temperature and humidity strings
     char inside_temp_str[16];

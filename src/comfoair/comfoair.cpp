@@ -912,7 +912,8 @@ namespace comfoair {
               lastPublishedCount = 0;  // Reset -> forces republish of all values
             }
 
-            // Linear scan of fixed array (tiny, ~20 entries max)
+            // Linear scan of fixed array (MAX_PUBLISHED_TOPICS entries); a value
+            // that finds no free place is published every time
             bool found = false;
             bool changed = true;
             for (uint8_t i = 0; i < lastPublishedCount; i++) {

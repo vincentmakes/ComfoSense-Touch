@@ -41,7 +41,7 @@
 #include "ui/touch_point.h"
 
 
-// Add counter at top of main.cpp
+// Touch presses seen, and those held for at least MIN_PRESS_DURATION_MS
 static uint32_t touch_read_counter = 0;
 static uint32_t event_fire_counter = 0;
 
@@ -89,8 +89,8 @@ comfoair::ScreenManager *screenMgr = nullptr;
 comfoair::FanDataManager *fanData = nullptr;
 
 // Track current IO expander GPIO output state
-// V3: maps to TCA9554 output register 0x01 (default 0x0E = backlight+LCD+touch on)
-// V4: maps to CH32V003 output register 0x03 (default 0xFF = all high)
+// V3: maps to TCA9554 output register 0x01 (default 0x0E = backlight on, LCD reset + SD CS high)
+// V4: maps to CH32V003 output register 0x02 (set to 0xBF = all high except the buzzer)
 static uint8_t current_io_output_state = 0x0E;
 
 // C interface functions for GUI to call control manager
@@ -545,7 +545,7 @@ static void control_backlight(bool on) {
 // ============================================================================
 // IO EXPANDER INITIALIZATION - version-aware
 // V3: TCA9554 reset sequence with staged power-on
-// V4: CH32V003 direction config + all outputs high + PWM init
+// V4: CH32V003 all outputs high except the buzzer + direction config + PWM init
 // ============================================================================
 static void init_expander() {
   // Use board-detected I2C pins (EXPA_I2C_SDA and EXPA_I2C_SCL are auto-configured)
@@ -554,20 +554,20 @@ static void init_expander() {
   
   if (isTouchLCDv3()) {
     // ---- V3: TCA9554 at 0x20 ----
-    // Configure EXIO1-5 as outputs
-    // Bit pattern: 1=input, 0=output
-    // 0xE1 = 0b11100001 = EXIO1,2,3,5 as outputs, EXIO4,6,7,8 as inputs
+    // Configure EXIO2-5 as outputs
+    // Bit pattern: 1=input, 0=output (bit 0 = EXIO1)
+    // 0xE1 = 0b11100001 = EXIO2,3,4,5 as outputs, EXIO1,6,7,8 as inputs
     io_expander_write(TCA9554_REG_CONFIG, 0xE1);
     
     // Power-on sequence (same as before - proven working on V3)
-    io_expander_write(TCA9554_REG_OUTPUT, 0x00);  // All low - reset INCLUDING touch
+    io_expander_write(TCA9554_REG_OUTPUT, 0x00);  // All outputs low
     delay(50);
-    io_expander_write(TCA9554_REG_OUTPUT, 0x08);   // LCD reset high (bit 2... wait)
+    io_expander_write(TCA9554_REG_OUTPUT, 0x08);   // SD CS high (bit 3)
     delay(50);
-    io_expander_write(TCA9554_REG_OUTPUT, 0x0C);   // + Backlight on
+    io_expander_write(TCA9554_REG_OUTPUT, 0x0C);   // + LCD reset high (bit 2)
     current_io_output_state = 0x0C;  // Track state
     delay(50);
-    io_expander_write(TCA9554_REG_OUTPUT, 0x0E);   // + Touch reset high - ENABLE TOUCH
+    io_expander_write(TCA9554_REG_OUTPUT, 0x0E);   // + Backlight on (bit 1)
     current_io_output_state = 0x0E;  // Track state
     delay(150);  // Delay for GT911 to initialize
     
@@ -1290,14 +1290,14 @@ void setup() {
   }
   
   // Initialize managers
-  // Note: In headless bridge mode, we still need sensorData for MQTT data storage,
-  // but it must not call any LVGL display functions
+  // Note: without a display the data managers' setup() is not called either; they
+  // still get the CAN values, but must not call any LVGL functions (they check
+  // hasDisplay())
   
   if (comfoair::clientMode()) {
-    // Remote client mode: Needs sensorData/filterData for MQTT data, but no display
+    // Remote client mode: the managers' setup() is not called; their values come
+    // from the MQTT subscriptions below and are shown like CAN values
     Serial.println("📊 Initializing data managers for MQTT (no display updates)");
-    // TODO: These managers need a hasDisplay() check in their code to skip LVGL calls
-    // For now, skip them to prevent crashes - data will come via MQTT directly
     Serial.println("⚠️  Manager setup skipped - will receive data via MQTT subscriptions");
   } else {
     // Normal mode: Full manager initialization with display updates
@@ -1561,7 +1561,7 @@ void loop() {
     
     // Screen manager loop (handles NTM state transitions)
     if (screenMgr) screenMgr->loop();
-        // BUZZER SAFETY NET (V4 only) - uncomment to enable
+    // BUZZER SAFETY NET (V4 only)
     // Re-asserts BEE_EN=LOW every 5 seconds. If the emergency boot silencing
     // failed (CH32V003 not ready, I2C glitch), this guarantees recovery.
     // Since the buzzer is never intentionally activated, this is always safe.
@@ -1578,7 +1578,7 @@ void loop() {
   }
   
   // ============================================================================
-  // CAN PROCESSING (only in non-remote client mode, not on a disabled bridge)
+  // PRIORITY 4: CAN PROCESSING (only in non-remote client mode, not on a disabled bridge)
   // ============================================================================
   if (!comfoair::clientMode() && !comfoair::bridgeOff()) {
     // No throttle - comfo->loop() drains all queued RX frames in a while loop.
@@ -1590,7 +1590,7 @@ void loop() {
   // PRIORITY 5: Manager loops (these handle batched updates)
   // Display-dependent managers only run if display exists
   if (hasDisplay()) {
-    if (sensorData) sensorData->loop();      // Batches display updates to 5 sec
+    if (sensorData) sensorData->loop();      // Batches display updates to 2 sec
     if (filterData) filterData->loop();
     if (errorData) errorData->loop();
     if (fanData) fanData->loop();

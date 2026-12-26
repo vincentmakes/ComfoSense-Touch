@@ -69,7 +69,7 @@ enum BoardType {
 
 #define CH32V003_PWM_MAX    247    // Safe maximum per Waveshare/ESPhome docs
 
-// V4 EXIO bit positions (in CH32V003 output register 0x03)
+// V4 EXIO bit positions (in CH32V003 output register 0x02)
 // WARNING: These are DIFFERENT from V3! Do NOT use V3 bits on V4 hardware!
 #define V4_BIT_CHARGER      0   // EXIO0 - battery charger signal (input)
 #define V4_BIT_TP_RST       1   // EXIO1 - touch reset

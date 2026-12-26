@@ -85,7 +85,7 @@
 #define UI_LANGUAGE "en"
 
 // ============================================================================
-// Night Time Mode (NTM) Configuration
+// Filter Warning Configuration
 // ============================================================================
 
 // Customize as of when the warning sign appears before having to change the filters
