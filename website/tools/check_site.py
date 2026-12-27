@@ -70,7 +70,11 @@ have data-asset-version on <html>, equal to asset_version() of the site
 that points under assets/ must end in ?v=<that version>.
 Search engines: every page must have exactly one <h1>, a <title> of 1 to
 70 characters, a meta description of 50 to 160 characters and a canonical
-link, and every <script type="application/ld+json"> block must parse as
+link (404.html, the page Cloudflare Pages serves with status 404 for every
+unknown address, is the exception: it must exist, have no canonical link
+and say <meta name="robots" content="noindex">; no other page may say
+noindex; without 404.html every unknown address would answer with the main
+page and status 200), and every <script type="application/ld+json"> block must parse as
 JSON with "@context" "https://schema.org" and an "@type" (addresses inside
 such a block are text, not loads). The main page must have a
 SoftwareApplication block, a WebSite block and exactly one FAQPage block,
@@ -96,7 +100,11 @@ has none; every version's <url> in sitemap.xml has the same alternates.
 With English only: no language links. No page keeps a build attribute
 (data-i18n, data-i18n-attr, data-lang-link, data-lang-menu,
 data-lang-current), and no page but the main page has language links.
-Top bar (every version of the main page and install/index.html): every
+llms.txt (llmstxt.org, the site's summary for language models): must
+exist, hold Markdown and no HTML, start with its one "# " heading, name the
+author, have Markdown links, each a full address, and every link to the
+site's own host must lead to a built file.
+Top bar (every version of the main page, install/index.html and 404.html): every
 section link (class nav-link) is inside .nav-sections, inside #nav-links;
 exactly one button link (class nav-cta), Install, in .nav-actions, leading
 to the install page; on the main page versions the language menu
@@ -139,6 +147,7 @@ from urllib.parse import unquote, urlsplit
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from stamp_assets import ATTR as ASSET_ATTR, asset_target, asset_version  # noqa: E402
 from build_pages import (BuildError, faq_items, faq_jsonld, BUILD_ATTRS, I18N_SCRIPT_ID,  # noqa: E402
+                         NOT_FOUND_PAGE,
                          JS_KEYS_FILE, OG_LOCALES, js_keys)
 
 JS_PATH = re.compile(r"""(['"`])((?:\.{1,2}/|/)?[A-Za-z0-9_\-./%]+\.(?:js|json|png|svg|jpg|webp))\1""")
@@ -370,6 +379,7 @@ class SeoParser(HTMLParser):
         self.titles = []
         self.descriptions = []
         self.canonical = None
+        self.robots = []      # contents of <meta name="robots">
         self.ld = []          # (line, text)
         self._in = None       # 'title' or 'ld' while inside one
 
@@ -382,6 +392,8 @@ class SeoParser(HTMLParser):
             self._in = 'title'
         elif tag == 'meta' and (a.get('name') or '').lower() == 'description':
             self.descriptions.append(a.get('content') or '')
+        elif tag == 'meta' and (a.get('name') or '').lower() == 'robots':
+            self.robots.append((a.get('content') or '').lower())
         elif tag == 'link' and (a.get('rel') or '').lower() == 'canonical' and a.get('href'):
             self.canonical = a['href'].strip()
         elif tag == 'script' and (a.get('type') or '').strip().lower() == 'application/ld+json':
@@ -441,7 +453,17 @@ def check_seo(site, pages, problems):
             if not DESCRIPTION_MIN <= n <= DESCRIPTION_MAX:
                 problems.append(f'{source}: meta description has {n} characters, '
                                 f'expected {DESCRIPTION_MIN} to {DESCRIPTION_MAX}')
-        if not p.canonical:
+        noindex = any('noindex' in r for r in p.robots)
+        if source == NOT_FOUND_PAGE:
+            # The page for unknown addresses: no address of its own
+            if p.canonical:
+                problems.append(f'{source}: has a <link rel="canonical"> (it is served for every '
+                                'unknown address and has none of its own)')
+            if not noindex:
+                problems.append(f'{source}: no <meta name="robots" content="noindex">')
+        elif noindex:
+            problems.append(f'{source}: <meta name="robots"> says noindex (only {NOT_FOUND_PAGE} may)')
+        elif not p.canonical:
             problems.append(f'{source}: no <link rel="canonical">')
         else:
             canonicals.append(p.canonical)
@@ -768,13 +790,65 @@ class NavParser(HTMLParser):
                 return
 
 
+def main_canonical_of(site):
+    """The canonical address of the main page, or None."""
+    p = SeoParser()
+    try:
+        with open(os.path.join(site, 'index.html'), encoding='utf-8') as fh:
+            p.feed(fh.read())
+    except OSError:
+        return None
+    return p.canonical
+
+
+LLMS_FILE = 'llms.txt'
+LLMS_LINK = re.compile(r'\[([^\]]+)\]\(([^)\s]+)\)')
+
+
+def check_llms(site, main_canonical, problems):
+    """llms.txt (llmstxt.org): Markdown, not a page; one "# " heading, first;
+    links; the author's name; every link to the site itself leads to a built
+    file. Returns the number of links."""
+    path = os.path.join(site, LLMS_FILE)
+    if not os.path.isfile(path):
+        problems.append(f'{LLMS_FILE}: missing (build.sh copies it)')
+        return 0
+    with open(path, encoding='utf-8') as fh:
+        text = fh.read()
+    lines = text.split('\n')
+    if re.search(r'<!doctype|<html|<body', text, re.IGNORECASE):
+        problems.append(f'{LLMS_FILE}: holds HTML, expected Markdown')
+    filled = [ln for ln in lines if ln.strip()]
+    if not filled or not filled[0].startswith('# ') or not filled[0][2:].strip():
+        problems.append(f'{LLMS_FILE}: the first line is not a "# " heading with the site\'s name')
+    h1 = [ln for ln in lines if ln.startswith('# ')]
+    if len(h1) != 1:
+        problems.append(f'{LLMS_FILE}: {len(h1)} "# " headings, expected exactly one')
+    if AUTHOR not in text:
+        problems.append(f'{LLMS_FILE}: does not name {AUTHOR}: {CREDIT_RULE}')
+    links = [(i + 1, m.group(2)) for i, ln in enumerate(lines) for m in LLMS_LINK.finditer(ln)]
+    if not links:
+        problems.append(f'{LLMS_FILE}: no Markdown link')
+    host = urlsplit(main_canonical).netloc if main_canonical else None
+    for line, href in links:
+        parts = urlsplit(href)
+        if parts.scheme not in ('http', 'https') or not parts.netloc:
+            problems.append(f'{LLMS_FILE}:{line}: {href} is not a full address (agents read the file '
+                            'from other places too)')
+        elif parts.netloc == host:
+            target = resolve(site, site, parts.path or '/')
+            if not os.path.isfile(target):
+                problems.append(f'{LLMS_FILE}:{line}: {href} leads to no file of the site')
+    return len(links)
+
+
 def check_nav(site, pages, problems):
     """The top bar of the main page versions and the install page (see the
     module text)."""
     for page in pages:
         source = os.path.relpath(page, site).replace(os.sep, '/')
         main_page = source == 'index.html' or bool(MAIN_LANG_PAGE.match(source))
-        if not main_page and source != 'install/index.html':
+        if not main_page and source not in ('install/index.html', NOT_FOUND_PAGE):
             continue
         p = NavParser()
         with open(page, encoding='utf-8') as fh:
@@ -796,7 +870,10 @@ def check_nav(site, pages, problems):
             line, _, _, href, around = ctas[0]
             if not inside(around, 'nav-actions'):
                 problems.append(f'{source}:{line}: the Install button is not in .nav-actions')
-            target = os.path.normpath(os.path.join(os.path.dirname(source), href or ''))
+            if (href or '').startswith('/'):      # root-absolute (404.html)
+                target = os.path.normpath((href or '').lstrip('/'))
+            else:
+                target = os.path.normpath(os.path.join(os.path.dirname(source), href or ''))
             if target != 'install':
                 problems.append(f'{source}:{line}: the button of the top bar leads to {href!r}, not to the install page')
         if main_page:
@@ -1003,9 +1080,8 @@ def check_credit(site, pages, problems):
                 parts = urlsplit(href)
                 if parts.fragment != 'about' or parts.scheme or parts.netloc:
                     continue
-                target = os.path.normpath(os.path.join(page_dir, unquote(parts.path))) if parts.path else page
-                if os.path.isdir(target):
-                    target = os.path.join(target, 'index.html')
+                # resolve(): also a root-absolute address ("/#about" on 404.html)
+                target = resolve(site, page_dir, parts.path) if parts.path else page
                 if is_main_page(os.path.relpath(target, site).replace(os.sep, '/')):
                     to_about = True
             if not to_about:
@@ -1485,6 +1561,9 @@ def main(argv):
     for required in ('index.html', os.path.join('install', 'index.html')):
         if not os.path.isfile(os.path.join(site, required)):
             problems.append(f'{required}: missing')
+    if not os.path.isfile(os.path.join(site, NOT_FOUND_PAGE)):
+        problems.append(f'{NOT_FOUND_PAGE}: missing (without it Cloudflare Pages answers every unknown '
+                        'address with the main page and status 200)')
     version = asset_version(site)
     for page in pages:
         images = check_page(site, page, check, problems, version)  # check() counts too
@@ -1599,6 +1678,7 @@ def main(argv):
     built = check_languages(site, pages, arrays.get('LANGS', []), problems)
     check_sitemap_alternates(site, built, problems)
     check_nav(site, pages, problems)
+    llms_links = check_llms(site, main_canonical_of(site), problems)
     check_mounting(site, pages, problems)
     check_webapp(site, pages, arrays.get('LANGS', []), problems)
     check_credit(site, pages, problems)
@@ -1626,6 +1706,7 @@ def main(argv):
           f'{models} model file(s) parse, '
           f'{pieces} demo piece(s) fit their atlas and the screen, installer {installer}, '
           'author credit ok, logo, icons and site.webmanifest ok, _routes.json ok, '
+          f'{NOT_FOUND_PAGE} ok, {LLMS_FILE} ok ({llms_links} links), '
           + 'two install buttons, _headers ok, '
           + (f'firmware {firmware} (files match firmware.json, update manifest ok)' if has_firmware
              else 'no firmware'))
