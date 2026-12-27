@@ -19,6 +19,10 @@
 //   - with "install" instead of a language: the same bar check on
 //     /install/ (no language button there; the 404 of firmware/manifest.json
 //     of a site built without firmware is not an error), nothing else;
+//   - the 3D waits for a visitor: at load the hero is its still with the
+//     markers and no canvas on the page (picture hero-waiting-1440), a mouse
+//     move starts the model; the checks after it open the page with
+//     ?viewer-start=1 (the model at once);
 //   - writes the pictures to <out dir>: hero-1440, page-1440 (full page),
 //     screens-markers-1440 (Screens section with the numbered markers),
 //     hero-markers-<page>-1440 (hero viewer with the named markers, the
@@ -383,8 +387,32 @@ async function layoutChecks(page, label) {
 
   // ---------- desktop, light
   if (!INSTALL) {
+    // The 3D waits for a sign of a visitor (js/viewer.js, visitorHere): at
+    // load the hero is its still with the markers and no canvas; a mouse move
+    // starts the model
+    {
+      const { ctx, page } = await newPage(browser, base, 1440, 900, 'light');
+      await page.goto(base + PAGE);
+      await page.evaluate(() => document.fonts.ready);
+      await page.waitForTimeout(1500);
+      const hero = () => page.evaluate(() => {
+        const el = document.getElementById('hero-viewer'), s = window.__viewers['hero-viewer'].state();
+        const img = el.querySelector('.viewer-still');
+        return { live: s.live, canvas: document.querySelectorAll('canvas').length, markers: el.querySelectorAll('.viewer-marker').length,
+          still: img.complete && img.naturalWidth > 0 && getComputedStyle(img).visibility === 'visible' };
+      });
+      const before = await hero();
+      if (before.live || before.canvas) fail(`the 3D started without a visitor (live ${before.live}, ${before.canvas} canvas)`);
+      if (!before.still || !before.markers) fail(`before the 3D starts: still shown ${before.still}, ${before.markers} markers`);
+      await shot(page, 'hero-waiting-1440');
+      await page.mouse.move(400, 400); await page.mouse.move(420, 410);
+      const started = await page.waitForFunction(() => window.__viewers['hero-viewer'].state().ready, null, { timeout: 120000 }).then(() => true, () => false);
+      const after = await hero();
+      if (!started || !after.live) fail('the 3D did not start after a mouse move');
+      await ctx.close();
+    }
     const { ctx, page } = await newPage(browser, base, 1440, 900, 'light');
-    await page.goto(base + PAGE);
+    await page.goto(base + PAGE + '?viewer-start=1');   // the model at once: the checks below wait for it
     await settle(page);
     await revealAll(page);
     const info = await page.evaluate(() => ({ h1: document.querySelectorAll('h1').length, lang: document.documentElement.lang }));
@@ -438,7 +466,7 @@ async function layoutChecks(page, label) {
     let english = null;
     if (lang !== 'en') {
       const en = await newPage(browser, base, 1440, 900, 'light');
-      await en.page.goto(base + '/');
+      await en.page.goto(base + '/?viewer-start=1');
       await settle(en.page);
       await en.page.locator('#hero-viewer').scrollIntoViewIfNeeded();
       english = await probe(en.page);

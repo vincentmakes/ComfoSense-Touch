@@ -17,7 +17,9 @@ Run by build.sh after the copies and before tools/stamp_assets.py.
    addresses stay), its <html lang>, canonical, og:url and og:locale, the
    viewers' data-lang, the language buttons' aria-pressed, the stills
    assets/stills/<name>-<lang>.png of the viewers with screen pages (the
-   file must exist: node tools/render_stills.js <lang>), inLanguage, url
+   file must exist: node tools/render_stills.js <lang>; the same for a
+   still named in srcset, also the smaller <name>-<lang>-<width>.png of
+   tools/make_small_stills.py), inLanguage, url
    and description in the JSON-LD blocks, and the "js" table as
    <script type="application/json" id="i18n"> before </head>. With more than
    one language every version gets the hreflang alternates (each language,
@@ -281,6 +283,8 @@ ATTR_IN_TAG = re.compile(r'(\s)([^\s"\'>/=]+)(?:(\s*=\s*)(?:"([^"]*)"|\'([^\']*)
 PLACEHOLDER = re.compile(r'\{(\w+)\}')
 LD_BLOCK = re.compile(r'(<script type="application/ld\+json">\n)(.*?)(\n\s*</script>)', re.S)
 STILL = re.compile(r'^assets/stills/([a-z0-9]+)-([a-z0-9]+)\.png$')
+# the same still in another width, for srcset (tools/make_small_stills.py)
+STILL_SIZED = re.compile(r'^assets/stills/([a-z0-9]+)-([a-z0-9]+)-(\d+)\.png$')
 
 
 def read_js_array(text, name):
@@ -682,6 +686,21 @@ def language_page(text, tags, lang, built, base, keys, page, js, pages, site, wh
                     problems.append(f'{where}:{el.line}: missing {still} (the still of this viewer in {lang}; '
                                     f'node tools/render_stills.js {lang})')
                 new = set_attr(new, 'src', still)
+            # srcset: the same still in other widths, <name>-<page>[-<width>].png
+            if a.get('srcset'):
+                items = []
+                for item in a['srcset'].split(','):
+                    parts = item.split()
+                    ms = parts and (STILL.match(parts[0]) or STILL_SIZED.match(parts[0]))
+                    if ms and ms.group(2) in pages:
+                        width = '-' + ms.group(3) if ms.re is STILL_SIZED else ''
+                        parts[0] = f'assets/stills/{ms.group(1)}-{ms.group(2)}-{lang}{width}.png'
+                        if not os.path.isfile(os.path.join(site, parts[0])):
+                            problems.append(f'{where}:{el.line}: missing {parts[0]} (srcset of this viewer\'s still in {lang}; '
+                                            + ('python3 tools/make_small_stills.py)' if width else f'node tools/render_stills.js {lang})'))
+                    items.append(' '.join(parts))
+                if items != [' '.join(i.split()) for i in a['srcset'].split(',')]:
+                    new = set_attr(new, 'srcset', ', '.join(i for i in items if i))
         for attr in BUILD_ATTRS:
             while re.search(r'\s' + re.escape(attr) + r'(?=[\s=/>])', new):
                 new = del_attr(new, attr)

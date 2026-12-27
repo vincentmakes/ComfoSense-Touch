@@ -74,7 +74,9 @@ const check = (ok, msg) => { checks++; if (!ok) problems.push(msg); };
       if (/\/network-[a-z]{2}\.png$/.test(u.pathname)) problems.push(`${name}: asks for ${u.pathname}, the animation needs network-first`);
       if (!['127.0.0.1', 'localhost'].includes(u.hostname) && !['data:', 'blob:'].includes(u.protocol)) problems.push(`${name}: request to another host: ${r.url()}`);
     });
-    await page.goto(base + url);
+    // the 3D waits for a sign of a visitor (js/viewer.js): ?viewer-start=1 starts it
+    // at once (with ?viewer-fallback=1 there is nothing to wait for)
+    await page.goto(base + url + (url.includes('?') ? '' : '?viewer-start=1'));
     if (opt.js === false) return { ctx, page };
     await page.addStyleTag({ content: 'html { scroll-behavior: auto !important; }' });
     check(await page.evaluate(() => !window.__mounting.state().ready) , `${name}: built before the section was near`);

@@ -6,7 +6,7 @@
 // then the still picture stays. Built when the section comes near the window.
 import * as THREE from './vendor/three.module.min.js';
 import { LANGS } from './devices.js';
-import { DEG, MAX_DPR, HAS_WEBGL, reduced, loadModel, loadScreen, makeRenderer, lightScene, applyEnv, renewEnv } from './viewer.js';
+import { DEG, MAX_DPR, hasWebgl, visitorHere, reduced, loadModel, loadScreen, makeRenderer, lightScene, applyEnv, renewEnv } from './viewer.js';
 import { STEPS, TOTAL, stepAt, poseAt } from './mounting_steps.js';
 import { buildMounting } from './mounting_scene.js';
 import { t } from './i18n.js';
@@ -53,7 +53,10 @@ function init(el) {
 
 // ---------------------------------------------------------------- build
 async function mount(v) {
-  if (HAS_WEBGL) {
+  // as the viewers: the 3D starts at the first sign of a visitor (js/viewer.js);
+  // tools/still.html (data-still) has no visitor
+  if (v.el.dataset.still !== 'true') await visitorHere;
+  if (hasWebgl()) {
     try { await build(v); v.live = true; } catch (e) { console.error('mounting:', e.message); }
   }
   if (!v.live) {

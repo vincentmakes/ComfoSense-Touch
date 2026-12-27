@@ -6,9 +6,10 @@
    is separate and only uses the tokens below.
    ============================================================ */
 
-/* Inter, variable weight, latin subset (from @fontsource-variable/inter,
+/*! Inter, variable weight, latin subset (from @fontsource-variable/inter,
    SIL Open Font License, assets/fonts/LICENSE-Inter.txt). Served from the
    site: the page makes no request to another host. */
+/* (the "!" keeps the note above in the published file: tools/minify_css.py) */
 @font-face {
   font-family: 'Inter';
   font-style: normal;

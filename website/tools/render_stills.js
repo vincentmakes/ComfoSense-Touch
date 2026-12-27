@@ -9,7 +9,9 @@
 //   de, fr, ...: the stills that show a screen, with the screen in that
 //   language (<name>-<lang>.png), for the main page in that language
 //   (tools/build_pages.py puts them on /<lang>/ and fails while one is missing)
-// The PNGs are then re-compressed losslessly with Pillow when python3 has it.
+// The PNGs are then re-compressed losslessly with Pillow when python3 has it,
+// and tools/make_small_stills.py makes the smaller copy of the hero's still
+// (wall-main*-700.png, for srcset).
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
@@ -96,5 +98,10 @@ for f in sys.argv[1:]:
   await browser.close();
   server.close();
   if (quantize(files)) console.log('re-compressed (lossless)');
+  // the hero's still also has a smaller copy (srcset of the main page)
+  if (files.some((f) => /^wall-main(-[a-z]{2})?\.png$/.test(path.basename(f)))) {
+    try { execFileSync('python3', [path.join(__dirname, 'make_small_stills.py')], { stdio: 'inherit' }); }
+    catch (e) { console.error('the smaller copies of the hero still were not made: run python3 tools/make_small_stills.py (needs Pillow)'); process.exitCode = 1; }
+  }
   for (const f of files) console.log(path.basename(f), fs.statSync(f).size, 'bytes');
 })().catch((e) => { console.error(e); process.exit(1); });
