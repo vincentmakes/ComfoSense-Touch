@@ -31,6 +31,13 @@ theme:
   icon:
     repo: fontawesome/brands/github
 
+# Build hooks: llms.txt at the site root (a summary of the site for language
+# models), written from the navigation below at every build; and a name for
+# the theme's search box (a dialog without a name otherwise).
+hooks:
+  - scripts/docs/llms_txt.py
+  - scripts/docs/search_dialog_name.py
+
 # Files in docs/ that are not part of the site: the 3D models, the diagram
 # sources, Zehnder's service manual (not re-published), the older planning
 # notes and the build files of the site itself.

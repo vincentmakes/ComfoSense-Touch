@@ -183,6 +183,40 @@ def test_faq(tmp):
     check('second run changes nothing', snapshot(root) == before)
 
 
+NOT_FOUND = """<!DOCTYPE html>
+<html lang="en">
+<head>
+  <title>Page not found</title>
+  <meta name="robots" content="noindex">
+</head>
+<body><h1>Page not found</h1></body>
+</html>
+"""
+
+
+def test_not_found_page(tmp):
+    """404.html (the page for unknown addresses): no canonical needed, not in
+    the sitemap, left as it is; with a canonical link the build fails."""
+    root = os.path.join(tmp, 'notfound')
+    make_site(root)
+    write(os.path.join(root, '404.html'), NOT_FOUND)
+    r = run(root, '--lastmod', '2026-01-31')
+    check('404 page: run exits 0', r.returncode == 0, r.stderr)
+    sitemap = read(os.path.join(root, 'sitemap.xml'))
+    check('404 page: not in the sitemap', '404' not in sitemap and sitemap.count('<url>') == 2, sitemap)
+    check('404 page: unchanged', read(os.path.join(root, '404.html')) == NOT_FOUND)
+
+    root = os.path.join(tmp, 'notfound-canonical')
+    make_site(root)
+    write(os.path.join(root, '404.html'),
+          NOT_FOUND.replace('</head>', '  <link rel="canonical" href="https://example.test/404">\n</head>'))
+    before = snapshot(root)
+    r = run(root, '--lastmod', '2026-01-31')
+    check('404 page with a canonical: exit 1', r.returncode == 1, f'exit {r.returncode}')
+    check('404 page with a canonical: message', '404.html: has a <link rel="canonical">' in r.stderr, r.stderr)
+    check('404 page with a canonical: nothing changed or added', snapshot(root) == before)
+
+
 def test_lastmod(tmp):
     plain = os.path.join(tmp, 'not-git')
     os.makedirs(plain)
@@ -487,6 +521,7 @@ def test_language_failures(tmp):
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         test_faq(tmp)
+        test_not_found_page(tmp)
         test_lastmod(tmp)
         test_loose_markup(tmp)
         test_failures(tmp)

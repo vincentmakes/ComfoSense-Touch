@@ -43,7 +43,9 @@ Run by build.sh after the copies and before tools/stamp_assets.py.
    no such block: the visible list is the only place a question is written.
    The JSON keeps non-ASCII letters as they are and writes every "<" as
    \\u003c, so no text can end the script element.
-2. sitemap.xml at the site root: one <url> per .html page, <loc> = the
+2. sitemap.xml at the site root: one <url> per .html page (but 404.html,
+   the page for unknown addresses: it has no canonical address and is left
+   out; one with a canonical link fails), <loc> = the
    page's <link rel="canonical"> (with the language versions as
    xhtml:link alternates when there is more than one), <lastmod> = --lastmod if given, else the
    date of the last git commit that touched the website folder, else of
@@ -72,6 +74,9 @@ from urllib.parse import urlsplit
 from xml.sax.saxutils import escape as xml_escape
 
 MAIN_PAGE = 'index.html'
+# The page Cloudflare Pages serves with status 404 for every unknown address:
+# no canonical address, not in sitemap.xml.
+NOT_FOUND_PAGE = '404.html'
 SITEMAP = 'sitemap.xml'
 BUILT_ATTR = 'data-built'
 FAQ_BUILT = 'faq'
@@ -973,6 +978,11 @@ def build(site, lastmod, i18n_dir=None):
     main_pages = {MAIN_PAGE if l == 'en' else f'{l}/{MAIN_PAGE}' for l in built}
     alternates = ([(l, page_url(base, l)) for l in built] + [('x-default', base)]) if len(built) > 1 else []
     for rel in pages:
+        if rel == NOT_FOUND_PAGE:
+            if parse_page(texts[rel]).canonical:
+                problems.append(f'{rel}: has a <link rel="canonical"> (the page for unknown addresses '
+                                'has no address of its own and is not in the sitemap)')
+            continue
         try:
             new, count, canonical = build_page(texts[rel], rel)
         except BuildError as exc:

@@ -46,6 +46,9 @@ rm -rf _site
 mkdir -p _site
 
 cp index.html _site/
+# The page for unknown addresses: with it Cloudflare Pages answers them with
+# status 404, without it with the main page and status 200.
+cp 404.html _site/
 cp -r install _site/
 cp -r css _site/
 cp -r js _site/
@@ -58,6 +61,8 @@ cp favicon.ico site.webmanifest _site/
 [ -f _headers ] && cp _headers _site/
 cp _routes.json _site/
 [ -f robots.txt ] && cp robots.txt _site/
+# Summary of the site for language models (llmstxt.org)
+cp llms.txt _site/
 
 # Firmware for the install page
 if [ -n "$FIRMWARE_DIR" ]; then

@@ -1186,6 +1186,14 @@ html:not(.js) .mount-controls,
 .back-link svg { transform: rotate(180deg); }
 .back-link:hover svg { transform: rotate(180deg) translateX(2px); }
 
+/* ---------- page not found (404.html) ---------- */
+/* Room under the buttons, and tall enough that the footer is not in the
+   middle of a large window. */
+.notfound {
+  min-height: 60vh;
+  padding-bottom: 96px;
+}
+
 .install-section { padding-top: 0; }
 
 .install {
