@@ -135,6 +135,7 @@ Passes with a one-line summary. Python 3, standard library only.
 """
 
 import hashlib
+import html
 import json
 import os
 import re
@@ -1005,6 +1006,73 @@ def check_mounting(site, pages, problems):
             problems.append(f'{source}: steps {MOUNT_STEP.findall(body)} in #mounting, expected {wanted} (js/mounting_steps.js)')
 
 
+STILL_IMG = re.compile(r'<img\b[^>]*>')
+STILL_WIDTH = re.compile(r'-(\d+)(?=\.png$)')
+
+
+def check_still_sizes(site, pages, problems):
+    """A viewer's still with srcset (the hero: the 1040 px picture and the
+    smaller copy of tools/make_small_stills.py): every candidate is
+    "<address> <N>w", a PNG N pixels wide, of the same picture as src (same
+    name, so the same language; the copy's name ends in -<N>), src is one of
+    them, and the tag has sizes. On every version of the main page the hero's
+    still must have one: without it the first picture of the page is the
+    large one on every screen. And every other still of that page with the
+    hero's picture must have the hero's srcset and sizes, word for word:
+    else the browser can pick another file for it and fetch both. Returns
+    the number of candidates checked."""
+    count = 0
+    for page in pages:
+        source = os.path.relpath(page, site).replace(os.sep, '/')
+        with open(page, encoding='utf-8') as fh:
+            text = fh.read()
+        hero = re.search(r'<div\b[^>]*\sid="hero-viewer"[^>]*>\s*(<img\b[^>]*>)', text)
+        if is_main_page(source) and not (hero and re.search(r'\ssrcset="', hero.group(1))):
+            problems.append(f'{source}: the still of #hero-viewer has no srcset (the smaller copy, tools/make_small_stills.py)')
+        elif is_main_page(source):
+            pick = lambda tag: [re.findall(r'\s%s="([^"]*)"' % k, tag) for k in ('src', 'srcset', 'sizes')]
+            want = pick(hero.group(1))
+            for tag in STILL_IMG.findall(text):
+                if re.search(r'\sclass="[^"]*\bviewer-still\b', tag) and pick(tag)[0] == want[0] and pick(tag) != want:
+                    problems.append(f'{source}: a still with the hero\'s picture has another srcset or sizes than the hero\'s '
+                                    f'(the browser would fetch two files): {pick(tag)[1:]}, expected {want[1:]}')
+        for tag in STILL_IMG.findall(text):
+            if not re.search(r'\sclass="[^"]*\bviewer-still\b', tag):
+                continue
+            srcset = re.search(r'\ssrcset="([^"]*)"', tag)
+            if srcset is None:
+                continue
+            src = re.search(r'\ssrc="([^"]*)"', tag)
+            name = lambda address: os.path.basename(urlsplit(html.unescape(address)).path)
+            own = name(src.group(1)) if src else ''
+            if not re.search(r'\ssizes="[^"]+"', tag):
+                problems.append(f'{source}: the still {own} has srcset but no sizes')
+            names = []
+            for item in html.unescape(srcset.group(1)).split(','):
+                parts = item.split()
+                if len(parts) != 2 or not re.fullmatch(r'[1-9]\d*w', parts[1]):
+                    problems.append(f'{source}: srcset of the still {own}: "{item.strip()}" is not "<address> <N>w"')
+                    continue
+                count += 1
+                width = int(parts[1][:-1])
+                names.append(name(parts[0]))
+                path = resolve(site, os.path.dirname(page), parts[0])
+                size = png_size(path) if path and os.path.isfile(path) else None
+                if size is None:
+                    problems.append(f'{source}: srcset of the still {own}: {names[-1]} is missing or not a PNG')
+                elif size[0] != width:
+                    problems.append(f'{source}: srcset of the still {own}: {names[-1]} is {size[0]} pixels wide, '
+                                    f'the page says {width}w')
+                if STILL_WIDTH.sub('', names[-1]) != own:
+                    problems.append(f'{source}: srcset of the still {own}: {names[-1]} is another picture '
+                                    f'(expected {own} or its copy {own[:-4]}-<width>.png)')
+                elif names[-1] != own and STILL_WIDTH.search(names[-1]).group(1) != str(width):
+                    problems.append(f'{source}: srcset of the still {own}: {names[-1]} is listed as {width}w')
+            if own and own not in names:
+                problems.append(f'{source}: srcset of the still {own} does not list {own} itself')
+    return count
+
+
 def check_webapp(site, pages, langs, problems):
     """The web app's pictures (tools/render_webapp.js), one per language, and
     on every version of the main page the section #web-app with one viewer of
@@ -1681,6 +1749,7 @@ def main(argv):
     llms_links = check_llms(site, main_canonical_of(site), problems)
     check_mounting(site, pages, problems)
     check_webapp(site, pages, arrays.get('LANGS', []), problems)
+    still_sizes = check_still_sizes(site, pages, problems)
     check_credit(site, pages, problems)
     check_brand(site, pages, problems)
 
@@ -1706,7 +1775,7 @@ def main(argv):
           f'{models} model file(s) parse, '
           f'{pieces} demo piece(s) fit their atlas and the screen, installer {installer}, '
           'author credit ok, logo, icons and site.webmanifest ok, _routes.json ok, '
-          f'{NOT_FOUND_PAGE} ok, {LLMS_FILE} ok ({llms_links} links), '
+          f'{NOT_FOUND_PAGE} ok, {LLMS_FILE} ok ({llms_links} links), still sizes ok ({still_sizes}), '
           + 'two install buttons, _headers ok, '
           + (f'firmware {firmware} (files match firmware.json, update manifest ok)' if has_firmware
              else 'no firmware'))

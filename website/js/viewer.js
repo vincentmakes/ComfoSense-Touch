@@ -23,6 +23,33 @@ const ENV_INTENSITY = 0.9;
 export const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
 const params = new URLSearchParams(location.search);
 const FORCE_FALLBACK = params.get('viewer-fallback') === '1';
+
+// The 3D starts at the first sign of a visitor, not while the page loads:
+// until then every viewer shows its still picture with the markers. Making
+// the WebGL context, the model and the shaders, and then drawing the turning
+// model, is the heaviest work of the page; done at load it kept a slow phone
+// (and every speed test) busy for seconds. A sign is the first pointer move,
+// press, touch, key, wheel or scroll (a page opened at a #section scrolls by
+// itself: the visitor asked for that place). The start then waits START_WAIT
+// and for an idle moment, so it does not land on the gesture itself: a first
+// tap on a button gets its answer before the model is built.
+// ?viewer-start=1 starts at once: for tools that wait for the live model.
+// With ?viewer-fallback=1 there is nothing to wait for.
+const START_NOW = params.get('viewer-start') === '1';
+const START_WAIT = 350;
+export const visitorHere = new Promise((resolve) => {
+  if (START_NOW || FORCE_FALLBACK) { resolve(); return; }
+  const SIGNS = ['pointermove', 'pointerdown', 'touchstart', 'keydown', 'wheel', 'scroll'];
+  const opts = { passive: true, capture: true };
+  const seen = () => {
+    SIGNS.forEach((s) => window.removeEventListener(s, seen, opts));
+    setTimeout(() => {
+      if (window.requestIdleCallback) window.requestIdleCallback(() => resolve(), { timeout: 1000 });
+      else resolve();
+    }, START_WAIT);
+  };
+  SIGNS.forEach((s) => window.addEventListener(s, seen, opts));
+});
 // Language of the page (<html lang>): the stills of the devices with a screen
 // are <device>-<page>-<lang>.png on a language page (tools/build_pages.py also
 // writes that address into the page), English keeps <device>-<page>.png
@@ -80,7 +107,13 @@ function webglAvailable() {
     return !!(c.getContext('webgl2') || c.getContext('webgl'));
   } catch (e) { return false; }
 }
-export const HAS_WEBGL = webglAvailable();
+// Asked when a viewer starts, not when the page loads: the test makes a WebGL
+// context, which is slow where the browser draws 3D in software
+let webgl = null;
+export function hasWebgl() {
+  if (webgl === null) webgl = webglAvailable();
+  return webgl;
+}
 
 // ---------------------------------------------------------------- attributes
 function readAttrs(v) {
@@ -598,7 +631,12 @@ function updateStill(v) {
   applyStillScale(v);
   const name = stillName(v.dev, v.dev.stills[v.page] || v.dev.stills.main);
   const url = asset('stills/' + name);
-  if (img.src !== url && v.dev.stills[v.page]) img.src = url;
+  if (img.src !== url && v.dev.stills[v.page]) {
+    // another picture: srcset (the hero's two widths) names the first one
+    // and would win over src
+    img.removeAttribute('srcset'); img.removeAttribute('sizes');
+    img.src = url;
+  }
 }
 
 // ---------------------------------------------------------------- mount
@@ -621,15 +659,27 @@ async function mount(v) {
   addOverlay(v);
   bindLists(v);
   new ResizeObserver(() => resize(v)).observe(v.el);
-  let live = false;
-  if (HAS_WEBGL && v.el.dataset.fallback !== 'true') {
-    try { live = await buildLive(v); } catch (e) { console.error('viewer:', e.message, e.stack); live = false; }
-  }
-  v.live = live;
+  // Part one, when the viewer comes near the window: the still picture
+  // (rendered with the start camera at 1:1) with the markers on top
+  v.live = false;
   resize(v);
   buildMarkers(v);
+  updateStill(v);
+  placeMarkers(v);
+  // Part two, at the first sign of a visitor (see visitorHere): the 3D model.
+  // tools/still.html (data-still) has no visitor: at once
+  let live = false;
+  if (v.el.dataset.fallback !== 'true') {
+    if (v.el.dataset.still !== 'true') await visitorHere;
+    if (hasWebgl()) {
+      try { live = await buildLive(v); } catch (e) { console.error('viewer:', e.message, e.stack); live = false; }
+    }
+  }
+  v.live = live;
+  v.w = v.h = null;      // the size again: the renderer is new
+  resize(v);             // (the markers stay: displayMatrixOf() is build()'s matrix)
   if (!live) {
-    // still picture: rendered with the start camera at 1:1, markers on top
+    // no WebGL: the still stays
     v.el.classList.add('is-fallback');
     if (v.renderer) { v.renderer.dispose(); v.renderer = null; }
     if (v.canvas) v.canvas.remove();

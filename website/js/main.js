@@ -32,7 +32,12 @@
       nav.classList.toggle('scrolled', window.scrollY > 50);
     };
     window.addEventListener('scroll', updateNav, { passive: true });
-    updateNav();
+    // Not at once: reading scrollY here would make the browser lay out the
+    // whole page inside this script, before its first paint (PageSpeed:
+    // "forced reflow"). A page that starts scrolled (reload, #section) gets
+    // a scroll event; the load event covers the rest.
+    if (document.readyState === 'complete') updateNav();
+    else window.addEventListener('load', updateNav);
   }
 
   // --- Menu button (below 1200 px) and language menu ---

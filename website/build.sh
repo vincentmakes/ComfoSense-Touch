@@ -23,6 +23,9 @@
 # page); a failure (a missing or unknown key, an untranslated text, ...)
 # fails the build.
 #
+# Then tools/minify_css.py takes the comments and the indentation out of the
+# style sheets in _site/css (not out of the sources); a failure fails the build.
+#
 # Last step: tools/stamp_assets.py adds ?v=<version> to the addresses of the
 # files under assets/ in the pages (and data-asset-version on <html>, read by
 # js/viewer.js), so a changed file gets a new address; a failure fails the build.
@@ -85,6 +88,13 @@ fi
 # FAQ structured data and sitemap.xml (after the copies, before the stamp)
 if ! python3 tools/build_pages.py _site --i18n i18n; then
   echo "ERROR: the pages could not be built (see the lines above)" >&2
+  exit 1
+fi
+
+# Smaller style sheets: comments and indentation out of the copies in
+# _site/css (the sources in css/ stay as written)
+if ! python3 tools/minify_css.py _site/css; then
+  echo "ERROR: the style sheets could not be made smaller (see the line above)" >&2
   exit 1
 fi
 

@@ -329,7 +329,7 @@ LANG_MAIN = """<!DOCTYPE html>
   <h1 data-i18n="hero.title">Control <em>your</em> unit</h1>
   <p data-i18n="hero.code">Send <code>ventilation_level_2</code> now.</p>
   <div class="viewer" data-viewer data-device="wall" data-page="main" data-lang="en">
-    <img class="viewer-still" src="assets/stills/wall-main.png" srcset="assets/a.png 1x, ./assets/b.png 2x" alt="A wall display" data-i18n-attr="alt:viewer.alt">
+    <img class="viewer-still" src="assets/stills/wall-main.png" srcset="assets/a.png 300w, ./assets/b.png 600w, assets/stills/wall-main-700.png 700w, assets/stills/wall-main.png 1040w" sizes="50vw" alt="A wall display" data-i18n-attr="alt:viewer.alt">
   </div>
   <button data-set-lang="en" aria-pressed="true">EN</button>
   <button data-set-lang="de" aria-pressed="false">DE</button>
@@ -372,6 +372,7 @@ def make_lang_site(root, main=LANG_MAIN, de=LANG_DE, js=LANG_JS, extra=None):
           "export const PAGES = ['main', 'performance'];\nexport const LANGS = ['en', 'de', 'fr'];\n")
     write(os.path.join(root, 'site', 'js', 'i18n.js'), js)
     write(os.path.join(root, 'site', 'assets', 'stills', 'wall-main-de.png'), 'png')
+    write(os.path.join(root, 'site', 'assets', 'stills', 'wall-main-de-700.png'), 'png')
     os.makedirs(os.path.join(root, 'i18n'), exist_ok=True)
     if de is not None:
         write(os.path.join(root, 'i18n', 'de.json'), json.dumps(de, ensure_ascii=False))
@@ -423,7 +424,9 @@ def test_languages(tmp):
     check('de: same-as-English key kept', '<a href="#faq">FAQ</a>' in de)
     check('de: ../ before local addresses', 'href="../css/a.css"' in de and 'href="../install/"' in de
           and 'href="../"' in de and 'href="../de/"' in de)
-    check('de: srcset', 'srcset="../assets/a.png 1x, ../assets/b.png 2x"' in de, de)
+    check('de: srcset, the stills in German',
+          'srcset="../assets/a.png 300w, ../assets/b.png 600w, ../assets/stills/wall-main-de-700.png 700w, '
+          '../assets/stills/wall-main-de.png 1040w" sizes="50vw"' in de, de)
     check('de: anchors and other hosts unchanged', 'href="#faq"' in de and 'href="https://github.com/x/y"' in de)
     check('de: still in German', 'src="../assets/stills/wall-main-de.png"' in de)
     check('de: viewer data-lang', 'data-lang="de"' in de and 'data-lang="en"' not in de)
@@ -513,6 +516,8 @@ def test_language_failures(tmp):
                  extra={'fr.json': json.dumps(fr)})
     lang_failure(tmp, 'marker differs', '"js" marker.controls is \'Steuerung\'', changed(js__marker__controls='Steuerung'))
     lang_failure(tmp, 'missing still', 'missing assets/stills/wall-main-de.png', unlink=os.path.join('assets', 'stills', 'wall-main-de.png'))
+    lang_failure(tmp, 'missing small still', 'missing assets/stills/wall-main-de-700.png (srcset',
+                 unlink=os.path.join('assets', 'stills', 'wall-main-de-700.png'))
     lang_failure(tmp, 'language not in LANGS', 'i18n/pt.json: pt is not a language of LANGS', extra={'pt.json': '{}'})
     lang_failure(tmp, 'English file', 'i18n/en.json: English has no file', extra={'en.json': '{}'})
     lang_failure(tmp, 'not JSON', 'i18n/de.json: not valid JSON', de=None, extra={'de.json': '{'})
