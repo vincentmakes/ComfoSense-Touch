@@ -516,7 +516,9 @@ async function layoutChecks(page, label) {
       if (!at) fail('device demo did not load');
       else {
         await page.mouse.click(at.x, at.y);
-        await page.waitForTimeout(300);
+        // the text comes with the next frame: up to 5 s on a busy machine (software WebGL)
+        await page.waitForFunction(() => [...document.querySelectorAll('#hero-viewer [aria-live]')].some((e) => e.textContent.trim()),
+          null, { timeout: 5000 }).catch(() => {});
         const said = await page.evaluate(() => {
           const text = [...document.querySelectorAll('#hero-viewer [aria-live]')].map((e) => e.textContent).join(' ').trim();
           const table = document.getElementById('i18n');
