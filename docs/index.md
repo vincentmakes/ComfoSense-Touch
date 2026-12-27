@@ -14,6 +14,9 @@ ComfoSense Touch is a firmware for the Waveshare ESP32-S3 4 inch touch display. 
 </tr>
 </table>
 
+!!! tip "Website"
+    [comfosense-touch.verdet.me](https://comfosense-touch.verdet.me/): see the device in 3D, press its screen, then [install the firmware from the browser](https://comfosense-touch.verdet.me/install/).
+
 !!! info "Current release"
     See the [Release Notes](release-notes.md) for the current version and the full history.
 
