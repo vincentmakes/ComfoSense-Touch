@@ -1056,6 +1056,9 @@ html:not(.js) .mount-controls,
 
 .video-link:hover .play { transform: scale(1.05); }
 
+/* The second video sits close under the first. */
+.video-link + .video-link { margin-top: 16px; }
+
 .video-title {
   display: block;
   font-size: 20px;
@@ -1083,6 +1086,20 @@ html:not(.js) .mount-controls,
   width: 16px;
   height: 16px;
 }
+
+/* The project's pages on other sites, under the videos. */
+.video-pages {
+  margin-top: 24px;
+  font-size: 15px;
+  color: var(--dark-text-2);
+}
+
+.video-pages a {
+  font-weight: 600;
+  color: var(--cyan);
+}
+
+.video-pages a:hover { text-decoration: underline; }
 
 /* ---------- about (the author, #about) ---------- */
 /* Photo and links left, text right; one column below 860 px. */
