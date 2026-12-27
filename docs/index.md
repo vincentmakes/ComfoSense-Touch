@@ -47,6 +47,13 @@ The photos of the board and the notes from the research behind this project are 
 - [ComfoAir emulation with a USB to CAN analyzer](developer-guide/can-emulation.md)
 - [Wall mount, desktop mount and bridge box pictures](getting-started/mounting.md)
 
+## Videos and project pages
+
+- [Demo ComfoSense Touch](https://youtu.be/69VF5-dpnYU) (2 min, YouTube)
+- [ComfoAir Q350 controlled by Waveshare ESP32 S3 Devices](https://youtu.be/65SZh4qoj3Y) (YouTube): a bridge and a remote client
+- [Alternative to Zehnder ComfoAir Q controller](https://hackaday.io/project/204316-alternative-to-zehnder-comfoair-q-controller) on Hackaday.io
+- [Alternative to Zehnder ComfoAir Q controller](https://www.hackster.io/vincentmakes/alternative-to-zehnder-comfoair-q-controller-cf87f8) on Hackster.io
+
 ## Where to go next
 
 | Section | What is in it |
