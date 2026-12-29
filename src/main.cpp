@@ -1313,7 +1313,8 @@ void setup() {
     }
   }
   
-  // Control manager works in both modes (sends commands, doesn't update display directly)
+  // Control manager works in both modes; with a display it draws the start speed
+  // (after GUI_init())
   controlMgr->setup();
   
   // ========================================================================

@@ -62,6 +62,11 @@ A due filter change, service mode, a manual bypass and the like are in
 - **The values 321 to 329 of the unit were read as error flags.** They belong
   to its schedule, so an error of the unit was never shown and a wrong one
   could have been.
+- **The fan symbol on the main screen is drawn right after a start,** also
+  when the unit runs at speed 2. Before, the pictures of all speeds stayed on
+  top of each other until the speed changed. Thanks to @Flarna, who reported
+  it with the fix
+  ([discussion #58](https://github.com/vincentmakes/ComfoSense-Touch/discussions/58)).
 
 ## [2.4.0] - 2026-12-26
 
