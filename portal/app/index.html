@@ -72,7 +72,7 @@ text { fill: #fff; font: 400 16px M, sans-serif; text-anchor: middle; white-spac
 .m { font: 500 14px M, sans-serif; }
 .f { font: 500 36px M, sans-serif; }
 .l { text-anchor: start; }
-.cy { fill: var(--cyan); } .ye { fill: var(--yellow); } .so { fill: var(--soft); }
+.cy { fill: var(--cyan); } .ye { fill: var(--yellow); } .so { fill: var(--soft); } .er { fill: #ffbc09; font: 500 14px M, sans-serif; }
 
 button { position: absolute; margin: 0; padding: 0; border: 0; background: none; color: #fff; font: 700 18px/20px M, sans-serif;
   text-align: center; cursor: pointer; touch-action: pan-y; white-space: nowrap; }
@@ -273,9 +273,15 @@ function show() {
   const level = s ? num(s, "wifi") || 0 : -1;
   [...$("wifi").children].forEach((el, i) => el.classList.toggle("on", level >= i));
   $("warn").style.display = s && (s.filter_warn === true || s.error === true) ? "" : "none";
-  const line = (str(s, "filter_line") || S("FILTER_CHANGE") + "\n" + NO).split("\n");
+  // A fault of the unit takes the filter line's place, in montserrat_14 (show_filter_line() in screen.c);
+  // a name of one line sits in the middle
+  const fault = str(s, "error_line");
+  const line = (fault || str(s, "filter_line") || S("FILTER_CHANGE") + "\n" + NO).split("\n");
   put($("filter1"), line[0]);
   put($("filter2"), line[1] || "");
+  for (const id of ["filter1", "filter2"]) $(id).classList.toggle("er", fault !== "");
+  $("filter1").setAttribute("y", fault && !line[1] ? 49 : 41);
+  $("filter2").setAttribute("y", fault ? 57 : 58);
 
   const mode = str(s, "mode");
   put($("mode").querySelector("text"), S(mode === "auto" ? "AUTO" : mode === "manual" ? "MANUAL" : "MODE"));

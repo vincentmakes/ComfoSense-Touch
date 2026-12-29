@@ -346,6 +346,39 @@ test("warning icon: filter or error of the unit; Wi-Fi levels", async () => {
   }
 });
 
+test("a fault of the unit: its name in the filter line's place, then the filter line again", async () => {
+  const page = await open();
+  // Both lines: text, colour and place inside the screen; the icon
+  const slot = () => page.evaluate(() => { const b = stage.getBoundingClientRect();
+    return JSON.stringify([...[filter1, filter2].map((e) => { const r = e.getBoundingClientRect(), c = getComputedStyle(e);
+      return [e.textContent, c.fill, c.font, e.getAttribute("x"), e.getAttribute("y"), r.left - b.left, r.top - b.top]; }), getComputedStyle(warn).display]); });
+  const before = await slot();
+  const fault = async (error_line) => {
+    await setLive({ error: true, error_line });
+    await page.waitForFunction((l) => live.error_line === l, error_line);
+    return JSON.parse(await slot());
+  };
+  const free = () => page.evaluate(() => { const icon = warn.getBoundingClientRect(), bar = document.querySelector("#main rect").getBoundingClientRect();
+    return [filter1, filter2].filter((e) => e.textContent).every((e) => { const r = e.getBoundingClientRect();
+      return r.left >= icon.right && r.right <= bar.right - 2 && r.top >= bar.top && r.bottom <= bar.bottom; }); });
+  const was = JSON.parse(before), two = await fault("SENSOR_ODA\nERROR");
+  eq(two[0][0] + "/" + two[1][0], "SENSOR_ODA/ERROR", "lines"); eq(await page.locator("#warn").isVisible(), true, "icon");
+  ok(!(await page.locator("#main").textContent()).includes("Filter change"), "the filter text is still shown");
+  for (const i of [0, 1]) { eq(two[i][1], "rgb(255, 188, 9)", "colour"); ok(/^500 14px/.test(two[i][2]), "font: " + two[i][2]); eq(two[i][3], was[i][3], "middle of the lines"); }
+  eq(two[0][4] + " " + two[1][4], "41 57", "baselines");
+  eq(await page.evaluate(cut), "", "cut"); ok(await free(), "beside the icon, inside the bar");
+  const long = await fault("GROUND_HEAT_\nCONNECT ERROR");
+  eq(long[0][0] + "/" + long[1][0], "GROUND_HEAT_/CONNECT ERROR", "longest"); eq(await page.evaluate(cut), "", "longest: cut"); ok(await free(), "longest: beside the icon, inside the bar");
+  const one = await fault("ERROR 1030");
+  eq(one[0][0] + "/" + one[1][0], "ERROR 1030/", "one line"); eq(one[0][4], "49", "one line in the middle");
+  const markup = await fault("<b>A</b>\n&amp;");
+  eq(markup[0][0] + "/" + markup[1][0], "<b>A</b>/&amp;", "text only");
+  await setLive({ error: false }); await page.waitForFunction(() => live.error === false);
+  eq(await page.evaluate(() => "error_line" in live), false, "key without a fault"); eq(await slot(), before, "the filter line as before");
+  await setLive({ error: true, error_line: 5 }); await page.waitForFunction(() => live.error_line === 5);
+  eq(await text(page, "filter1"), "Filter change", "not a text"); eq(await page.locator("#warn").isVisible(), true, "icon without a name");
+});
+
 test("three failed polls: no bars, every value --; back with the next good answer", async () => {
   const page = await open();
   await setDown("drop");

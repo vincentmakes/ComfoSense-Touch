@@ -519,6 +519,98 @@ namespace comfoair {
         now - speedArbiter.lastCommandAt() >= MAIN_STATE_QUIET_MS) {
       publishFanSpeed();
     }
+    // The known set, or "unknown" once the unit left enough requests without
+    // an answer (it replaces a fault the broker kept from before a restart).
+    // Until then nothing
+    if (errorPoll.state() != ErrorPoll::NOT_KNOWN_YET) publishErrors();
+  }
+
+  // ============================================================================
+  // ACTIVE ERRORS OF THE UNIT (rules in unit_errors.h)
+  // ============================================================================
+
+  bool ComfoAir::takeErrorReply(const CAN_FRAME& frame) {
+    unsigned long now = millis();
+    if ((frame.id & 0x3F) == ErrorReply::NODE_UNIT) errorPoll.onUnitHeard(now);
+
+    // Before the frame is read: it may answer a later command of ours that has
+    // the same sequence number as the request
+    if (errorReply.sequenceReused(comfoMessage.sentCount()) && errorPoll.onNoAnswer(now)) {
+      onErrorsChanged();
+    }
+
+    switch (errorReply.onFrame(frame.id, frame.data.uint8, frame.length, frame.rtr, now)) {
+      case ErrorReply::IGNORED:
+        return false;
+
+      case ErrorReply::PARTIAL:
+        break;
+
+      case ErrorReply::COMPLETE:
+        if (errorPoll.onAnswer(ErrorSet(errorReply.bytes()), now)) onErrorsChanged();
+        break;
+
+      case ErrorReply::REFUSED: {
+        bool changed = errorPoll.onRefused(now);
+        if (errorPoll.refusals() == 1) {   // once per row of refusals
+          Serial.println("ComfoAir: MVHR refused the request for its errors");
+        }
+        if (changed) onErrorsChanged();
+        break;
+      }
+
+      case ErrorReply::BROKEN:
+        if (errorPoll.onNoAnswer(now)) onErrorsChanged();
+        break;
+    }
+    return true;
+  }
+
+  void ComfoAir::processErrorPoll() {
+    unsigned long now = millis();
+    if (errorReply.poll(now) && errorPoll.onNoAnswer(now)) onErrorsChanged();
+
+    if (!errorPoll.due(now) || commandBeingChecked()) return;
+    // A request that could not be queued ends in the timeout, like a lost one
+    comfoMessage.requestActiveErrors();
+    errorReply.expect(comfoMessage.lastSequence(), now, comfoMessage.sentCount());
+    errorPoll.onSent(now);
+  }
+
+  void ComfoAir::onErrorsChanged() {
+    const ErrorSet& set = errorPoll.current();   // empty while unknown
+    bool known = errorPoll.known();
+    if (known) {
+      char text[200];   // the web log cuts a line at 255
+      set.formatLog(text, sizeof(text));
+      Serial.printf("ComfoAir: MVHR errors: %s\n", text);
+    } else {
+      Serial.println("ComfoAir: MVHR errors: unknown (no answer)");
+    }
+    publishErrors();
+    liveValues.setErrors(set, known);
+    if (errorManager) errorManager->setErrors(set, known);
+  }
+
+  void ComfoAir::publishErrors() {
+    if (!mqtt || !mqtt->isConnected()) return;
+    char t[topic::SIZE];
+    if (!errorPoll.known()) {
+      mqtt->writeToTopic(topic::state(t, sizeof(t), "errors"), "unknown", true);
+      mqtt->writeToTopic(topic::state(t, sizeof(t), "error_text"), "unknown", true);
+      return;
+    }
+
+    char ids[300];   // the MQTT buffer (512) also holds the topic
+    if (errorPoll.current().formatIds(ids, sizeof(ids))) {
+      mqtt->writeToTopic(topic::state(t, sizeof(t), "errors"), ids, true);
+    } else {
+      Serial.println("ComfoAir: MVHR errors: too many to publish");
+    }
+    char text[ErrorSet::TEXT_PAYLOAD_MAX + 1];
+    if (errorPoll.current().formatText(text, sizeof(text))) {
+      mqtt->writeToTopic(topic::state(t, sizeof(t), "error_text"), text, true);
+    }
   }
 
   void ComfoAir::publishPerformance() {
@@ -731,6 +823,7 @@ namespace comfoair {
     {56, "Ventilation mode"},  // auto / manual
     {67, "Temperature profile"},
     {65, "Fan speed"},
+    {17, "Alarm flag"},  // a change asks for the errors, see processErrorPoll()
     {227, "Bypass state"},  // opening (%)
     {128, "Power consumption"},  // W, now
     {129, "Power consumption YTD"},
@@ -875,7 +968,8 @@ namespace comfoair {
           first_message = false;
         }
         
-        logCommandReply(this->canMessage);
+        // The five frames of an error answer are not logged one by one
+        if (!takeErrorReply(this->canMessage)) logCommandReply(this->canMessage);
         noteForeignCommand(this->canMessage);
         
         // CRITICAL: Zero out the decoded message structure before decoding
@@ -950,9 +1044,7 @@ namespace comfoair {
                              strcmp(decoded_name, "bypass_state") == 0 ||
                              strcmp(decoded_name, "power_consumption_ytd") == 0 ||
                              strcmp(decoded_name, "ah_ytd") == 0 ||
-                             strcmp(decoded_name, "remaining_days_filter_replacement") == 0 ||
-                             strcmp(decoded_name, "error_overheating") == 0 ||
-                             strcmp(decoded_name, "alarm_filter") == 0);
+                             strcmp(decoded_name, "remaining_days_filter_replacement") == 0);
               mqtt->writeToTopic(mqttTopicMsgBuf, mqttTopicValBuf, retain);
             }
           }
@@ -984,7 +1076,7 @@ namespace comfoair {
             fanDataManager->onValue(decoded_name, decoded_val);
           }
 
-          // Main-screen values and errors for the web app (/app)
+          // Main-screen values for the web app (/app)
           liveValues.onValue(decoded_name, decoded_val, millis());
 
           // Route filter data
@@ -1031,45 +1123,18 @@ namespace comfoair {
             }
           }
           
-          // ============================================================================
-          // Route error/alarm messages
-          // ============================================================================
-          if (errorManager) {
-            // Determine if error is active based on value string
-            bool error_value = (strcmp(decoded_val, "ACTIVE") == 0 || 
-                              strcmp(decoded_val, "REPLACE") == 0 ||
-                              strcmp(decoded_val, "WARNING") == 0);
-            
-            if (strcmp(decoded_name, "error_overheating") == 0) {
-              errorManager->updateErrorOverheating(error_value);
-            }
-            else if (strcmp(decoded_name, "error_temp_sensor_p_oda") == 0) {
-              errorManager->updateErrorTempSensorPODA(error_value);
-            }
-            else if (strcmp(decoded_name, "error_preheat_location") == 0) {
-              errorManager->updateErrorPreheatLocation(error_value);
-            }
-            else if (strcmp(decoded_name, "error_ext_pressure_eha") == 0) {
-              errorManager->updateErrorExtPressureEHA(error_value);
-            }
-            else if (strcmp(decoded_name, "error_ext_pressure_sup") == 0) {
-              errorManager->updateErrorExtPressureSUP(error_value);
-            }
-            else if (strcmp(decoded_name, "error_tempcontrol_p_oda") == 0) {
-              errorManager->updateErrorTempControlPODA(error_value);
-            }
-            else if (strcmp(decoded_name, "error_tempcontrol_sup") == 0) {
-              errorManager->updateErrorTempControlSUP(error_value);
-            }
-            else if (strcmp(decoded_name, "alarm_filter") == 0) {
-              errorManager->updateAlarmFilter(error_value);
-            }
-            else if (strcmp(decoded_name, "warning_system") == 0) {
-              errorManager->updateWarningSystem(error_value);
+          // The unit's alarm flag changed: ask for the errors sooner
+          if (strcmp(decoded_name, "alarm_flag") == 0) {
+            bool flag = strcmp(decoded_val, "0") != 0;
+            if (flag != alarmFlag) {
+              alarmFlag = flag;
+              errorPoll.onAlarmFlagChanged(millis());
             }
           }
-          // ============================================================================
         }
       }
+
+      // Only now: an answer that waited in the receive queue still counts
+      processErrorPoll();
   }
 }

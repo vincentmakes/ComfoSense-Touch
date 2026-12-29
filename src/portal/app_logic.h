@@ -26,10 +26,11 @@ enum { APP_MODE_UNKNOWN = 0, APP_MODE_AUTO = 1, APP_MODE_MANUAL = 2 };
 
 // Buffer for writeLiveJson(), final '\0' included. JsonWriter writes nothing
 // more when a buffer is full and its ok() is then false.
-// Worst case: 1606 characters + '\0' (app_logic_test.cpp), with every number
+// Worst case: 1777 characters + '\0' (app_logic_test.cpp), with every number
 // at the widest an int can be, and every text as long as below and made of
 // bytes that each become a 6 character escape. fw 15, name CONFIG_NAME_MAX,
-// lang 2, time 5 bytes; filter_line and date fit the buffers below.
+// lang 2, time 5, error_line ErrorSet::LINES_MAX_LEN bytes; filter_line and date
+// fit the buffers below.
 static const size_t APP_LIVE_JSON_CAP = 2048;
 static const size_t APP_FILTER_LINE_LEN = 64;   // longest today: 34 bytes (nl, 5 digits)
 static const size_t APP_DATE_LEN = 32;          // "19 Dec. 2026"
@@ -50,7 +51,8 @@ struct AppLive {            // filled by appFillLive() in main.cpp
   int filter_days;
   int filter_threshold;
   const char* filter_line;  // "" when !has_filter_days
-  bool error;
+  bool error;               // a fault of the unit is active; sent only while unit is true
+  const char* error_line;   // its name in at most two lines, "" = none
   const char* time;         // "" when no time
   const char* date;         // "" when no time
   int wifi;
@@ -72,9 +74,10 @@ inline long appRound(float v, float scale, long lo, long hi) {
 inline long appTenths(float celsius) { return appRound(celsius, 10.0f, -32768, 32767); }
 
 // A value that is not known has no key: the page shows "--". While the unit is
-// silent (!s.unit) none of its measured values is known.
+// silent (!s.unit) none of its measured values is known, and no fault is sent.
 inline void writeLiveJson(JsonWriter& w, const AppLive& s) {
   const bool filter_known = s.unit && s.has_filter_days;
+  const bool fault = s.unit && s.error;
   w.beginObject()
    .field("fw", s.fw)
    .field("name", s.name)
@@ -94,8 +97,9 @@ inline void writeLiveJson(JsonWriter& w, const AppLive& s) {
      .field("filter_line", s.filter_line);
   }
   w.flag("filter_warn", filter_known && s.filter_days <= s.filter_threshold)
-   .flag("error", s.error)
-   .field("time", s.time)
+   .flag("error", fault);
+  if (fault && s.error_line && s.error_line[0]) w.field("error_line", s.error_line);
+  w.field("time", s.time)
    .field("date", s.date)
    .field("wifi", s.wifi)
    .flag("screen", s.screen)

@@ -9,6 +9,7 @@
 #include <cstring>
 #include <string>
 #include "../../src/portal/app_logic.h"
+#include "../../src/comfoair/unit_errors.h"
 
 using namespace comfoair;
 
@@ -51,6 +52,7 @@ static AppLive unknownState() {
   s.name = "";
   s.lang = "en";
   s.filter_line = "";
+  s.error_line = "";
   s.time = "";
   s.date = "";
   s.filter_threshold = 14;
@@ -127,7 +129,7 @@ static void testUnitSilent() {
   s.filter_days = 5;   // would warn
   CHECK_JSON(json(s),
     "{\"fw\":\"2.2.0\",\"name\":\"\",\"lang\":\"en\",\"speed\":3,\"boost\":true,\"boost_min\":20,"
-    "\"mode\":\"manual\",\"mode_temp\":false,\"profile\":1,\"filter_warn\":false,\"error\":true,\"time\":\"14:32\","
+    "\"mode\":\"manual\",\"mode_temp\":false,\"profile\":1,\"filter_warn\":false,\"error\":false,\"time\":\"14:32\","
     "\"date\":\"19 Dec. 2026\",\"wifi\":3,\"screen\":false,\"unit\":false,\"perf\":{}}");
   s.unit = true;       // heard again: everything is back
   CHECK(hasText(json(s), "\"filter_days\":5,") && hasText(json(s), "\"filter_warn\":true"));
@@ -165,6 +167,29 @@ static void testParts() {
   CHECK(hasText(json(s), "\"mode\":\"manual\",\"mode_temp\":true,\"profile\":2,"));
   s.unit = false;       // the look stays, as the button does
   CHECK(hasText(json(s), "\"mode\":\"manual\",\"mode_temp\":true,\"profile\":2,"));
+}
+
+static void testErrorLine() {
+  TEST("error_line: only with a fault and a text, right after error");
+  AppLive s = unknownState();
+  s.error = true;
+  s.error_line = "SENSOR_ODA\nERROR";
+  CHECK(hasText(json(s), "\"error\":true,\"error_line\":\"SENSOR_ODA\\nERROR\",\"time\":"));
+  s.error_line = "";
+  CHECK(!hasText(json(s), "error_line"));
+  s.error_line = NULL;
+  CHECK(!hasText(json(s), "error_line"));
+  s.error = false;
+  s.error_line = "SENSOR_ODA\nERROR";
+  CHECK(!hasText(json(s), "error_line"));
+
+  TEST("error: none while the unit is not heard, back when it is");
+  s.error = true;
+  s.unit = false;
+  CHECK(hasText(json(s), "\"error\":false,\"time\":"));
+  CHECK(!hasText(json(s), "error_line"));
+  s.unit = true;
+  CHECK(hasText(json(s), "\"error\":true,\"error_line\":\"SENSOR_ODA\\nERROR\","));
 }
 
 static std::string inTemp(float v) {
@@ -239,7 +264,8 @@ static void testSize() {
   TEST("worst-case size fits APP_LIVE_JSON_CAP");
   // every byte becomes \ufffd, 6 characters
   const std::string fw(15, '\xFF'), name(CONFIG_NAME_MAX, '\xFF'), lang(2, '\xFF'),
-      line(APP_FILTER_LINE_LEN - 1, '\xFF'), time(5, '\xFF'), date(APP_DATE_LEN - 1, '\xFF');
+      line(APP_FILTER_LINE_LEN - 1, '\xFF'), time(5, '\xFF'), date(APP_DATE_LEN - 1, '\xFF'),
+      error(ErrorSet::LINES_MAX_LEN, '\xFF');
   AppLive s = unknownState();
   s.fw = fw.c_str(); s.name = name.c_str(); s.lang = lang.c_str();
   s.filter_line = line.c_str(); s.time = time.c_str(); s.date = date.c_str();
@@ -255,12 +281,13 @@ static void testSize() {
   s.perf.energy_used_ytd = s.perf.heat_saved_ytd = INT32_MIN;
   s.perf.specific_power = 1e30f;
   s.perf.supply_air_temp = -1e30f;
-  s.boost = s.mode_temp = s.error = s.screen = false;   // longer than "true"
+  s.boost = s.mode_temp = s.screen = false;   // longer than "true"
+  s.error = true; s.error_line = error.c_str();   // with its line
   // unit stays true: false leaves the values out
   // filter_warn: INT_MIN days are below every threshold, so "true" here; + 1 for "false"
   size_t worst = json(s).size() + 1;
   printf("  %u characters + '\\0'\n", (unsigned)worst);
-  CHECK(worst == 1606);   // the figure in app_logic.h
+  CHECK(worst == 1777);   // the figure in app_logic.h
   CHECK(worst + 1 <= APP_LIVE_JSON_CAP);
 
   TEST("a buffer that is too small: ok() is false, nothing past its end");
@@ -339,6 +366,7 @@ int main() {
   testUnknown();
   testUnitSilent();
   testParts();
+  testErrorLine();
   testRounding();
   testFilterWarn();
   testEscaping();

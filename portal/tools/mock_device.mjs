@@ -11,7 +11,9 @@
 //   POST /__test/live      {field: value, ...}  changes the app's state (LIVE below; null =
 //                          not known, "perf": null or {field: value}, "unit": false = nothing heard of
 //                          the ventilation unit), "lang" the device's language. The mode button:
-//                          "mode" alone, or {"mode": "manual", "mode_temp": true} with the clock
+//                          "mode" alone, or {"mode": "manual", "mode_temp": true} with the clock.
+//                          A fault: {"error": true, "error_line": "SENSOR_ODA\nERROR"}; with
+//                          "error": false the answer has no "error_line", as the device's
 //   POST /__test/down      {"mode":"drop"|"hang"|false}            stop / start answering
 //   GET  /__test/log       requests seen, settings stored (passwords included)
 // Options: rev ("Rev 3" / "Rev 4", screen boards), restart_on_save (every save needs a restart), vanish_after_join
@@ -71,7 +73,7 @@ export function appBytes() {
 const LANGS = ["en", "de", "fr", "it", "nl", "es"];
 const LIVE = {
   speed: 2, mode: "auto", mode_temp: false, profile: 0, in_temp_x10: 215, in_hum: 45, out_temp_x10: 83, out_hum: 62, filter_days: 87,
-  error: false, time: "14:32", date: true, wifi: 3, unit: true,
+  error: false, error_line: null, time: "14:32", date: true, wifi: 3, unit: true,
   perf: { supply_duty: 42, exhaust_duty: 39, supply_flow: 204, exhaust_flow: 198, supply_rpm: 1920, exhaust_rpm: 2030,
           power: 38, specific_power_x100: 19, flow_balance: 3, bypass_open: 0, heat_recovery: 87, supply_air_temp_x10: 194,
           heat_saved: 412, energy_used_ytd: 186, heat_saved_ytd: 2140 },
@@ -105,7 +107,8 @@ function liveState(s, wanted) {
     profile: v.profile,
     in_temp_x10: u(v.in_temp_x10), in_hum: u(v.in_hum), out_temp_x10: u(v.out_temp_x10), out_hum: u(v.out_hum), filter_days: days,
     filter_line: days === null ? null : `${FILTER[l][0]} ${days} ${FILTER[l][days === 1 ? 1 : 2]}`,
-    filter_warn: days !== null && days <= s.c.filter_days, error: v.error, time: v.time || "",
+    filter_warn: days !== null && days <= s.c.filter_days, error: v.unit && v.error,
+    error_line: v.unit && v.error && v.error_line ? v.error_line : null, time: v.time || "",
     date: v.time ? (v.date === true ? DATES[l] : v.date) : "", wifi: v.wifi, screen: s.screen, unit: v.unit,
     perf: v.unit ? known(v.perf) : {},
   });

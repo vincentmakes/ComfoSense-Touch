@@ -2,6 +2,7 @@
 #define SCREEN_MANAGER_H
 
 #include <Arduino.h>
+#include "alert_wake.h"
 
 namespace comfoair {
 
@@ -21,6 +22,12 @@ public:
     // Call this from touch callback to wake screen
     void onTouchDetected();
     
+    // The unit's faults changed (rules in alert_wake.h). gained_fault: one is
+    // new, the screen goes on, also at night, and stays on until a touch.
+    // any_fault false: no fault to show any more, back to the night rule after
+    // the wake duration. Returns true when it turned the screen on.
+    bool noteAlert(bool gained_fault, bool any_fault);
+
     // Manual screen control
     void setScreenOn(bool on);
     bool isScreenOn() const { return screen_is_on; }
@@ -100,9 +107,12 @@ private:
     unsigned long last_touch_time;
     unsigned long screen_off_time;
     
+    AlertWake alert;               // while it holds, the night rule never turns the screen off
+
     // Helper functions
     bool isInNightTimeWindow();
     void updateNightTimeState();
+    void startWakeTimer();         // as a touch does: off after wake_duration_ms
     void resyncNightTimeState();   // after a setter: window state without the edges
     void turnScreenOn();
     void turnScreenOff();

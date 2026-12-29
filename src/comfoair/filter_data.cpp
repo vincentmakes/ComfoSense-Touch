@@ -114,22 +114,19 @@ void FilterDataManager::updateWarningIcon() {
         return;
     }
     
-    // Show warning icon only when filter needs change within WARNING_THRESHOLD days
+    // Filter warning only when filter needs change within WARNING_THRESHOLD days
     bool should_show_warning = (filter_days_remaining <= warningThreshold());
     
     if (should_show_warning) {
         Serial.printf("FilterDataManager: Showing warning icon (%d days <= %d threshold)\n",
                       filter_days_remaining, warningThreshold());
-        
-        // Make icon visible
-        lv_obj_clear_flag(GUI_Image__screen__image, LV_OBJ_FLAG_HIDDEN);
     } else {
         Serial.printf("FilterDataManager: Hiding warning icon (%d days > %d threshold)\n",
                       filter_days_remaining, warningThreshold());
-        
-        // Hide icon
-        lv_obj_add_flag(GUI_Image__screen__image, LV_OBJ_FLAG_HIDDEN);
     }
+
+    // screen.c owns the icon: a fault of the unit shows it too
+    GUI_set_filter_warning(should_show_warning);
     
     // Request display refresh for icon visibility change
     GUI_request_display_refresh();

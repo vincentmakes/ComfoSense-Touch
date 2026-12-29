@@ -15,6 +15,21 @@ A warning icon appears if the filters needs to be changed within 21 days. This c
 !!! note "Since 2.0.0"
     The number of days is set on the setup page (Filter warning, "days before the change"), see [First Start and Setup Portal](../getting-started/first-start.md#the-setup-page). `WARNING_THRESHOLD_DAYS` is only the default.
 
+## Malfunctions of the unit
+
+Since 2.5.0, when the ventilation unit reports a malfunction, its name is shown in yellow at the right of the top bar, next to the warning icon, in the place of the filter line. The filter line comes back when the malfunction is gone. This works on a screen wired to the unit and on a [remote client](remote-client.md) (the bridge needs 2.5.0 too).
+
+![Main screen with a malfunction of the unit: SENSOR_ODA ERROR next to the warning icon](../images/screen-main-error.png){ width="300" }
+
+* **The name** is the one on the unit's own display, in English in every language, so it can be looked up in Zehnder's manual (here `SENSOR_ODA ERROR`: the sensor of the outdoor air). A malfunction without a known name is shown as `ERROR` and its number, for example `ERROR 1097`, as on the ComfoSense C. With several at once, the one with the lowest number is shown.
+* **When it appears:** the bridge asks the unit every 10 minutes, so a malfunction can show up to 10 minutes late. While there is one it asks every 2 minutes.
+* **Not shown here:** the unit's filter messages (the filter line is there for them), service mode, the bypass in manual mode and the cooker hood. They are not malfunctions.
+* During night mode a new malfunction turns the screen on, see [Dimming and Night Mode](dimming-night-mode.md#a-malfunction-during-night-mode).
+* All active messages are also published over MQTT, see [MQTT commands](../home-assistant/mqtt.md#malfunction-topics-since-250).
+
+!!! note "Not tried with a real malfunction yet"
+    This follows the published documentation of the unit's protocol. It has not been tried on a unit with a real malfunction, they are rare. If your unit has one, please [tell what the screen showed](https://github.com/vincentmakes/ComfoSense-Touch/issues) and what was on the unit's own display.
+
 ## Controls
 Controls are interacting via CAN command directly as well. They are limited for now to : Fan Increase, Fan Decrease, Boost (20min increments) and Change of Temperature profile (NORMAL, COOL, WARM). To access any other advanced features, one would need to go to the MVHR itself. The [settings screen](settings-screen.md) has a brightness slider; other controls (bypass, etc.) may follow later, but those first basic controls are reflecting my usage of the unit thus far. 
 
