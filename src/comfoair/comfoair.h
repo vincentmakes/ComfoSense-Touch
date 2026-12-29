@@ -140,6 +140,7 @@ namespace comfoair {
       // A received frame. True: it was part of the awaited answer
       bool takeErrorReply(const CAN_FRAME& frame);
       void processErrorPoll();           // after the frames of this pass: timeout, next request
+      void onErrorReplyMissed(unsigned long now);  // timeout, broken, sequence number reused: log, then count
       void onErrorsChanged();            // changed, known for the first time, or just unknown
       // Topics errors and error_text (retained): the known set, else "unknown".
       // Not for ErrorPoll::NOT_KNOWN_YET

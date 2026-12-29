@@ -47,6 +47,13 @@ static R::Result feed(R& r, const uint8_t* bytes, uint8_t k, uint8_t seq, uint32
   return r.onFrame(answerId(seq), data, len, false, now);
 }
 
+static std::string received(const R& r) {
+  char b[R::RECEIVED_TEXT_MAX + 1];
+  size_t n = r.formatReceived(b, sizeof(b));
+  CHECK(n == strlen(b));
+  return b;
+}
+
 static ErrorSet setOf(uint8_t a, uint8_t b = 0, uint8_t c = 0) {
   ErrorSet s;
   s.add(a); s.add(b); s.add(c);
@@ -572,9 +579,152 @@ int main() {
     CHECK(!r.sequenceReused(us.sent + 100));      // nothing awaited any more
   }
 
+  TEST("miss: timeout without a frame, after two frames");
+  {
+    R r;
+    CHECK(r.missReason() == R::NO_MISS && received(r) == "0 frames");
+    r.expect(0, 0);
+    CHECK(r.missReason() == R::NO_MISS && strcmp(r.missReasonName(), "") == 0);
+    CHECK(r.poll(R::TIMEOUT_MS));
+    CHECK(r.missReason() == R::MISS_TIMEOUT && strcmp(r.missReasonName(), "timeout") == 0);
+    CHECK(r.receivedFrames() == 0 && received(r) == "0 frames");
+
+    r.expect(1, 0);
+    CHECK(r.missReason() == R::NO_MISS);
+    CHECK(feed(r, two, 0, 1, 1) == R::PARTIAL);
+    CHECK(received(r) == "1 frame: 00 00 00 00 08 00 08 00");
+    CHECK(feed(r, two, 1, 1, 1) == R::PARTIAL);
+    CHECK(feed(r, two, 2, 2, 1) == R::IGNORED);   // not ours: not recorded
+    CHECK(r.poll(R::TIMEOUT_MS));
+    CHECK(r.missReason() == R::MISS_TIMEOUT && r.receivedFrames() == 2);
+    CHECK(received(r) == "2 frames: 00 00 00 00 08 00 08 00 | 01 00 00 00 00 00 00 00");
+    CHECK(feed(r, two, 2, 1, 1600) == R::IGNORED);   // late: the record stays as it was
+    CHECK(r.receivedFrames() == 2);
+    r.expect(2, 2000);                            // the next request clears both
+    CHECK(r.missReason() == R::NO_MISS && r.receivedFrames() == 0 && received(r) == "0 frames");
+  }
+
+  TEST("miss: broken, the breaking frame is recorded");
+  {
+    const uint8_t wrong[8] = { 0x02, 0x11, 0x22, 0x33, 0xAB, 0xCD, 0xEF, 0xFF };
+    R r;
+    r.expect(0, 0);                               // wrong block index
+    CHECK(feed(r, two, 0, 0, 1) == R::PARTIAL);
+    CHECK(r.onFrame(answerId(0), wrong, 8, false, 1) == R::BROKEN);
+    CHECK(r.missReason() == R::MISS_BROKEN && strcmp(r.missReasonName(), "broken") == 0);
+    CHECK(received(r) == "2 frames: 00 00 00 00 08 00 08 00 | 02 11 22 33 AB CD EF FF");
+    CHECK(!r.poll(5000) && !r.sequenceReused(100));
+    CHECK(r.missReason() == R::MISS_BROKEN);
+
+    const uint8_t brief[3] = { 0x00, 0x88, 0x99 };
+    r.expect(0, 0);                               // wrong length
+    CHECK(r.onFrame(answerId(0), brief, 3, false, 1) == R::BROKEN);
+    CHECK(r.missReason() == R::MISS_BROKEN && received(r) == "1 frame: 00 88 99");
+
+    r.expect(0, 0);                               // impossible length: nothing is read
+    CHECK(r.onFrame(answerId(0), brief, 9, false, 1) == R::BROKEN);
+    CHECK(received(r) == "1 frame: no bytes");
+    r.expect(0, 0);
+    CHECK(r.onFrame(answerId(0), NULL, 8, false, 1) == R::BROKEN);
+    CHECK(received(r) == "1 frame: no bytes");
+    r.expect(0, 0);
+    CHECK(r.onFrame(answerId(0), brief, 0, false, 1) == R::BROKEN);
+    CHECK(received(r) == "1 frame: no bytes");
+  }
+
+  TEST("miss: refused, its bytes are recorded and it has no miss reason");
+  {
+    const uint8_t d[4] = { 0x0B, 0x80, 0x03, 0x01 };
+    const uint32_t id = rmiId(0x01, 0x11, false, true, false, 3);
+    R r;
+    r.expect(3, 0);
+    CHECK(r.onFrame(id, d, 4, false, 1) == R::REFUSED);
+    CHECK(r.missReason() == R::NO_MISS && received(r) == "1 frame: 0B 80 03 01");
+    r.expect(3, 0);
+    CHECK(feed(r, two, 0, 3, 1) == R::PARTIAL);   // after a good frame
+    CHECK(r.onFrame(id, d, 1, false, 1) == R::REFUSED);
+    CHECK(received(r) == "2 frames: 00 00 00 00 08 00 08 00 | 0B");
+    r.expect(3, 0);
+    CHECK(r.onFrame(id, NULL, 0, false, 1) == R::REFUSED);
+    CHECK(received(r) == "1 frame: no bytes");
+  }
+
+  TEST("miss: sequence number reused");
+  {
+    R r;
+    r.expect(0, 0, 10);
+    CHECK(feed(r, two, 0, 0, 1) == R::PARTIAL);
+    CHECK(!r.sequenceReused(13) && r.missReason() == R::NO_MISS);
+    CHECK(r.sequenceReused(14));
+    CHECK(r.missReason() == R::MISS_SEQUENCE_REUSED);
+    CHECK(strcmp(r.missReasonName(), "sequence number reused") == 0);
+    CHECK(received(r) == "1 frame: 00 00 00 00 08 00 08 00");
+  }
+
+  TEST("miss: a complete answer has none, also after a miss before it");
+  {
+    R r;
+    r.expect(0, 0);
+    CHECK(r.poll(R::TIMEOUT_MS));
+    r.expect(1, 2000);
+    for (uint8_t k = 0; k < 5; k++) CHECK(feed(r, two, k, 1, 2001) == (k < 4 ? R::PARTIAL : R::COMPLETE));
+    CHECK(r.missReason() == R::NO_MISS && r.receivedFrames() == 5);
+    CHECK(!r.poll(9999) && r.missReason() == R::NO_MISS);
+  }
+
+  TEST("miss: the longest record, and buffers of every size");
+  {
+    uint8_t all[32];
+    memset(all, 0xFF, sizeof(all));
+    const uint8_t more[8] = { 0x04, 1, 2, 3, 4, 5, 6, 7 };
+    R r;
+    r.expect(0, 0);
+    for (uint8_t k = 0; k < 4; k++) CHECK(feed(r, all, k, 0, 1) == R::PARTIAL);
+    CHECK(r.onFrame(answerId(0), more, 8, false, 1) == R::BROKEN);
+    const std::string full = received(r);
+    CHECK(full == "5 frames: 00 FF FF FF FF FF FF FF | 01 FF FF FF FF FF FF FF | "
+                  "02 FF FF FF FF FF FF FF | 03 FF FF FF FF FF FF FF | 04 01 02 03 04 05 06 07");
+    // The whole log line stays below the 239 characters of its buffer
+    CHECK(strlen("ComfoAir: MVHR errors: no answer (sequence number reused, )") + R::RECEIVED_TEXT_MAX < 240);
+
+    CHECK(r.formatReceived(NULL, 10) == 0);
+    char b[200];
+    for (size_t size = 0; size <= full.size() + 2; size++) {
+      memset(b, '#', sizeof(b));
+      size_t n = r.formatReceived(b, size);
+      size_t want = size == 0 ? 0 : (size - 1 < full.size() ? size - 1 : full.size());
+      CHECK(n == want);
+      if (size > 0) CHECK(b[n] == '\0' && full.compare(0, n, b) == 0);
+      bool untouched = true;
+      for (size_t i = size; i < sizeof(b); i++) if (b[i] != '#') untouched = false;
+      CHECK(untouched);
+    }
+  }
+
   // ==========================================================================
   // ErrorPoll
   // ==========================================================================
+
+  TEST("poll: misses in a row, counted up to the third, an answer clears them");
+  {
+    P p;
+    CHECK(p.misses() == 0);
+    p.onUnitHeard(0);
+    int logged = 0;                               // as ComfoAir::onErrorReplyMissed()
+    for (int i = 0; i < 6; i++) {
+      p.onSent(20000);
+      if (p.misses() < P::MAX_MISSES) logged++;
+      p.onNoAnswer(21500);
+      CHECK(p.misses() == (i < 3 ? i + 1 : 3));
+    }
+    CHECK(logged == 3);
+    p.onSent(30000);
+    p.onAnswer(ErrorSet(), 30100);
+    CHECK(p.misses() == 0);
+    p.onSent(40000);
+    p.onRefused(40100);                           // counts too
+    CHECK(p.misses() == 1);
+  }
 
   TEST("poll: first request 20 s after the unit was first heard, due until sent");
   {

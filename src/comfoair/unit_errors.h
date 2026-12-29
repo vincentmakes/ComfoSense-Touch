@@ -48,6 +48,10 @@
 //     has the same one again, and the unit's answer to it (an error bit above
 //     all) could be taken for ours. From that message on the wait is over,
 //     without an answer: sequenceReused(), to be called before onFrame().
+//   - For the log only: why the last wait ended without an answer
+//     (missReason()) and the raw bytes of the frames taken for it, the one
+//     that broke or refused it included (formatReceived()). Both stay until
+//     the next expect(). Nothing is decided from them.
 //
 // When to ask (ErrorPoll):
 //   - First 20 s after the unit was first heard, then every 10 min, every
@@ -73,6 +77,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 
 namespace comfoair {
@@ -501,8 +506,25 @@ class ErrorReply {
     BROKEN     // ours, but a frame is missing, repeated or has a wrong length
   };
 
-  ErrorReply() : waiting_(false), seq_(0), sent_(0), next_(0), len_(0), asked_at_(0) {
+  // Why the last wait ended without an answer (a refusal is a Result only)
+  enum MissReason {
+    NO_MISS,               // still waiting, answered, refused, or nothing asked yet
+    MISS_TIMEOUT,
+    MISS_BROKEN,
+    MISS_SEQUENCE_REUSED
+  };
+
+  // One frame more than an answer can have before it is COMPLETE or BROKEN
+  static const uint8_t RECORDED_FRAMES = 6;
+  // Longest text of formatReceived(): "255 frames: ", then 8 bytes per frame
+  // as "00 " without the last space, " | " between the frames.
+  static const size_t RECEIVED_TEXT_MAX = 12 + RECORDED_FRAMES * 23 + (RECORDED_FRAMES - 1) * 3;
+
+  ErrorReply() : waiting_(false), seq_(0), sent_(0), next_(0), len_(0), asked_at_(0),
+                 miss_(NO_MISS), received_(0) {
     memset(bytes_, 0, sizeof(bytes_));
+    memset(raw_, 0, sizeof(raw_));
+    memset(raw_len_, 0, sizeof(raw_len_));
   }
 
   // The request was sent with this sequence number (0..3).
@@ -514,6 +536,8 @@ class ErrorReply {
     next_ = 0;
     len_ = 0;
     asked_at_ = now_ms;
+    miss_ = NO_MISS;
+    received_ = 0;
   }
 
   // Call before onFrame() with the number of messages sent so far. True once
@@ -522,6 +546,7 @@ class ErrorReply {
   bool sequenceReused(uint32_t sent) {
     if (!waiting_ || (uint32_t)(sent - sent_) < SEQUENCES) return false;
     waiting_ = false;
+    miss_ = MISS_SEQUENCE_REUSED;
     return true;
   }
 
@@ -534,9 +559,13 @@ class ErrorReply {
     if (((can_id >> 6) & 0x3F) != NODE_US) return IGNORED;
     if ((can_id >> 16) & 1) return IGNORED;                    // a request
     if (((can_id >> 17) & 3) != seq_) return IGNORED;
-    if ((can_id >> 15) & 1) return end(REFUSED);
+    if ((can_id >> 15) & 1) {
+      record(data, len);
+      return end(REFUSED);
+    }
     if (!((can_id >> 14) & 1)) return IGNORED;                 // answer to an older command
 
+    record(data, len);
     if (len == 0 || len > 8 || !data) return end(BROKEN);
     const bool last = (data[0] & 0x80) != 0;
     const uint8_t payload = (uint8_t)(len - 1);
@@ -560,6 +589,7 @@ class ErrorReply {
   bool poll(uint32_t now_ms) {
     if (!timedOut(now_ms)) return false;
     waiting_ = false;
+    miss_ = MISS_TIMEOUT;
     return true;
   }
 
@@ -568,13 +598,69 @@ class ErrorReply {
   // The 32 bytes after COMPLETE, valid until the next expect().
   const uint8_t* bytes() const { return bytes_; }
 
+  MissReason missReason() const { return miss_; }
+
+  // For the log; "" for NO_MISS.
+  const char* missReasonName() const {
+    switch (miss_) {
+      case MISS_TIMEOUT:         return "timeout";
+      case MISS_BROKEN:          return "broken";
+      case MISS_SEQUENCE_REUSED: return "sequence number reused";
+      case NO_MISS:              break;
+    }
+    return "";
+  }
+
+  // Frames taken since the last expect().
+  uint8_t receivedFrames() const { return received_; }
+
+  // The frames taken since the last expect(), block index byte first:
+  // "0 frames", "1 frame: 00 01 02", "2 frames: 00 01 02 | 01 08". A frame
+  // without bytes, or with an impossible length, is "no bytes". Returns the
+  // length of the text. A text that does not fit is cut, always terminated.
+  size_t formatReceived(char* buf, size_t size) const {
+    if (!buf || size == 0) return 0;
+    buf[0] = '\0';
+    size_t n = 0;
+    char piece[8];
+    snprintf(piece, sizeof(piece), "%u", (unsigned)received_);
+    append(buf, size, &n, piece);
+    append(buf, size, &n, received_ == 1 ? " frame" : " frames");
+    for (uint8_t f = 0; f < received_ && f < RECORDED_FRAMES; f++) {
+      append(buf, size, &n, f == 0 ? ": " : " | ");
+      if (raw_len_[f] == 0) append(buf, size, &n, "no bytes");
+      for (uint8_t i = 0; i < raw_len_[f]; i++) {
+        snprintf(piece, sizeof(piece), i == 0 ? "%02X" : " %02X", (unsigned)raw_[f][i]);
+        append(buf, size, &n, piece);
+      }
+    }
+    return n;
+  }
+
  private:
   static const uint8_t BLOCK = 7;
   static const uint32_t SEQUENCES = 4;   // 0..3, then again from 0
 
   Result end(Result r) {
     waiting_ = false;
+    if (r == BROKEN) miss_ = MISS_BROKEN;
     return r;
+  }
+
+  // Log only. Never reads more than 8 bytes.
+  void record(const uint8_t* data, uint8_t len) {
+    if (received_ < RECORDED_FRAMES) {
+      const uint8_t n = (data && len <= 8) ? len : 0;
+      if (n > 0) memcpy(raw_[received_], data, n);
+      raw_len_[received_] = n;
+    }
+    if (received_ < 255) received_++;
+  }
+
+  // Adds as much of s as fits; *n < size before and after.
+  static void append(char* buf, size_t size, size_t* n, const char* s) {
+    while (*s && *n + 1 < size) buf[(*n)++] = *s++;
+    buf[*n] = '\0';
   }
 
   bool waiting_;
@@ -584,6 +670,10 @@ class ErrorReply {
   uint8_t len_;        // bytes joined so far
   uint32_t asked_at_;
   uint8_t bytes_[ErrorSet::BYTES];
+  MissReason miss_;
+  uint8_t received_;   // frames taken, also those raw_ has no room for
+  uint8_t raw_[RECORDED_FRAMES][8];
+  uint8_t raw_len_[RECORDED_FRAMES];
 };
 
 // ============================================================================
@@ -692,6 +782,8 @@ class ErrorPoll {
   bool known() const { return state_ == KNOWN; }
   // Refusals in a row, counted up to MAX_REFUSALS. 1 = the row has just begun.
   uint8_t refusals() const { return refusals_; }
+  // Requests in a row without a set (refusals too), counted up to MAX_MISSES.
+  uint8_t misses() const { return misses_; }
   bool waiting() const { return waiting_; }
   // The last known set, empty while known() is false.
   const ErrorSet& current() const { return current_; }

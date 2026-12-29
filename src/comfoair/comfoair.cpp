@@ -535,9 +535,7 @@ namespace comfoair {
 
     // Before the frame is read: it may answer a later command of ours that has
     // the same sequence number as the request
-    if (errorReply.sequenceReused(comfoMessage.sentCount()) && errorPoll.onNoAnswer(now)) {
-      onErrorsChanged();
-    }
+    if (errorReply.sequenceReused(comfoMessage.sentCount())) onErrorReplyMissed(now);
 
     switch (errorReply.onFrame(frame.id, frame.data.uint8, frame.length, frame.rtr, now)) {
       case ErrorReply::IGNORED:
@@ -553,14 +551,18 @@ namespace comfoair {
       case ErrorReply::REFUSED: {
         bool changed = errorPoll.onRefused(now);
         if (errorPoll.refusals() == 1) {   // once per row of refusals
-          Serial.println("ComfoAir: MVHR refused the request for its errors");
+          char received[ErrorReply::RECEIVED_TEXT_MAX + 1];
+          char line[240];
+          errorReply.formatReceived(received, sizeof(received));
+          snprintf(line, sizeof(line), "ComfoAir: MVHR refused the request for its errors (%s)", received);
+          Serial.println(line);
         }
         if (changed) onErrorsChanged();
         break;
       }
 
       case ErrorReply::BROKEN:
-        if (errorPoll.onNoAnswer(now)) onErrorsChanged();
+        onErrorReplyMissed(now);
         break;
     }
     return true;
@@ -568,13 +570,27 @@ namespace comfoair {
 
   void ComfoAir::processErrorPoll() {
     unsigned long now = millis();
-    if (errorReply.poll(now) && errorPoll.onNoAnswer(now)) onErrorsChanged();
+    if (errorReply.poll(now)) onErrorReplyMissed(now);
 
     if (!errorPoll.due(now) || commandBeingChecked()) return;
     // A request that could not be queued ends in the timeout, like a lost one
     comfoMessage.requestActiveErrors();
     errorReply.expect(comfoMessage.lastSequence(), now, comfoMessage.sentCount());
     errorPoll.onSent(now);
+  }
+
+  void ComfoAir::onErrorReplyMissed(unsigned long now) {
+    // Only the first ones of a row: a unit that never answers must not fill
+    // the log. Read before onNoAnswer(), which counts this one
+    if (errorPoll.misses() < ErrorPoll::MAX_MISSES) {
+      char received[ErrorReply::RECEIVED_TEXT_MAX + 1];
+      char line[240];   // with its time in front, the web log cuts at 255
+      errorReply.formatReceived(received, sizeof(received));
+      snprintf(line, sizeof(line), "ComfoAir: MVHR errors: no answer (%s, %s)",
+               errorReply.missReasonName(), received);
+      Serial.println(line);
+    }
+    if (errorPoll.onNoAnswer(now)) onErrorsChanged();
   }
 
   void ComfoAir::onErrorsChanged() {

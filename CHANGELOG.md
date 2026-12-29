@@ -31,7 +31,8 @@ It was not yet tried on a unit with an active error.
   unit left three requests in a row without an answer, also after a restart of
   the bridge. The code is the number the ComfoSense C shows.
 - **A line in the web log** each time the errors change
-  (`ComfoAir: MVHR errors: ...`).
+  (`ComfoAir: MVHR errors: ...`). When a request for the errors gets no usable
+  answer, the web log says why, with the bytes received.
 - **A new fault turns the screen on at night.** It stays on until it is
   touched, or until the fault is gone, and then goes dark after the usual time.
   A fault that is still active does not wake it again, except after a restart.
