@@ -28,7 +28,8 @@ class AlertWake {
   AlertWake() : holding_(false) {}
 
   // The known faults were updated. gained_fault: one is new (see
-  // ErrorSet::gainedFault()); any_fault: at least one is active.
+  // ErrorSet::gainedWakingFault()); any_fault: at least one is active
+  // (ErrorSet::anyWakingFault()).
   Action onFaults(bool gained_fault, bool any_fault) {
     if (!any_fault) {
       if (!holding_) return NONE;

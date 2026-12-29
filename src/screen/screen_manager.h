@@ -22,10 +22,12 @@ public:
     // Call this from touch callback to wake screen
     void onTouchDetected();
     
-    // The unit's faults changed (rules in alert_wake.h). gained_fault: one is
-    // new, the screen goes on, also at night, and stays on until a touch.
-    // any_fault false: no fault to show any more, back to the night rule after
-    // the wake duration. Returns true when it turned the screen on.
+    // The unit's faults changed (rules in alert_wake.h). Both arguments count
+    // only the faults that wake the screen (ErrorSet::wakesScreen()).
+    // gained_fault: one is new, the screen goes on, also at night, and stays on
+    // until a touch. any_fault false: none is left (the external filter alarm,
+    // 78, may still be shown), back to the night rule after the wake duration.
+    // Returns true when it turned the screen on.
     bool noteAlert(bool gained_fault, bool any_fault);
 
     // Manual screen control

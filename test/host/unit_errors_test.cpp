@@ -138,15 +138,37 @@ int main() {
     for (unsigned id = 1; id < 256; id++) faults += ErrorSet::isFault((uint8_t)id);
     CHECK(faults == 255 - sizeof(states));
     CHECK(!s.empty() && !s.anyFault() && s.firstFault() == 0);
-    CHECK(!s.gainedFault(ErrorSet()));
+    CHECK(!s.anyWakingFault() && !s.gainedWakingFault(ErrorSet()));
     s.add(90);
     CHECK(s.anyFault() && s.firstFault() == 90);
-    CHECK(s.gainedFault(ErrorSet()));
-    CHECK(!s.gainedFault(s));
-    CHECK(setOf(27, 43).gainedFault(setOf(27)));
-    CHECK(setOf(43).gainedFault(setOf(27)));      // one goes, another comes
-    CHECK(!setOf(27).gainedFault(setOf(27, 43)));
-    CHECK(!setOf(27, 77).gainedFault(setOf(27)));
+    CHECK(s.anyWakingFault() && s.gainedWakingFault(ErrorSet()));
+    CHECK(!s.gainedWakingFault(s));
+    CHECK(setOf(27, 43).gainedWakingFault(setOf(27)));
+    CHECK(setOf(43).gainedWakingFault(setOf(27)));      // one goes, another comes
+    CHECK(!setOf(27).gainedWakingFault(setOf(27, 43)));
+    CHECK(!setOf(27, 77).gainedWakingFault(setOf(27)));
+  }
+
+  TEST("faults that wake the screen: every one but the external filter alarm (78)");
+  {
+    const uint8_t wake[] = { 21, 27, 43, 91, 200 };
+    for (unsigned i = 0; i < sizeof(wake); i++) CHECK(ErrorSet::wakesScreen(wake[i]));
+    const uint8_t quiet[] = { 0, 77, 78, 79, 80, 89, 96, 100 };
+    for (unsigned i = 0; i < sizeof(quiet); i++) CHECK(!ErrorSet::wakesScreen(quiet[i]));
+
+    // 78 alone: a fault, shown, but nothing for the screen at night
+    CHECK(ErrorSet::isFault(78));
+    CHECK(setOf(78).anyFault() && setOf(78).firstFault() == 78);
+    CHECK(text(setOf(78)) == "EXTERNAL FILTER ALARM 1078");
+    CHECK(!setOf(78).anyWakingFault());
+    CHECK(!setOf(78).gainedWakingFault(ErrorSet()));
+    CHECK(!ErrorSet().anyWakingFault());
+
+    // 78 next to another fault
+    CHECK(setOf(27, 78).anyWakingFault());
+    CHECK(setOf(27, 78).gainedWakingFault(setOf(78)));   // 27 is new
+    CHECK(!setOf(27, 78).gainedWakingFault(setOf(27)));  // only 78 is new
+    CHECK(!setOf(78).gainedWakingFault(setOf(27, 78)));  // 27 is gone
   }
 
   TEST("names: against the service manual");
@@ -204,9 +226,10 @@ int main() {
         std::string a = l.substr(0, at), b = l.substr(at + 1);
         bool at_space = a + " " + b == n;
         bool after_mark = a + b == n && (a[at - 1] == '_' || a[at - 1] == '-');
-        // 91 is divided inside a word, no other break fits the screen
-        bool divided = id == 91 && a[at - 1] == '-' && a.substr(0, at - 1) + b == n;
-        CHECK(at_space || after_mark || divided);
+        // 91 is shortened with a dot, no break of the whole name fits the screen
+        bool shortened = id == 91 && a[at - 1] == '.' && n.compare(0, at - 1, a, 0, at - 1) == 0 &&
+                         n.substr(n.rfind(' ') + 1) == b;
+        CHECK(at_space || after_mark || shortened);
         CHECK(ErrorSet::longestLine(l.c_str()) == (a.size() > b.size() ? a.size() : b.size()));
       }
       if (ErrorSet::longestLine(l.c_str()) > ErrorSet::LINE_CHARS) {
@@ -233,7 +256,7 @@ int main() {
     CHECK(lines(60) == "TEMPCONTROL_\nSUP ERROR");
     // the two set by hand (screenLinesOverride())
     CHECK(lines(90) == "COMFOCOOL_\nHEAT ERROR");
-    CHECK(lines(91) == "CCOOL_COMP-\nRESSOR ERROR");
+    CHECK(lines(91) == "CCOOL_COMPR.\nERROR");
     CHECK(ErrorSet::longestLine("") == 0);
     CHECK(ErrorSet::longestLine("AB") == 2);
     CHECK(ErrorSet::longestLine("AB\nCDE") == 3);

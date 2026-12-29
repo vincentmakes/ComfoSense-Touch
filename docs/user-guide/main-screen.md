@@ -23,7 +23,7 @@ Since 2.5.0, when the ventilation unit reports a malfunction, its name is shown 
 
 * **The name** is the one on the unit's own display, in English in every language, so it can be looked up in Zehnder's manual (here `SENSOR_ODA ERROR`: the sensor of the outdoor air). A malfunction without a known name is shown as `ERROR` and its number, for example `ERROR 1097`, as on the ComfoSense C. With several at once, the one with the lowest number is shown.
 * **When it appears:** the bridge asks the unit every 10 minutes, so a malfunction can show up to 10 minutes late. While there is one it asks every 2 minutes.
-* **Not shown here:** the unit's filter messages (the filter line is there for them), service mode, the bypass in manual mode and the cooker hood. They are not malfunctions.
+* **Not shown here:** the unit's filter change messages (the filter line is there for them), service mode, the bypass in manual mode and the cooker hood. They are not malfunctions. A dirty external filter (`EXTERNAL FILTER ALARM`) is shown.
 * During night mode a new malfunction turns the screen on, see [Dimming and Night Mode](dimming-night-mode.md#a-malfunction-during-night-mode).
 * All active messages are also published over MQTT, see [MQTT commands](../home-assistant/mqtt.md#malfunction-topics-since-250).
 

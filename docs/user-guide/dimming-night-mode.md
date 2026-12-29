@@ -60,4 +60,4 @@ This mode is not linked to the dimming feature and can be used without hardware 
 
 ### A malfunction during night mode
 
-Since 2.5.0 a new [malfunction of the unit](main-screen.md#malfunctions-of-the-unit) turns the screen on during night mode, also with "Screen always off, a touch wakes it". The main screen is shown and stays on until you touch it, or until the malfunction is gone; then it goes off after the usual time. A malfunction you have already seen does not turn the screen on again, except after a restart of the device.
+Since 2.5.0 a new [malfunction of the unit](main-screen.md#malfunctions-of-the-unit) turns the screen on during night mode, also with "Screen always off, a touch wakes it". The main screen is shown and stays on until you touch it, or until the malfunction is gone; then it goes off after the usual time. A malfunction you have already seen does not turn the screen on again, except after a restart of the device. A dirty external filter (`EXTERNAL FILTER ALARM`) is shown but does not turn the screen on.

@@ -31,6 +31,8 @@
 //   - Code = 1000 + id, the number the ComfoSense C shows.
 //   - Some ids are a state and not a fault (isFault()): they are part of the
 //     set, but must not raise an alert.
+//   - Every fault is shown. A new one turns the screen on at night, except 78,
+//     the external filter alarm (wakesScreen()).
 //
 // Joining the answer (ErrorReply):
 //   - Only frames with our sequence number count, and only while an answer is
@@ -154,10 +156,23 @@ class ErrorSet {
     return 0;
   }
 
-  // This set has a fault that 'before' did not have.
-  bool gainedFault(const ErrorSet& before) const {
+  // ---- faults that turn the screen on at night -----------------------------
+
+  // 78 is shown like every fault, but a dirty external filter can wait until
+  // morning (owner's decision, December 2026).
+  static bool wakesScreen(uint8_t id) { return isFault(id) && id != 78; }
+
+  bool anyWakingFault() const {
     for (uint8_t id = next(0); id != 0; id = next(id)) {
-      if (isFault(id) && !before.has(id)) return true;
+      if (wakesScreen(id)) return true;
+    }
+    return false;
+  }
+
+  // This set has a waking fault that 'before' did not have.
+  bool gainedWakingFault(const ErrorSet& before) const {
+    for (uint8_t id = next(0); id != 0; id = next(id)) {
+      if (wakesScreen(id) && !before.has(id)) return true;
     }
     return false;
   }
@@ -456,9 +471,10 @@ class ErrorSet {
   static const char* screenLinesOverride(uint8_t id) {
     switch (id) {
       case 90: return "COMFOCOOL_\nHEAT ERROR";       // COMFOCOOL_HEAT is 144 px
-      // CCOOL_COMPRESSOR is 164 px, COMPRESSOR ERROR 159 px: no break at a
-      // space or '_' fits, so the word is divided
-      case 91: return "CCOOL_COMP-\nRESSOR ERROR";
+      // CCOOL_COMPRESSOR is 164 px, COMPRESSOR ERROR 159 px: the name does not
+      // fit and no break fits, so it is shortened with a dot (owner's decision,
+      // December 2026). name() keeps the full name for MQTT and the web log.
+      case 91: return "CCOOL_COMPR.\nERROR";
       default: return NULL;
     }
   }
@@ -648,7 +664,7 @@ class ErrorPoll {
   }
 
   // The unit answered. True: the set changed or was not known before. For
-  // gainedFault() copy current() before this call.
+  // gainedWakingFault() copy current() before this call.
   bool onAnswer(const ErrorSet& set, uint32_t /*now_ms*/) {
     bool changed = !known() || set != current_;
     waiting_ = false;

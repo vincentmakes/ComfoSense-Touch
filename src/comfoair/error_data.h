@@ -10,8 +10,9 @@ class ScreenManager;
 
 // Shows the unit's active errors on the main screen: the lowest fault in the
 // place of the filter line, with the warning icon. A new fault wakes the
-// screen at night. Fed by ComfoAir (bridge) or by the topic "errors" (remote
-// client). What is a fault and how it is written: unit_errors.h.
+// screen at night, except the external filter alarm (78). Fed by ComfoAir
+// (bridge) or by the topic "errors" (remote client). What is a fault and how
+// it is written: unit_errors.h.
 class ErrorDataManager {
 public:
     ErrorDataManager();

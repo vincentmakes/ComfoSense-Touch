@@ -26,7 +26,10 @@ void ErrorDataManager::setErrors(const ErrorSet& set, bool known) {
     received = true;
     is_known = known;
 
-    bool gained = known && set.gainedFault(last_known);
+    // Only for the screen at night: an external filter alarm (78) is shown, but
+    // neither turns the screen on nor holds it on (ErrorSet::wakesScreen())
+    bool gained_waking = known && set.gainedWakingFault(last_known);
+    bool any_waking = known && set.anyWakingFault();
     uint8_t fault = known ? set.firstFault() : 0;
     if (known) last_known = set;
 
@@ -45,7 +48,7 @@ void ErrorDataManager::setErrors(const ErrorSet& set, bool known) {
     lv_obj_invalidate(GUI_Image__screen__image);
 
     // Not known = nothing to show, so nothing to hold the screen on for
-    if (screen_manager && screen_manager->noteAlert(gained, fault != 0)) {
+    if (screen_manager && screen_manager->noteAlert(gained_waking, any_waking)) {
         GUI_request_page(GUI_PAGE_MAIN);
     }
 }

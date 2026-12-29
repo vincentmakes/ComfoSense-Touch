@@ -1277,7 +1277,7 @@ void setup() {
   comfo->setSensorDataManager(sensorData);
   comfo->setFilterDataManager(filterData);
   comfo->setErrorDataManager(errorData);
-  errorData->setScreenManager(screenMgr);   // a new fault wakes the screen at night
+  errorData->setScreenManager(screenMgr);   // a new fault wakes the screen at night (not 78)
   comfo->setControlManager(controlMgr);
   comfo->setFanDataManager(fanData);
 

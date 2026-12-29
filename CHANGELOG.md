@@ -35,6 +35,8 @@ It was not yet tried on a unit with an active error.
 - **A new fault turns the screen on at night.** It stays on until it is
   touched, or until the fault is gone, and then goes dark after the usual time.
   A fault that is still active does not wake it again, except after a restart.
+  A dirty external filter (`EXTERNAL FILTER ALARM`) is shown but does not turn
+  the screen on.
 - The bridge asks the unit about 20 seconds after it first hears it, then
   every 10 minutes, every 2 minutes while there is a fault, and a few seconds
   after the unit's alarm flag changes. A lost answer is asked for once more
