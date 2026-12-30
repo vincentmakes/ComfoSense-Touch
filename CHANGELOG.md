@@ -14,7 +14,13 @@ The active errors of the ventilation unit are read and shown: on the main
 screen, in the web app, over MQTT and in the web log.
 
 This is built on the published protocol documentation and was tested on a PC.
-It was not yet tried on a unit with an active error.
+It was then tried on one unit with two active errors (23 and 39, a faulty
+extract air sensor): both were read at the first request, and the screen came
+on in permanent night mode and stayed on until a touch. Thanks to @tamassza
+for the test
+([discussion #52](https://github.com/vincentmakes/ComfoSense-Touch/discussions/52)).
+Not yet tried with a real error: any other error, the MQTT topics, the remote
+client and the web app.
 
 ### Added
 - **The unit's errors on the main screen:** while the unit reports a fault,

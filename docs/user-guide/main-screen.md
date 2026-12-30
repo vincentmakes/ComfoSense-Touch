@@ -27,8 +27,8 @@ Since 2.5.0, when the ventilation unit reports a malfunction, its name is shown 
 * During night mode a new malfunction turns the screen on, see [Dimming and Night Mode](dimming-night-mode.md#a-malfunction-during-night-mode).
 * All active messages are also published over MQTT, see [MQTT commands](../home-assistant/mqtt.md#malfunction-topics-since-250).
 
-!!! note "Not tried with a real malfunction yet"
-    This follows the published documentation of the unit's protocol. It has not been tried on a unit with a real malfunction, they are rare. If your unit has one, please [tell what the screen showed](https://github.com/vincentmakes/ComfoSense-Touch/issues) and what was on the unit's own display.
+!!! note "Tried on one unit so far"
+    This follows the published documentation of the unit's protocol. Real malfunctions are rare: it has been tried on one unit, with a faulty extract air sensor (`SENSOR_ETA ERROR`, codes 1023 and 1039). Both malfunctions were read, and the screen turned on during night mode and stayed on until it was touched. What the screen showed there has not been confirmed yet. Other malfunctions, the remote client, the web app and MQTT have not been tried with a real malfunction. If your unit has one, please [tell what the screen showed](https://github.com/vincentmakes/ComfoSense-Touch/issues) and what was on the unit's own display.
 
 ## Controls
 Controls are interacting via CAN command directly as well. They are limited for now to : Fan Increase, Fan Decrease, Boost (20min increments) and Change of Temperature profile (NORMAL, COOL, WARM). To access any other advanced features, one would need to go to the MVHR itself. The [settings screen](settings-screen.md) has a brightness slider; other controls (bypass, etc.) may follow later, but those first basic controls are reflecting my usage of the unit thus far. 
