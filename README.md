@@ -48,6 +48,8 @@ For the Zehnder ComfoAir Q series (Q350, Q450, Q600). Tested on a Q350.
 
 ## What's new
 
+**v2.5.0:** A malfunction of the ventilation unit is shown on the main screen, with the name from the unit's own display (for example `SENSOR_ODA ERROR`) next to the warning icon, and a new one turns the screen on during night mode. Also on a remote client, in the web app and over MQTT. Tried on one unit with a real malfunction so far (a faulty extract air sensor, on a bridge with a screen); not yet with other malfunctions, on a remote client, in the web app or over MQTT. See [Main screen](https://docs-comfosense.verdet.me/user-guide/main-screen/#malfunctions-of-the-unit).
+
 **v2.4.0:** With a temporary speed (minus, plus or BOOST in AUTO) the mode button shows MANUAL with a small clock, as the unit's own display does, and one press goes back to the schedule. Also on a remote client and in the web app. See [Auto and manual mode](https://docs-comfosense.verdet.me/user-guide/auto-manual/).
 
 **v2.3.0:** A bridge box can be disabled on its setup page without unplugging it: it stops talking to the ventilation unit and to MQTT, and stays that way until you enable it again, also after a power cut. Wi-Fi, the setup page and firmware updates stay on. See [Disabling the bridge](https://docs-comfosense.verdet.me/getting-started/first-start/#disabling-the-bridge).

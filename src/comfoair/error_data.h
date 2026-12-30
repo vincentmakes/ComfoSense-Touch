@@ -2,64 +2,34 @@
 #define ERROR_DATA_H
 
 #include <Arduino.h>
+#include "unit_errors.h"
 
 namespace comfoair {
 
+class ScreenManager;
+
+// Shows the unit's active errors on the main screen: the lowest fault in the
+// place of the filter line, with the warning icon. A new fault wakes the
+// screen at night, except the external filter alarm (78). Fed by ComfoAir
+// (bridge) or by the topic "errors" (remote client). What is a fault and how
+// it is written: unit_errors.h.
 class ErrorDataManager {
 public:
     ErrorDataManager();
-    
-    void setup();
-    void loop();
-    
-    // Update individual error states from CAN
-    void updateErrorOverheating(bool active);
-    void updateErrorTempSensorPODA(bool active);
-    void updateErrorPreheatLocation(bool active);
-    void updateErrorExtPressureEHA(bool active);
-    void updateErrorExtPressureSUP(bool active);
-    void updateErrorTempControlPODA(bool active);
-    void updateErrorTempControlSUP(bool active);
-    void updateAlarmFilter(bool active);
-    void updateWarningSystem(bool active);
-    
-    // Get current error state
-    bool hasAnyError();
-    bool hasAnyActiveError();
-    
-    // Get specific error states (for display/logging)
-    bool getErrorOverheating() { return error_overheating; }
-    bool getErrorTempSensorPODA() { return error_temp_sensor_p_oda; }
-    bool getErrorPreheatLocation() { return error_preheat_location; }
-    bool getErrorExtPressureEHA() { return error_ext_pressure_eha; }
-    bool getErrorExtPressureSUP() { return error_ext_pressure_sup; }
-    bool getErrorTempControlPODA() { return error_tempcontrol_p_oda; }
-    bool getErrorTempControlSUP() { return error_tempcontrol_sup; }
-    bool getAlarmFilter() { return alarm_filter; }
-    bool getWarningSystem() { return warning_system; }
-    
+
+    void setScreenManager(ScreenManager* manager) { screen_manager = manager; }
+
+    // The unit's errors. known = false: they are not known (any more), nothing
+    // is shown. The same report again changes nothing. loop() context only.
+    void setErrors(const ErrorSet& set, bool known);
+
 private:
-    // Error state flags
-    bool error_overheating;
-    bool error_temp_sensor_p_oda;
-    bool error_preheat_location;
-    bool error_ext_pressure_eha;
-    bool error_ext_pressure_sup;
-    bool error_tempcontrol_p_oda;
-    bool error_tempcontrol_sup;
-    bool alarm_filter;
-    bool warning_system;
-    
-    bool has_error_data;
-    unsigned long last_update;
-    
-    // Update warning icon visibility based on error state
-    void updateWarningIcon();
-    
-    // Check if we should clear error state (no CAN update for >1 hour)
-    bool shouldClearErrors();
-    
-    static const unsigned long ERROR_TIMEOUT = 3600000; // 1 hour in milliseconds
+    ScreenManager* screen_manager;
+    bool received;         // setErrors() was called before
+    bool is_known;
+    // The last known set, kept while the errors are unknown: a short silence of
+    // the unit does not wake the screen again for the same fault
+    ErrorSet last_known;
 };
 
 } // namespace comfoair

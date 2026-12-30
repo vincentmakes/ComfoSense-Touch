@@ -192,6 +192,17 @@ sensor:
 -   name: "MVHR Temp Profile"
     state_topic: "comfoair/temp_profile"
 
+# Malfunctions. "none" = no malfunction, "unknown" = the unit does not answer.
+# The text is the name on the unit's display and the ComfoSense C code; the
+# numbers also hold messages that are no malfunction (77 = filter change).
+-   name: "MVHR Error"
+    state_topic: "comfoair/error_text"
+    icon: mdi:alert
+
+-   name: "MVHR Error Numbers"
+    state_topic: "comfoair/errors"
+    icon: mdi:alert
+
 # Controls
 # Ventilation speed selector. Shows the speed the unit reports and only
 # publishes when an option is picked, so Home Assistant can never show a speed

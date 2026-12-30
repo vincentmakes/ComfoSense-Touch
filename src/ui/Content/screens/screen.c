@@ -340,11 +340,27 @@ void GUI_initScreen__screen () {
 
 static int filter_days = 45;       // shown until FilterDataManager reports
 static char filter_text[GUI_FILTER_LINE_MAX];
+static char unit_error[GUI_UNIT_ERROR_MAX];   // a fault of the unit, "" = none
+static bool filter_warning = true;   // the icon is made visible; FilterDataManager decides
 static int date_day = 2, date_month = 9, date_year = 2025;   // until the clock is set
 static char date_text[GUI_DATE_MAX];
 static char profile_options[3 * 24];   // "NORMAL\nCOOL\nWARM", any language
 
+#define UNIT_ERROR_COLOR  lv_color_make( 255, 188, 9 )   // the warning icon's yellow
+
+// The one place that decides what the label right of the icon shows: a fault
+// of the unit, else the filter line in the label's own colour and font. The
+// smaller font is for the fault names: "CONNECT ERROR" in the filter line's
+// font would come closer to the icon than the longest filter line does.
 static void show_filter_line( void ) {
+    if ( unit_error[0] != '\0' ) {
+        lv_obj_set_style_text_color( GUI_Label__screen__filter, UNIT_ERROR_COLOR, LV_PART_MAIN | LV_STATE_DEFAULT );
+        lv_obj_set_style_text_font( GUI_Label__screen__filter, &GUI_font_montserrat_14, LV_PART_MAIN | LV_STATE_DEFAULT );
+        lv_label_set_text_static( GUI_Label__screen__filter, unit_error );
+        return;
+    }
+    lv_obj_remove_local_style_prop( GUI_Label__screen__filter, LV_STYLE_TEXT_COLOR, LV_PART_MAIN | LV_STATE_DEFAULT );
+    lv_obj_remove_local_style_prop( GUI_Label__screen__filter, LV_STYLE_TEXT_FONT, LV_PART_MAIN | LV_STATE_DEFAULT );
     GUI_format_filter_line( filter_text, sizeof( filter_text ), filter_days );
     lv_label_set_text_static( GUI_Label__screen__filter, filter_text );
 }
@@ -361,6 +377,28 @@ void GUI_set_filter_days( int days ) {
     if ( GUI_Label__screen__filter == NULL ) return;
     filter_days = days;
     show_filter_line();
+}
+
+// The one owner of the warning icon
+static void show_warning_icon( void ) {
+    if ( filter_warning || unit_error[0] != '\0' ) {
+        lv_obj_remove_flag( GUI_Image__screen__image, LV_OBJ_FLAG_HIDDEN );
+    } else {
+        lv_obj_add_flag( GUI_Image__screen__image, LV_OBJ_FLAG_HIDDEN );
+    }
+}
+
+void GUI_set_unit_error( const char* lines ) {
+    if ( GUI_Screen__screen == NULL ) return;
+    snprintf( unit_error, sizeof( unit_error ), "%s", lines ? lines : "" );
+    show_filter_line();
+    show_warning_icon();
+}
+
+void GUI_set_filter_warning( bool on ) {
+    if ( GUI_Screen__screen == NULL ) return;
+    filter_warning = on;
+    show_warning_icon();
 }
 
 void GUI_set_date( int day, int month_1_12, int year ) {

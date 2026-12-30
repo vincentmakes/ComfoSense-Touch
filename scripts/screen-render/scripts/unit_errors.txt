@@ -1,0 +1,178 @@
+# The unit's faults on the MAIN page, in the place of the filter line: every
+# text that ErrorSet::screenLines() (src/comfoair/unit_errors.h) makes for the
+# ids 1 to 255, the states that are never shown included, each checked with
+# errorfit. The ids without a name show "ERROR <1000 + id>": here one of them
+# (97) and the widest (48). A changed name or line break there needs the same
+# change here. Same texts in every language, the rest of the page changes:
+# run it once per language (RUNFLAGS="--lang=de").
+1000 call sample_state
+1000 call wifi 3
+1000 call filter_warn 0
+1000 page main
+1000 netshown warnicon 0
+1000 call error DANGER!\nOVERHEATING!
+1000 textis filter DANGER!|OVERHEATING!
+1000 errorfit
+1000 call error TEMP_HRU ERROR
+1000 textis filter TEMP_HRU ERROR
+1000 errorfit
+1000 call error SENSOR_ETA\nERROR
+1000 textis filter SENSOR_ETA|ERROR
+1000 errorfit
+1000 call error TEMP_SENSOR_\nETA ERROR
+1000 textis filter TEMP_SENSOR_|ETA ERROR
+1000 errorfit
+1000 call error SENSOR_EHA\nERROR
+1000 textis filter SENSOR_EHA|ERROR
+1000 errorfit
+1000 call error TEMP_SENSOR_\nEHA ERROR
+1000 textis filter TEMP_SENSOR_|EHA ERROR
+1000 errorfit
+1000 call error SENSOR_ODA\nERROR
+1000 textis filter SENSOR_ODA|ERROR
+1000 errorfit
+1000 call error TEMP_SENSOR_\nODA ERROR
+1000 textis filter TEMP_SENSOR_|ODA ERROR
+1000 errorfit
+1000 call error SENSOR_SUP\nERROR
+1000 textis filter SENSOR_SUP|ERROR
+1000 errorfit
+1000 call error TEMP_SENSOR_\nSUP ERROR
+1000 textis filter TEMP_SENSOR_|SUP ERROR
+1000 errorfit
+1000 call error INIT ERROR
+1000 textis filter INIT ERROR
+1000 errorfit
+1000 call error PREHEAT_\nLOCATION ERROR
+1000 textis filter PREHEAT_|LOCATION ERROR
+1000 errorfit
+1000 call error PREHEAT ERROR
+1000 textis filter PREHEAT ERROR
+1000 errorfit
+1000 call error FAN_EHA ERROR
+1000 textis filter FAN_EHA ERROR
+1000 errorfit
+1000 call error FAN_SUP ERROR
+1000 textis filter FAN_SUP ERROR
+1000 errorfit
+1000 call error EXT_PRESSURE_\nEHA ERROR
+1000 textis filter EXT_PRESSURE_|EHA ERROR
+1000 errorfit
+1000 call error EXT_PRESSURE_\nSUP ERROR
+1000 textis filter EXT_PRESSURE_|SUP ERROR
+1000 errorfit
+1000 call error AIRFLOW_EHA\nERROR
+1000 textis filter AIRFLOW_EHA|ERROR
+1000 errorfit
+1000 call error AIRFLOW_SUP\nERROR
+1000 textis filter AIRFLOW_SUP|ERROR
+1000 errorfit
+1000 call error TEMPCONTROL_\nSUP ERROR
+1000 textis filter TEMPCONTROL_|SUP ERROR
+1000 errorfit
+1000 call error TEMP_SUP_MIN\nERROR
+1000 textis filter TEMP_SUP_MIN|ERROR
+1000 errorfit
+1000 call error UNBALANCE\nERROR
+1000 textis filter UNBALANCE|ERROR
+1000 errorfit
+1000 call error POSTHEAT_\nCONNECT ERROR
+1000 textis filter POSTHEAT_|CONNECT ERROR
+1000 errorfit
+1000 call error CCOOL_TEMP\nERROR
+1000 textis filter CCOOL_TEMP|ERROR
+1000 errorfit
+1000 call error T_ROOM_PRES\nERROR
+1000 textis filter T_ROOM_PRES|ERROR
+1000 errorfit
+1000 call error RF_PRES ERROR
+1000 textis filter RF_PRES ERROR
+1000 errorfit
+1000 call error OPTION_BOX\nCONNECT ERROR
+1000 textis filter OPTION_BOX|CONNECT ERROR
+1000 errorfit
+1000 call error PREHEAT_PRES\nERROR
+1000 textis filter PREHEAT_PRES|ERROR
+1000 errorfit
+1000 call error ANALOG_1_PRES\nERROR
+1000 textis filter ANALOG_1_PRES|ERROR
+1000 errorfit
+1000 call error ANALOG_2_PRES\nERROR
+1000 textis filter ANALOG_2_PRES|ERROR
+1000 errorfit
+1000 call error ANALOG_3_PRES\nERROR
+1000 textis filter ANALOG_3_PRES|ERROR
+1000 errorfit
+1000 call error ANALOG_4_PRES\nERROR
+1000 textis filter ANALOG_4_PRES|ERROR
+1000 errorfit
+1000 call error HOOD_CONNECT\nERROR
+1000 textis filter HOOD_CONNECT|ERROR
+1000 errorfit
+1000 call error CCOOL_CONNECT\nERROR
+1000 textis filter CCOOL_CONNECT|ERROR
+1000 errorfit
+1000 call error GROUND_HEAT_\nCONNECT ERROR
+1000 textis filter GROUND_HEAT_|CONNECT ERROR
+1000 errorfit
+1000 call error CHANGE\nFILTERS NOW
+1000 textis filter CHANGE|FILTERS NOW
+1000 errorfit
+1000 call error EXTERNAL\nFILTER ALARM
+1000 textis filter EXTERNAL|FILTER ALARM
+1000 errorfit
+1000 call error EXPECT FILTER\nCHANGE SOON
+1000 textis filter EXPECT FILTER|CHANGE SOON
+1000 errorfit
+1000 call error SERVICE MODE
+1000 textis filter SERVICE MODE
+1000 errorfit
+1000 call error HOOD_TEMP\nERROR
+1000 textis filter HOOD_TEMP|ERROR
+1000 errorfit
+1000 call error POSTHEAT_TEMP\nERROR
+1000 textis filter POSTHEAT_TEMP|ERROR
+1000 errorfit
+1000 call error GROUND_HEAT_\nTEMP ERROR
+1000 textis filter GROUND_HEAT_|TEMP ERROR
+1000 errorfit
+1000 call error ANALOG_1_IN\nERROR
+1000 textis filter ANALOG_1_IN|ERROR
+1000 errorfit
+1000 call error ANALOG_2_IN\nERROR
+1000 textis filter ANALOG_2_IN|ERROR
+1000 errorfit
+1000 call error ANALOG_3_IN\nERROR
+1000 textis filter ANALOG_3_IN|ERROR
+1000 errorfit
+1000 call error ANALOG_4_IN\nERROR
+1000 textis filter ANALOG_4_IN|ERROR
+1000 errorfit
+1000 call error COMFOCOOL_\nHEAT ERROR
+1000 textis filter COMFOCOOL_|HEAT ERROR
+1000 errorfit
+1000 call error CCOOL_COMPR.\nERROR
+1000 textis filter CCOOL_COMPR.|ERROR
+1000 errorfit
+1000 call error CONFIGURATION\nERROR
+1000 textis filter CONFIGURATION|ERROR
+1000 errorfit
+1000 call error ERROR 1097
+1000 textis filter ERROR 1097
+1000 errorfit
+1000 call error ERROR 1048
+1000 textis filter ERROR 1048
+1000 errorfit
+# The rest of the page with a fault shown, a change of the filter days does not
+# take it away; then the fault is gone: filter line and hidden icon are back
+1000 call error SENSOR_ODA\nERROR
+1000 fitcheck
+1000 glyphcheck
+1000 textis filter SENSOR_ODA|ERROR
+1000 netshown warnicon 1
+1100 shot error.ppm
+1100 call error none
+1100 netshown warnicon 0
+1100 fitcheck
+1200 shot normal.ppm
+1200 end

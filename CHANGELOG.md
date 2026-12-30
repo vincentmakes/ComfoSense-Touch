@@ -8,6 +8,72 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Sections named "in the README" in older entries are now in the documentation
 ([docs-comfosense.verdet.me](https://docs-comfosense.verdet.me)).
 
+## [2.5.0] - 2026-12-29
+
+The active errors of the ventilation unit are read and shown: on the main
+screen, in the web app, over MQTT and in the web log.
+
+This is built on the published protocol documentation and was tested on a PC.
+It was then tried on one unit with two active errors (23 and 39, a faulty
+extract air sensor): both were read at the first request, and the screen came
+on in permanent night mode and stayed on until a touch. Thanks to @tamassza
+for the test
+([discussion #52](https://github.com/vincentmakes/ComfoSense-Touch/discussions/52)).
+Not yet tried with a real error: any other error, the MQTT topics, the remote
+client and the web app.
+
+### Added
+- **The unit's errors on the main screen:** while the unit reports a fault,
+  its name stands in the place of the filter line, in yellow next to the
+  warning sign, as on the unit's own display (for example
+  "SENSOR_ODA ERROR"). With several faults the one with the lowest number is
+  shown. The filter line comes back when the fault is gone. On a bridge with a
+  screen and on a remote client.
+- **The same in the web app** of the bridge; `GET /api/live` has a new key
+  `error_line`, sent only while there is a fault.
+- **Two MQTT topics**, both retained: `errors` with the numbers of all active
+  errors (`27,43`, or `none`) and `error_text` with the name and code of the
+  fault shown (`SENSOR_ODA ERROR 1027`, or `none`). Both say `unknown` when the
+  unit left three requests in a row without an answer, also after a restart of
+  the bridge. The code is the number the ComfoSense C shows.
+- **A line in the web log** each time the errors change
+  (`ComfoAir: MVHR errors: ...`). When a request for the errors gets no usable
+  answer, the web log says why, with the bytes received.
+- **A new fault turns the screen on at night.** It stays on until it is
+  touched, or until the fault is gone, and then goes dark after the usual time.
+  A fault that is still active does not wake it again, except after a restart.
+  A dirty external filter (`EXTERNAL FILTER ALARM`) is shown but does not turn
+  the screen on.
+- The bridge asks the unit about 20 seconds after it first hears it, then
+  every 10 minutes, every 2 minutes while there is a fault, and a few seconds
+  after the unit's alarm flag changes. A lost answer is asked for once more
+  after 5 seconds. The flag is published as `alarm_flag`.
+
+A due filter change, service mode, a manual bypass and the like are in
+`errors` but are not faults: they do not show a fault or wake the screen.
+
+### Changed
+- **The warning sign** is shown for a due filter change or a fault of the
+  unit; the one no longer hides the other.
+
+### Removed
+- **MQTT topics `error_overheating` and `alarm_filter`**, and the other seven
+  of the same kind (`error_temp_sensor_p_oda`, `error_preheat_location`,
+  `error_ext_pressure_eha`, `error_ext_pressure_sup`,
+  `error_tempcontrol_p_oda`, `error_tempcontrol_sup`, `warning_system`). They
+  never carried a real value. Use `errors` and `error_text`. A remote client
+  needs this version on the bridge to show errors.
+
+### Fixed
+- **The values 321 to 329 of the unit were read as error flags.** They belong
+  to its schedule, so an error of the unit was never shown and a wrong one
+  could have been.
+- **The fan symbol on the main screen is drawn right after a start,** also
+  when the unit runs at speed 2. Before, the pictures of all speeds stayed on
+  top of each other until the speed changed. Thanks to @Flarna, who reported
+  it with the fix
+  ([discussion #58](https://github.com/vincentmakes/ComfoSense-Touch/discussions/58)).
+
 ## [2.4.0] - 2026-12-26
 
 A temporary speed is shown on the mode button as on the unit's own display:

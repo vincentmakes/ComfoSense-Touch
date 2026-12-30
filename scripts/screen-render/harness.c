@@ -330,6 +330,21 @@ static void sample_state(void) {
     GUI_request_display_refresh();
 }
 
+/* error TEXT, error none: as ErrorDataManager::setErrors(), "\\n" in the script
+ * is a line break. The text belongs to ErrorSet::screenLines() (unit_errors.h). */
+static void set_unit_error(const char* arg) {
+    char lines[256]; size_t k = 0;
+    for (const char* p = arg; *p; p++) {
+        if (p[0] == '\\' && p[1] == 'n') { lines[k++] = '\n'; p++; }
+        else lines[k++] = *p;
+    }
+    lines[k] = 0;
+    GUI_set_unit_error(strcmp(lines, "none") ? lines : NULL);
+    GUI_request_display_refresh();
+    lv_obj_invalidate(GUI_Label__screen__filter);
+    lv_obj_invalidate(GUI_Image__screen__image);
+}
+
 /* Fan data as FanDataManager would send it. Heat recovery 87 %:
  * (supply 19.4 - outdoor 3.0) / (extract 21.85 - outdoor 3.0) = 0.87 */
 static void fan_data(bool any) {
@@ -474,6 +489,8 @@ static lv_obj_t* named(const char* n) {
     if (!strcmp(n, "profile") || !strcmp(n, "dropdown")) return GUI_Dropdown__screen__modedropdown;
     if (!strcmp(n, "list")) return open_list();
     if (!strcmp(n, "wifi")) return GUI_Image__screen__wifi;
+    if (!strcmp(n, "filter")) return GUI_Label__screen__filter;
+    if (!strcmp(n, "warnicon")) return GUI_Image__screen__image;
     if (!strcmp(n, "toppanel")) return GUI_Panel__screen__panel;
     if (!strcmp(n, "fan")) return GUI_Image__screen__fanspeed0;
     if (!strcmp(n, "hub")) return GUI_Button__screen__centerfan;
@@ -553,7 +570,7 @@ static const char* const coord_names[] = {
     "performance.dot0", "performance.dot1", "performance.dot2", "performance.dot3",
     "settings.dot0", "settings.dot1", "settings.dot2", "settings.dot3",
     "network.dot0", "network.dot1", "network.dot2", "network.dot3",
-    "fan", "hub", "timer", "insideTemp", "outsideTemp", "insideHum", "outsideHum", "wifi", "toppanel",
+    "fan", "hub", "timer", "insideTemp", "outsideTemp", "insideHum", "outsideHum", "wifi", "filter", "warnicon", "toppanel",
     "brightpanel", "slider", "pct", "nightpanel", "switch", "startMinus", "startPlus", "endMinus", "endPlus",
     "startTime", "endTime", "lang", "langlabel", "devicepanel",
     "netswitch", "setupbtn", "qrbox", "qr", "msgshade", "msgbox", "msgbtn0", "msgbtn1",
@@ -790,6 +807,30 @@ static int glyph_tree(lv_obj_t* o, const char* screen, int* n) {
     return fails;
 }
 
+/* The fault text of the unit in the filter line's place: at most two lines,
+ * 8 px from the panel's edges (as fit_label()), as far from the warning icon
+ * as the longest filter line (Dutch: 6 px free), every letter in the font, the
+ * icon shown */
+#define ERROR_ICON_GAP 6
+static bool error_fit(void) {
+    lv_obj_t* l = GUI_Label__screen__filter; lv_obj_t* icon = GUI_Image__screen__image;
+    lv_obj_update_layout(l);
+    const char* t = lv_label_get_text(l);
+    const lv_font_t* f = lv_obj_get_style_text_font(l, 0);
+    int lines = 1; for (const char* p = t; *p; p++) if (*p == '\n') lines++;
+    lv_point_t sz; lv_text_get_size(&sz, t, f, lv_obj_get_style_text_letter_space(l, 0), lv_obj_get_style_text_line_space(l, 0), LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    lv_area_t a, i, p; lv_obj_get_coords(l, &a); lv_obj_get_coords(icon, &i); lv_obj_get_coords(GUI_Panel__screen__panel, &p);
+    int gap = (int)(a.x1 - i.x2 - 1), right = (int)(p.x2 - a.x2);
+    bool ok = obj_shown(l) && obj_shown(icon) && lines <= 2 && sz.x <= lv_obj_get_content_width(l) && sz.y <= lv_obj_get_content_height(l)
+              && gap >= ERROR_ICON_GAP && right >= 8 && a.y1 >= p.y1 + 8 && a.y2 <= p.y2 - 8;
+    ok = glyphs_ok(t, f, "fault text") == 0 && ok;
+    char one[64]; snprintf(one, sizeof one, "%s", t);
+    for (char* q = one; *q; q++) if (*q == '\n') *q = '|';
+    printf("[check] t=%lu fault text '%s': %d px, %d line(s), y %d..%d, icon %s, %d px from it (at least %d), %d px from the panel's right edge (at least 8): %s\n",
+           now_ms, one, (int)sz.x, lines, (int)a.y1, (int)a.y2, obj_shown(icon) ? "shown" : "hidden", gap, ERROR_ICON_GAP, right, ok ? "ok" : "FAIL");
+    return ok;
+}
+
 static const char* start_lang = "en";   /* --lang=XX: as UI_LANGUAGE / NVS */
 static lv_color_t buf[480 * 60];
 
@@ -880,6 +921,8 @@ int main(int argc, char** argv) {
                 GUI_set_lang(GUI_lang_from_code(arg + 5)); GUI_apply_language();
             }
             else if (!strncmp(arg, "filter ", 7)) { GUI_set_filter_days(atoi(arg + 7)); GUI_request_display_refresh(); }
+            else if (!strcmp(arg, "filter_warn 0") || !strcmp(arg, "filter_warn 1")) { GUI_set_filter_warning(arg[12] == '1'); GUI_request_display_refresh(); }   /* FilterDataManager */
+            else if (!strncmp(arg, "error ", 6)) set_unit_error(arg + 6);
             else if (!strncmp(arg, "date ", 5)) { int dd, mm, yy; sscanf(arg + 5, "%d %d %d", &dd, &mm, &yy); GUI_set_date(dd, mm, yy); GUI_request_display_refresh(); }
             else if (!strncmp(arg, "time ", 5)) { static char tt[8]; snprintf(tt, sizeof tt, "%.5s", arg + 5); lv_label_set_text(GUI_Label__screen__time, tt); GUI_request_display_refresh(); }
             else if (!strcmp(arg, "dd_open")) { lv_dropdown_open(GUI_Dropdown__screen__modedropdown); GUI_request_display_refresh(); }
@@ -1036,6 +1079,8 @@ int main(int argc, char** argv) {
             GUI_set_date(19, 12, 2026);
             printf("[check] t=%lu fitcheck %s: %d label(s) do not fit: %s\n", now_ms, GUI_lang_code(GUI_get_lang()), fails, fails ? "FAIL" : "ok");
             if (fails) failures++;
+        } else if (!strcmp(cmd, "errorfit")) {   /* errorfit: the fault text in the filter line's place */
+            if (!error_fit()) failures++;
         } else if (!strcmp(cmd, "glyphcheck")) {   /* glyphcheck: every label, dropdown, all months, all strings */
             int fails = 0, n = 0;
             for (int i = 0; i < PAGES; i++) if (*screens[i]) fails += glyph_tree(*screens[i], page_names[i], &n);

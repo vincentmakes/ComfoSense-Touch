@@ -186,6 +186,9 @@ void ScreenManager::loop() {
     }
     
     // We're in night time window (or permanent mode is active)
+
+    // A fault of the unit is shown until somebody touches the screen
+    if (alert.holding()) return;
     
     // Check if we need to turn screen off after wake duration expires
     if (screen_is_on && last_touch_time > 0) {
@@ -338,6 +341,10 @@ void ScreenManager::setHardwareBrightness(uint8_t percent, bool verbose) {
 // ============================================================================
 
 void ScreenManager::onTouchDetected() {
+    // Also with NTM off, so the hold does not outlive the touch. The wake timer
+    // starts below as for any touch on a lit screen.
+    if (alert.onTouch()) Serial.println("[NTM] Touch detected - fault seen");
+
     if (!ntm_enabled) {
         return; // NTM disabled, touches don't affect screen state
     }
@@ -353,6 +360,29 @@ void ScreenManager::onTouchDetected() {
         Serial.println("[NTM] Touch detected - resetting wake timer");
         last_touch_time = millis();
     }
+}
+
+bool ScreenManager::noteAlert(bool gained_fault, bool any_fault) {
+    switch (alert.onFaults(gained_fault, any_fault)) {
+        case AlertWake::WAKE:
+            if (screen_is_on) return false;
+            Serial.println("[NTM] New fault of the unit - waking screen");
+            turnScreenOn();
+            return true;
+
+        case AlertWake::RELEASE:
+            // Not dark at once: the normal time after a touch, from now
+            startWakeTimer();
+            return false;
+
+        default:
+            return false;
+    }
+}
+
+void ScreenManager::startWakeTimer() {
+    last_touch_time = millis();
+    if (last_touch_time == 0) last_touch_time = 1;  // 0 = "no wake timer"
 }
 
 void ScreenManager::setScreenOn(bool on) {
@@ -480,7 +510,7 @@ void ScreenManager::updateNightTimeState() {
     // Detect transition into night time window
     if (!was_in_window && in_night_time_window) {
         Serial.println("[NTM] Entering night time window");
-        if (screen_is_on) {
+        if (screen_is_on && !alert.holding()) {
             Serial.println("[NTM] Turning screen off (entering night time)");
             turnScreenOff();
         }
@@ -504,8 +534,7 @@ void ScreenManager::updateNightTimeState() {
 void ScreenManager::resyncNightTimeState() {
     in_night_time_window = isInNightTimeWindow();
     if ((in_night_time_window || permanent_ntm) && screen_is_on) {
-        last_touch_time = millis();
-        if (last_touch_time == 0) last_touch_time = 1;  // 0 = "no wake timer"
+        startWakeTimer();
     }
 }
 

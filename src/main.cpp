@@ -284,7 +284,8 @@ void comfoair::appFillLive(comfoair::AppLive& out, const char* lang_code) {
   static char filter_line[comfoair::APP_FILTER_LINE_LEN];
   static char clock_text[8];
   static char date_text[comfoair::APP_DATE_LEN];
-  filter_line[0] = clock_text[0] = date_text[0] = '\0';
+  static char error_line[comfoair::ErrorSet::LINES_MAX_LEN + 1];
+  filter_line[0] = clock_text[0] = date_text[0] = error_line[0] = '\0';
 
   GUI_Lang lang = GUI_get_lang();
   if (lang_code) {
@@ -321,6 +322,7 @@ void comfoair::appFillLive(comfoair::AppLive& out, const char* lang_code) {
     out.has_filter_days = s.hasFilterDays();
     out.filter_days = s.filterDays();
     out.error = s.anyError(millis());
+    if (s.shownFault()) comfoair::ErrorSet::screenLines(s.shownFault(), error_line, sizeof(error_line));
     out.unit = s.unitHeard(millis());
   }
   if (out.has_filter_days) {
@@ -328,6 +330,7 @@ void comfoair::appFillLive(comfoair::AppLive& out, const char* lang_code) {
   }
   out.filter_threshold = comfoair::config().filter_warn_days;   // as FilterDataManager
   out.filter_line = filter_line;
+  out.error_line = error_line;
 
   struct tm now;
   if (timeMgr && timeMgr->shownTime(&now)) {
@@ -434,8 +437,7 @@ static const char* const MAIN_SCREEN_NAMES[] = {
   "outdoor_air_temp",
   "extract_air_humidity",
   "outdoor_air_humidity",
-  "error_overheating",
-  "alarm_filter",
+  "errors",
 };
 static const size_t MAIN_SCREEN_TOPIC_COUNT = sizeof(MAIN_SCREEN_NAMES) / sizeof(MAIN_SCREEN_NAMES[0]);
 
@@ -1275,6 +1277,7 @@ void setup() {
   comfo->setSensorDataManager(sensorData);
   comfo->setFilterDataManager(filterData);
   comfo->setErrorDataManager(errorData);
+  errorData->setScreenManager(screenMgr);   // a new fault wakes the screen at night (not 78)
   comfo->setControlManager(controlMgr);
   comfo->setFanDataManager(fanData);
 
@@ -1304,14 +1307,14 @@ void setup() {
     if (hasDisplay()) {
       sensorData->setup();
       filterData->setup();
-      errorData->setup();
       Serial.println("✅ Display-dependent managers initialized");
     } else {
       Serial.println("⚠️  Display-dependent managers skipped (headless mode)");
     }
   }
   
-  // Control manager works in both modes (sends commands, doesn't update display directly)
+  // Control manager works in both modes; with a display it draws the start speed
+  // (after GUI_init())
   controlMgr->setup();
   
   // ========================================================================
@@ -1468,18 +1471,15 @@ void setup() {
           }
         }
 
-        // Subscribe to error/alarm messages
-        mqtt->subscribeTo(comfoair::topic::state(t, sizeof(t), "error_overheating"), [](char const * _1, uint8_t const * _2, int _3) {
-          if (errorData) {
-            bool active = (strcmp((char*)_2, "ACTIVE") == 0);
-            errorData->updateErrorOverheating(active);
-          }
-        });
-        
-        mqtt->subscribeTo(comfoair::topic::state(t, sizeof(t), "alarm_filter"), [](char const * _1, uint8_t const * _2, int _3) {
-          if (errorData) {
-            bool active = (strcmp((char*)_2, "REPLACE") == 0 || strcmp((char*)_2, "ACTIVE") == 0);
-            errorData->updateAlarmFilter(active);
+        // The unit's active errors, retained by the bridge: "none", ids
+        // ("27,43") or "unknown". Anything else changes nothing.
+        mqtt->subscribeTo(comfoair::topic::state(t, sizeof(t), "errors"), [](char const * _1, uint8_t const * _2, int _3) {
+          if (!errorData || _3 <= 0) return;
+          comfoair::ErrorSet set;
+          if (_3 == 7 && memcmp(_2, "unknown", 7) == 0) {
+            errorData->setErrors(set, false);
+          } else if (comfoair::ErrorSet::parseIds((const char*)_2, (size_t)_3, &set)) {
+            errorData->setErrors(set, true);
           }
         });
         
@@ -1592,7 +1592,6 @@ void loop() {
   if (hasDisplay()) {
     if (sensorData) sensorData->loop();      // Batches display updates to 2 sec
     if (filterData) filterData->loop();
-    if (errorData) errorData->loop();
     if (fanData) fanData->loop();
   }
   if (controlMgr) controlMgr->loop();  // Works in both modes

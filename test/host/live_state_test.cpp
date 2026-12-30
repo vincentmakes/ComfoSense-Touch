@@ -1,6 +1,6 @@
 // Host-side test for the web app's state (src/comfoair/live_state.h): the
-// main-screen values with "ever reported", whether the unit is heard, and the unit's errors with the
-// rule of ErrorDataManager.
+// main-screen values with "ever reported", whether the unit is heard, and the
+// unit's errors as they were handed over.
 //
 // Build and run from the repository root (no PlatformIO needed):
 //   g++ -std=c++11 -Wall -Wextra -o /tmp/live_state_test test/host/live_state_test.cpp && /tmp/live_state_test
@@ -21,28 +21,18 @@ static int checks = 0;
 
 #define TEST(name) printf("%s\n", name)
 
-static const uint32_t HOUR = LiveState::ERROR_TIMEOUT_MS;
-
 static bool near(float a, float b) { return a - b < 0.001f && b - a < 0.001f; }
 
 static bool nothingSeen(const LiveState& s) {
   return !s.hasInTemp() && !s.hasInHum() && !s.hasOutTemp() && !s.hasOutHum() && !s.hasFilterDays();
 }
 
-// The error names as ComfoAir::loop() routes them, written out here on
-// purpose, with the "active" and "not active" texts of message.cpp
-static const struct { const char* name; const char* on; const char* off; } ERRORS[] = {
-  { "error_overheating",       "ACTIVE",  "clear" },
-  { "error_temp_sensor_p_oda", "ACTIVE",  "clear" },
-  { "error_preheat_location",  "ACTIVE",  "clear" },
-  { "error_ext_pressure_eha",  "ACTIVE",  "clear" },
-  { "error_ext_pressure_sup",  "ACTIVE",  "clear" },
-  { "error_tempcontrol_p_oda", "ACTIVE",  "clear" },
-  { "error_tempcontrol_sup",   "ACTIVE",  "clear" },
-  { "alarm_filter",            "REPLACE", "ok" },
-  { "warning_system",          "WARNING", "ok" },
-};
-static const int ERRORS_N = sizeof(ERRORS) / sizeof(ERRORS[0]);
+static ErrorSet setOf(uint8_t a, uint8_t b = 0) {
+  ErrorSet s;
+  s.add(a);
+  s.add(b);
+  return s;
+}
 
 int main() {
   TEST("nothing reported: nothing seen, no error");
@@ -50,7 +40,6 @@ int main() {
     LiveState s;
     CHECK(nothingSeen(s));
     CHECK(!s.anyError(0));
-    CHECK(!s.anyError(5 * HOUR));
   }
 
   TEST("every kept name sets its own value only");
@@ -96,7 +85,7 @@ int main() {
     s.onValue("", "ACTIVE", 1);
     s.onValue(NULL, "5.5", 1);
     s.onValue("extract_air_temp", NULL, 1);
-    s.onValue("error_overheating", NULL, 1);
+    s.onValue("alarm_flag", "1", 1);
     CHECK(nothingSeen(s));
     CHECK(!s.anyError(1));
   }
@@ -121,97 +110,53 @@ int main() {
     CHECK(s.hasFilterDays() && s.filterDays() == 87);
   }
 
-  TEST("errors: each name alone, on and off");
-  {
-    CHECK(ERRORS_N == LiveState::ERROR_COUNT);
-    for (int i = 0; i < ERRORS_N; i++) {
-      LiveState s;
-      s.onValue(ERRORS[i].name, ERRORS[i].off, 1);
-      CHECK(!s.anyError(1));
-      s.onValue(ERRORS[i].name, ERRORS[i].on, 2);
-      CHECK(s.anyError(2));
-      s.onValue(ERRORS[i].name, ERRORS[i].off, 3);
-      CHECK(!s.anyError(3));
-      CHECK(nothingSeen(s));
-    }
-  }
-
-  TEST("errors: the active texts, for every name (routing block of ComfoAir::loop())");
-  {
-    static const struct { const char* v; bool on; } VALUES[] = {
-      { "ACTIVE", true }, { "REPLACE", true }, { "WARNING", true },
-      { "active", false }, { "clear", false }, { "ok", false }, { "1", false }, { "", false },
-    };
-    for (size_t i = 0; i < sizeof(VALUES) / sizeof(VALUES[0]); i++) {
-      LiveState s;
-      s.onValue("alarm_filter", VALUES[i].v, 1);
-      CHECK(s.anyError(1) == VALUES[i].on);
-    }
-  }
-
-  TEST("errors: one cleared, the other still active");
+  TEST("errors: known and a fault");
   {
     LiveState s;
-    s.onValue("error_overheating", "ACTIVE", 1);
-    s.onValue("alarm_filter", "REPLACE", 1);
-    s.onValue("error_overheating", "clear", 2);
-    CHECK(s.anyError(2));
-    s.onValue("alarm_filter", "ok", 3);
-    CHECK(!s.anyError(3));
+    CHECK(!s.errorsKnown() && s.errors().empty() && s.shownFault() == 0);
+    s.setErrors(ErrorSet(), true);          // answered: none
+    CHECK(s.errorsKnown() && !s.anyError(1) && s.shownFault() == 0);
+    s.setErrors(setOf(43, 27), true);
+    CHECK(s.anyError(2) && s.shownFault() == 27);   // the lowest
+    CHECK(s.errors() == setOf(27, 43));
+    CHECK(s.anyError(0xFFFFFFFFu));         // no time limit here
+    s.setErrors(setOf(43), true);
+    CHECK(s.anyError(3) && s.shownFault() == 43);
+    s.setErrors(ErrorSet(), true);
+    CHECK(s.errorsKnown() && !s.anyError(4) && s.shownFault() == 0);
   }
 
-  TEST("errors: forgotten more than an hour after the last change");
+  TEST("errors: a state is no fault");
   {
     LiveState s;
-    s.onValue("error_overheating", "ACTIVE", 1000);
-    CHECK(s.anyError(1000 + HOUR));
-    CHECK(!s.anyError(1000 + HOUR + 1));
-    CHECK(!s.anyError(1000));   // forgotten for good, not hidden
-
-    // a change of any error restarts the time for all
-    LiveState t;
-    t.onValue("error_overheating", "ACTIVE", 1000);
-    t.onValue("warning_system", "WARNING", 1000 + HOUR / 2);
-    t.onValue("warning_system", "ok", 1000 + HOUR);
-    CHECK(t.anyError(1000 + 2 * HOUR));
-    CHECK(!t.anyError(1001 + 2 * HOUR));
-
-    // the same report again does not, as in ErrorDataManager; the first one
-    // after the hour makes it active again
-    LiveState u;
-    u.onValue("error_overheating", "ACTIVE", 1000);
-    u.onValue("error_overheating", "ACTIVE", 1000 + HOUR / 2);
-    CHECK(!u.anyError(1001 + HOUR));
-    u.onValue("error_overheating", "ACTIVE", 2000 + HOUR);
-    CHECK(u.anyError(2000 + HOUR));
-    CHECK(u.anyError(2000 + 2 * HOUR));
-
-    // without a question in between: the report itself finds the hour over
-    LiveState v;
-    v.onValue("error_overheating", "ACTIVE", 1000);
-    v.onValue("error_overheating", "ACTIVE", 2000 + HOUR);
-    CHECK(v.anyError(2000 + 2 * HOUR));
-    // any other value lets the time run too
-    LiveState w;
-    w.onValue("error_overheating", "ACTIVE", 1000);
-    w.onValue("fan_speed", "2", 1001 + HOUR);
-    CHECK(!w.anyError(1000));
-
-    // the other values are not forgotten
-    LiveState x;
-    x.onValue("extract_air_temp", "21.5", 1);
-    x.onValue("error_overheating", "ACTIVE", 1);
-    CHECK(!x.anyError(2 * HOUR) && x.hasInTemp());
+    s.setErrors(setOf(77), true);           // filter change now
+    CHECK(s.errorsKnown() && !s.anyError(1) && s.shownFault() == 0);
+    CHECK(s.errors() == setOf(77));
+    s.setErrors(setOf(77, 78), true);
+    CHECK(s.anyError(1) && s.shownFault() == 78);
   }
 
-  TEST("errors: millis() rolls over");
+  TEST("errors: not known (any more), whatever the set says");
   {
     LiveState s;
-    uint32_t start = 0xFFFFFFFFu - 1000;
-    s.onValue("error_overheating", "ACTIVE", start);
-    CHECK(s.anyError(5));
-    CHECK(s.anyError((uint32_t)(start + HOUR)));
-    CHECK(!s.anyError((uint32_t)(start + HOUR + 1)));
+    s.setErrors(setOf(27), false);
+    CHECK(!s.errorsKnown() && !s.anyError(1) && s.shownFault() == 0 && s.errors().empty());
+    s.setErrors(setOf(27), true);
+    CHECK(s.anyError(1));
+    s.setErrors(setOf(27), false);
+    CHECK(!s.errorsKnown() && !s.anyError(1) && s.shownFault() == 0 && s.errors().empty());
+  }
+
+  TEST("errors: apart from the decoded values");
+  {
+    LiveState s;
+    s.setErrors(setOf(27), true);
+    CHECK(nothingSeen(s) && !s.unitHeard(1));
+    s.onValue("alarm_flag", "0", 1);
+    s.onValue("extract_air_temp", "21.5", 1);
+    CHECK(s.anyError(1) && s.shownFault() == 27);
+    s.setErrors(ErrorSet(), false);
+    CHECK(s.hasInTemp() && near(s.inTemp(), 21.5f));
   }
 
   TEST("unitHeard(): 15 minutes from the last decoded value of any name");

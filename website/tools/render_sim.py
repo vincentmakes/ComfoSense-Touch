@@ -154,8 +154,9 @@ SETTINGS_NAMES = {'brightpanel', 'slider', 'pct', 'nightpanel', 'switch', 'start
                   'endPlus', 'startTime', 'endTime', 'lang', 'langlabel', 'devicepanel'}
 NETWORK_NAMES = {'netswitch', 'setupbtn', 'qrbox', 'qr', 'msgshade', 'msgbox', 'msgbtn0', 'msgbtn1',
                  'netwifipanel', 'netsetuppanel', 'netoppanel', 'netstatus', 'netcloses', 'nettime'}
-# labels: their width follows the language (not compared across languages, never a zone)
-LABEL_NAMES = {'langlabel', 'netstatus', 'netcloses', 'nettime'}
+# labels: their width follows the language (not compared across languages, never a zone);
+# 'filter' = the filter line of the main page
+LABEL_NAMES = {'filter', 'langlabel', 'netstatus', 'netcloses', 'nettime'}
 
 
 def name_page(name):

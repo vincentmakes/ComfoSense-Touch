@@ -5,6 +5,7 @@
 #include "mode_command.h"
 #include "state_cache.h"
 #include "live_state.h"
+#include "unit_errors.h"
 
 // Forward declarations
 namespace comfoair {
@@ -129,6 +130,21 @@ namespace comfoair {
       bool mode_poll_pending = false;
       bool mode_poll_with_speed = false;
       unsigned long mode_poll_due_at = 0;
+
+      // The unit's active errors (unit_errors.h): asked for from loop() only,
+      // never while a command of ours is being checked. A new set goes to the
+      // log, MQTT, the display and the web app.
+      ErrorReply errorReply;
+      ErrorPoll errorPoll;
+      bool alarmFlag = false;            // last value of PDO 17
+      // A received frame. True: it was part of the awaited answer
+      bool takeErrorReply(const CAN_FRAME& frame);
+      void processErrorPoll();           // after the frames of this pass: timeout, next request
+      void onErrorReplyMissed(unsigned long now);  // timeout, broken, sequence number reused: log, then count
+      void onErrorsChanged();            // changed, known for the first time, or just unknown
+      // Topics errors and error_text (retained): the known set, else "unknown".
+      // Not for ErrorPoll::NOT_KNOWN_YET
+      void publishErrors();
 
       // Handle device time response
       void handleDeviceTimeResponse(uint32_t device_seconds);

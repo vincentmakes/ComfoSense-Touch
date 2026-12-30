@@ -55,6 +55,11 @@ void ControlManager::setup() {
     } else {
         Serial.println("ControlManager: Ready (will send CAN commands when buttons pressed)");
     }
+
+    // The screen is built with all fan pictures visible. Draw the start speed
+    // now: a unit that reports this same speed is no change and would never
+    // refresh them (updateFanSpeedFromCAN()).
+    updateDisplay();
 }
 
 void ControlManager::setComfoAir(ComfoAir* comfo) {

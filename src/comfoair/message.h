@@ -35,6 +35,15 @@ namespace comfoair {
       bool cancelManualMode();       // 85 15 08 01
       bool cancelSpeedOverride();    // 85 15 01 01
       
+      // The unit's active errors (RMI request 80 03 01, unit_errors.h)
+      bool requestActiveErrors();
+      // Sequence number (0-3) in the CAN id of the last send(); the unit's
+      // answer has the same one
+      uint8_t lastSequence() const { return sequence; }
+      // Messages sent since the start, each send() counts once (also one of
+      // several frames: they share the sequence number)
+      uint32_t sentCount() const { return sent_count; }
+
       // Time synchronization methods
       bool requestTime();
       bool setTime(uint32_t secondsSince2000);
@@ -50,6 +59,7 @@ namespace comfoair {
 
     private:
       uint8_t sequence;
+      uint32_t sent_count;
       
       // Helper for date/time calculations
       uint32_t dateTimeToSeconds(uint16_t year, uint8_t month, uint8_t day,

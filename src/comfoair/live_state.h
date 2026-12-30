@@ -5,6 +5,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include "unit_errors.h"
 
 // ============================================================================
 // LiveState - the bridge's last decoded main-screen values for the web app
@@ -14,11 +15,8 @@
 //    reported". Never a dummy value: the managers of the touch screen
 //    (SensorDataManager, FilterDataManager) show made-up figures before the
 //    first report, the web app must not.
-//  - The unit's errors and alarms, with the rule of ErrorDataManager
-//    (error_data.cpp): one is active while its last report said so, and all
-//    are forgotten ERROR_TIMEOUT_MS after the last CHANGE of any of them (a
-//    repeated report does not restart that time; the next "active" report
-//    after it counts as a change again).
+//  - The unit's active errors, as ComfoAir hands them over (unit_errors.h,
+//    ErrorPoll): known or not is decided there, nothing is timed here.
 //
 //  - Whether the unit is heard at all (unitHeard()): any decoded value counts,
 //    also one that is not kept here.
@@ -34,35 +32,15 @@ namespace comfoair {
 
 class LiveState {
  public:
-  static const uint32_t ERROR_TIMEOUT_MS = 3600000;   // 1 hour, ErrorDataManager::ERROR_TIMEOUT
   static const uint32_t UNIT_SILENT_MS = 900000;      // 15 minutes, longer than the bridge's 10-minute poll cycle
-  static const int ERROR_COUNT = 9;
 
-  // The names ComfoAir::loop() routes to ErrorDataManager
-  static const char* errorName(int i) {
-    static const char* const NAMES[ERROR_COUNT] = {
-      "error_overheating",
-      "error_temp_sensor_p_oda",
-      "error_preheat_location",
-      "error_ext_pressure_eha",
-      "error_ext_pressure_sup",
-      "error_tempcontrol_p_oda",
-      "error_tempcontrol_sup",
-      "alarm_filter",
-      "warning_system",
-    };
-    return NAMES[i];
-  }
-
-  LiveState() : seen_(0), filter_days_(0), errors_(0), has_error_data_(false), last_error_change_(0),
-                heard_(false), heard_at_(0) {
+  LiveState() : seen_(0), filter_days_(0), errors_known_(false), heard_(false), heard_at_(0) {
     for (int i = 0; i < NUMBER_COUNT; i++) numbers_[i] = 0.0f;
   }
 
   // name: decoded name (e.g. "extract_air_temp"), value: its text. A text
   // that is not a number leaves the last value (and "seen") as it was.
   void onValue(const char* name, const char* value, uint32_t now_ms) {
-    expireErrors(now_ms);
     if (!name || !value) return;
     heard_ = true;
     heard_at_ = now_ms;
@@ -72,7 +50,6 @@ class LiveState {
     else if (strcmp(name, "extract_air_humidity") == 0) setNumber(IN_HUM, value);
     else if (strcmp(name, "outdoor_air_humidity") == 0) setNumber(OUT_HUM, value);
     else if (strcmp(name, "remaining_days_filter_replacement") == 0) setFilterDays(value);
-    else setError(name, value, now_ms);
   }
 
   // Extract air (inside)
@@ -89,11 +66,20 @@ class LiveState {
   bool hasFilterDays() const { return has(FILTER_DAYS); }
   int filterDays() const { return filter_days_; }
 
-  // Any error or alarm of the unit active (ErrorDataManager::hasAnyActiveError())
-  bool anyError(uint32_t now_ms) {
-    expireErrors(now_ms);
-    return errors_ != 0;
+  // The unit's active errors. known = false: they are not known (any more),
+  // the set does not count.
+  void setErrors(const ErrorSet& set, bool known) {
+    errors_known_ = known;
+    errors_ = known ? set : ErrorSet();
   }
+  bool errorsKnown() const { return errors_known_; }
+  const ErrorSet& errors() const { return errors_; }   // empty while not known
+
+  // A fault of the unit is known and active (a state such as a due filter
+  // change is none, ErrorSet::isFault())
+  bool anyError(uint32_t /*now_ms*/) const { return errors_.anyFault(); }
+  // The one that is shown: the lowest fault id, 0 = none
+  uint8_t shownFault() const { return errors_.firstFault(); }
 
   // A value of the unit was decoded within UNIT_SILENT_MS; false before the first
   bool unitHeard(uint32_t now_ms) const {
@@ -106,9 +92,8 @@ class LiveState {
   float numbers_[NUMBER_COUNT];
   uint8_t seen_;               // bit per Kept: reported at least once
   int filter_days_;
-  uint16_t errors_;            // bit per errorName(): active
-  bool has_error_data_;        // one changed since the start or the last expiry
-  uint32_t last_error_change_;
+  ErrorSet errors_;            // empty while not known
+  bool errors_known_;
   bool heard_;                 // a value was decoded since the start
   uint32_t heard_at_;          // the last one
 
@@ -128,27 +113,6 @@ class LiveState {
     if (end == value) return;
     filter_days_ = (int)v;
     seen_ = (uint8_t)(seen_ | (1u << FILTER_DAYS));
-  }
-
-  void setError(const char* name, const char* value, uint32_t now_ms) {
-    for (int i = 0; i < ERROR_COUNT; i++) {
-      if (strcmp(name, errorName(i)) != 0) continue;
-      bool active = strcmp(value, "ACTIVE") == 0 || strcmp(value, "REPLACE") == 0 ||
-                    strcmp(value, "WARNING") == 0;
-      uint16_t bit = (uint16_t)(1u << i);
-      if (((errors_ & bit) != 0) == active) return;
-      errors_ = (uint16_t)(errors_ ^ bit);
-      has_error_data_ = true;
-      last_error_change_ = now_ms;
-      return;
-    }
-  }
-
-  void expireErrors(uint32_t now_ms) {
-    if (!has_error_data_) return;
-    if ((uint32_t)(now_ms - last_error_change_) <= ERROR_TIMEOUT_MS) return;
-    errors_ = 0;
-    has_error_data_ = false;
   }
 };
 

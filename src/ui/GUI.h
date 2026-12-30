@@ -118,6 +118,13 @@ void GUI_apply_language__mode_button(void);
 // They set the label only; the caller asks for the redraw.
 void GUI_set_filter_days(int days);                  // "Filter change\nin N days"
 void GUI_set_date(int day, int month_1_12, int year); // date under the time
+// A fault of the unit, at most two lines ("SENSOR_ODA\nERROR"): shown in the
+// place of the filter line, in the warning icon's yellow, with the icon. NULL
+// or "" = no fault, the filter line is back.
+#define GUI_UNIT_ERROR_MAX  27   // buffer size: ErrorSet::LINES_MAX_LEN (unit_errors.h) + 1
+void GUI_set_unit_error(const char* lines);
+// The filter is due: the warning icon is shown for this or for a fault
+void GUI_set_filter_warning(bool on);
 
 // Page indicator: one 8 px dot per page, 16 px apart, the first one's left
 // edge at x; dot `active` (a GUI_Page_t) white, the others at 35 %
